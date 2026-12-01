@@ -174,7 +174,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await result.getByRole('button',{name:'Add key result',exact:true}).press('Enter');
     await result.waitFor({state:'hidden'});
     const show=member.getByRole('button',{name:'Show key results for '+goalTitle,exact:true});
-    if (await show.isVisible()) await show.press('Enter');
+    await show.press('Enter');
     const rowAction=member.getByRole('button',{name:'Actions for key result '+resultTitle,exact:true});
     await rowAction.press('Enter');
     await member.getByRole('menuitem',{name:'Check in',exact:true}).press('Enter');

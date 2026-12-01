@@ -1,7 +1,8 @@
 // Run only from the built-image test harness, with a synthetic backup and own DB.
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile, chmod, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, open, readFile, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import pg from 'pg';
 import { createFixtureIdentity } from './native-fixtures.mjs';
@@ -64,7 +65,9 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const signin=await other.post('/api/auth/sign-in/email',{data:{email:otherEmail,password:otherPassword}});
     check(signin.status()===200,'Independent unrelated account control');
     const otherId=(await signin.json()).user.id;
-    await chmod(manifest,0o644);await restore();handover=JSON.parse(await readFile(manifest,'utf8'));
+    const previousManifest=await open(manifest,constants.O_RDONLY|constants.O_NOFOLLOW);
+    try { await previousManifest.chmod(0o644); } finally { await previousManifest.close(); }
+    await restore();handover=JSON.parse(await readFile(manifest,'utf8'));
     check((await stat(manifest)).mode%0o1000===0o600,'Repeat restore corrects existing manifest permissions');
     for(const c of sessions.values())check((await c.get('/api/workspace')).status()===401,'Repeat restore revokes affected app sessions');
     const unrelated=await other.get('/api/auth/get-session');

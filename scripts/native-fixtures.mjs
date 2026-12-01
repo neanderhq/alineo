@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as reservePort } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -112,11 +112,13 @@ export async function startNativeFixtures() {
     auth:{host:'127.0.0.1',port:authPort},hub:{host:'127.0.0.1',port:hubPort},
     logging:{host:'127.0.0.1',port:loggingPort},ui:{enabled:false},singleProjectMode:true,
   }}));
-  const logfile=join(directory,'emulator.log');
-  const log=await open(logfile,'w',0o600);
   const child=spawn(process.execPath,[require.resolve('firebase-tools/lib/bin/firebase.js'),'emulators:start','--only','auth','--project',projectId,'--config',path],{
-    cwd:directory,env:{...process.env,CI:'true',FIREBASE_CLI_DISABLE_UPDATE_CHECK:'true'},stdio:['ignore',log.fd,log.fd],
+    cwd:directory,env:{...process.env,CI:'true',FIREBASE_CLI_DISABLE_UPDATE_CHECK:'true'},stdio:['ignore','pipe','pipe'],
   });
+  let startupOutput='';
+  const appendOutput=chunk => { startupOutput=(startupOutput+chunk).slice(-1800); };
+  child.stdout.on('data',appendOutput);
+  child.stderr.on('data',appendOutput);
   const previous={};
   let aws;
   const close=async () => {
@@ -126,14 +128,13 @@ export async function startNativeFixtures() {
     }
     await aws?.close();
     if (child.exitCode===null) { const exited=once(child,'exit'); child.kill('SIGINT'); await exited; }
-    await log.close();
     await rm(directory,{recursive:true,force:true});
   };
   try {
     const localHost='127.0.0.1:'+authPort;
     let ready=false;
     for (let count=0;count<120;count++) {
-      if (child.exitCode!==null) throw new Error('Official Firebase emulator stopped: '+(await readFile(logfile,'utf8')).slice(-1800));
+      if (child.exitCode!==null) throw new Error('Official Firebase emulator stopped: '+startupOutput);
       try { if ((await fetch(`http://${localHost}/emulator/v1/projects/${projectId}/config`)).ok) { ready=true;break; } } catch {}
       await delay(250);
     }
