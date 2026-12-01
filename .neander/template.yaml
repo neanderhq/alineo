@@ -8,7 +8,7 @@ description: |
 
   Managers can find overdue and at-risk key results for their direct reports, acknowledge the current at-risk check-in and request an update in the app. Members can save private report filters and export data they have access to. Contributors can preview and post up to 20 check-ins together in one open cycle.
 
-  Admin, Manager and Member roles control access alongside team and restricted-goal permissions. Explore these workflows with fictional staff and goals, CSV tools, cycle carry-forward and archive/restore. PostgreSQL migrations and generated demo credentials are included. Optional email delivery and scheduled reminders require operator configuration. Workspace backup recovery runs as an explicit operator command.
+  Admin, Manager and Member roles control access alongside team and restricted-goal permissions. Explore these workflows with fictional staff and goals, CSV tools, cycle carry-forward and archive/restore. Start from a verified work email and invite contributors to your company workspace. Neander supplies the PostgreSQL, identity, email and scheduling bindings. Workspace backup recovery runs as an explicit operator command.
 category: Strategy & OKRs
 best_for: Teams aligning company priorities, individual goals and regular check-ins
 features:
@@ -24,7 +24,7 @@ features:
 included:
   - Alineo goals and team workspace
   - Manager check-in queue, saved report views and batch check-ins
-  - PostgreSQL migrations and session authentication
+  - PostgreSQL migrations and Neander-managed identity, email and scheduling
   - Fictional staff, cycle, objectives and key-result history
   - Operator backup/recovery tools and configuration guide
 thumbnail: .neander/thumbnail.png

@@ -12,21 +12,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DeploymentExamplesTests(unittest.TestCase):
-    def test_installed_recipe_declares_database_auth_and_generated_demo_credentials(self):
+    def test_installed_recipe_declares_native_company_services(self):
         metadata = yaml.safe_load((ROOT / '.neander/compose.yaml').read_text())['x-neander']
         requirements = {item['name']: item for item in metadata['environment']}
-        self.assertEqual(set(requirements), {'DATABASE_URL', 'BETTER_AUTH_URL', 'BETTER_AUTH_SECRET', 'DEMO_PASSWORD', 'REMINDER_SWEEP_SECRET', 'RESEND_API_KEY', 'EMAIL_FROM', 'TRANSACTIONAL_EMAIL_WEBHOOK_URL', 'PASSWORD_RESET_WEBHOOK_URL'})
+        self.assertEqual(metadata['contract_version'], 2)
+        self.assertEqual(metadata['managed_services'], {'web': ['auth', 'email', 'scheduling']})
+        self.assertEqual(set(requirements), {'DATABASE_URL', 'ALINEO_APP_URL', 'ALINEO_SWEEP_KEY', 'ALINEO_SWEEP_FUNCTION_ARN'})
         self.assertEqual(metadata['migration'], 'nextjs-drizzle')
         self.assertEqual(metadata['ingress']['root_probe'], '/api/health')
         self.assertEqual(requirements['DATABASE_URL']['provider'], 'Neon')
-        self.assertEqual(requirements['BETTER_AUTH_URL']['binding'], 'public_origin')
-        for key in ['BETTER_AUTH_SECRET', 'DEMO_PASSWORD']:
-            self.assertEqual(requirements[key]['source'], 'generated')
-            self.assertIsNone(requirements[key]['provider'])
-            self.assertEqual(requirements[key]['generator'], 'opaque-random')
-        for key in ['REMINDER_SWEEP_SECRET', 'RESEND_API_KEY', 'EMAIL_FROM', 'TRANSACTIONAL_EMAIL_WEBHOOK_URL', 'PASSWORD_RESET_WEBHOOK_URL']:
-            self.assertFalse(requirements[key]['required'])
-            self.assertEqual(requirements[key]['source'], 'user')
+        self.assertEqual(requirements['ALINEO_APP_URL']['binding'], 'public_origin')
+        self.assertEqual(requirements['ALINEO_SWEEP_KEY']['generator'], 'opaque-random')
+        self.assertEqual(requirements['ALINEO_SWEEP_FUNCTION_ARN']['resource'], 'reminder-sweep')
+        self.assertTrue(all(row['required'] and row['source'] != 'user' for row in requirements.values()))
+        callback = metadata['functions']['reminder-sweep']
+        self.assertEqual(callback['environment']['ALINEO_SWEEP_URL'], {'binding': 'public_origin', 'path': '/api/reminders/sweep'})
+        handler = callback['handler'].rsplit('.', 1)[0] + '.mjs'
+        self.assertTrue((ROOT / callback['source'] / handler).is_file())
 
     def test_database_and_auth_recipes_declare_complete_requirements(self):
         examples = list((ROOT / '.neander/blocks').glob('*/.neander/compose.yaml.example'))

@@ -24,7 +24,7 @@ export function invitationExpiry(from = Date.now()) {
 }
 
 export function inviteUrl(request: Request, token: string) {
-  const base = process.env.BETTER_AUTH_URL || new URL(request.url).origin;
+  const base = process.env.ALINEO_APP_URL || new URL(request.url).origin;
   return new URL(`/invite?token=${encodeURIComponent(token)}`, base).toString();
 }
 

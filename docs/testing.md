@@ -35,15 +35,19 @@ Use `.github/workflows/check.yml` as the executable setup. Apply
 `.neander/migrate.mjs`, run the fictional seed and provide the built
 `NEANDER_TEMPLATE_IMAGE`. `DATABASE_URL` and
 `NEANDER_TEMPLATE_TEST_DATABASE_URL` must identify the same explicitly disposable
-local database. Supply exact local `BETTER_AUTH_URL` /
-`NEANDER_TEMPLATE_TEST_ORIGIN`, generated `BETTER_AUTH_SECRET`, `DEMO_PASSWORD`
-and a synthetic scheduler secret when testing that endpoint.
+local database. Supply a loopback `NEANDER_TEMPLATE_TEST_ORIGIN` or `ALINEO_APP_URL`.
+The test harness starts the official Firebase Auth emulator and disposable AWS
+protocol controls. It creates test-only native users for the seeded scenarios,
+tests first use in a separately migrated empty database, and exercises recovery
+in another disposable database. The default runtime suite starts the Docker
+image. `ALINEO_TEST_STANDALONE=1` exercises the compiled standalone application
+when explicitly selected for isolated local diagnostics.
 
 The original live API/archive suites remain in `scripts/`; run them only using
 their explicit isolated fixture setup. They can create/delete their own rows.
 Recovery tests must preserve real-user boundaries: use newly generated fictional
 exports, never the delivery workspace snapshots. Keep session revocation, fresh
-passwords, one-time reset tokens, complete field preservation, manifest mode0600
+native mailbox recovery, complete field preservation, manifest mode 0600
 and rollback coverage. Never run a restore against the original project.
 
 Store reports/browser captures outside source or in ignored `.cache/`. Only

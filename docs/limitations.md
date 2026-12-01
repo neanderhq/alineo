@@ -1,32 +1,20 @@
-# Scope and operational limits
+# Service and product limits
 
-Alineo is an OKR starting point, with workspaces/teams, Admin/Manager/Member roles,
-cycles, aligned objectives, key results, visibility/editors, check-ins and linked
-corrections, comments/notifications, reporting, CSV operations and archive/restore.
-Use the application's actual policies as authoritative; a delivered checklist or
-a screenshot is not proof of a particular behavior.
+Neander provisions the application database, Identity Platform tenant, SES
+and scheduling resources declared in the repository. The local verification
+suite uses controlled fixtures for provider acceptance. A passing fixture test
+does not establish that a live preview or application deployment is ready.
 
-## Delivery and scheduled work
+Invitation email reports service acceptance, which does not establish recipient
+delivery. Administrators can copy an invite link or retry a rejected message.
+A company admin can run reminders now and enable the daily managed sweep.
+Alineo enforces workspace roles and permissions throughout. Workspace users
+must verify their work email in the assigned tenant.
 
-No email provider, inbox, webhook or paid service is configured by the template.
-Notifications can remain in-app. Password recovery delivery requires the
-operator's own supported transport; do not assume an unconfigured deployment can
-send a reset email. Automatic reminder sweeps require an operator-owned scheduler
-and secret. The template does not create that scheduler.
+The template seed is fictional and preserves later application data. Seeded
+records serve the isolated verification suite. A company starts on the normal
+homepage with its own verified account and workspace.
 
-## Data and recovery
-
-Template fixtures are fictional. Explicit initialization uses generated secrets
-and preserves later changes. No production records, credentials, recovery exports
-or browser sessions are bundled in this repository.
-
-Admin JSON export and `scripts/restore-backup.mjs` are application-level recovery
-utilities, not managed database backup/retention infrastructure. Restore is an
-explicit privileged operation against a database you own. It can overwrite backup
-records and issue replacement credentials; affected sessions are revoked. Review
-the [recovery guide](backup-and-recovery.md), keep backups/manifests private, test
-on an isolated database and establish your own backup/data-lifecycle procedure.
-
-A clean package/image scan does not certify every permission path or absence of
-unknown vulnerabilities. Inspect focused app/runtime test evidence separately
-from source-only checks and hosting/provider verification.
+Operator recovery may replace workspace records. It revokes affected app
+sessions and preserves the identity provider's credential boundary. Keep
+recovery material private. [Backup and recovery](backup-and-recovery.md)

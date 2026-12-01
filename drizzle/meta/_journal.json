@@ -43,6 +43,13 @@
       "when": 1795602726806,
       "tag": "0005_check_in_batch_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796087789416,
+      "tag": "0006_managed_identity",
+      "breakpoints": true
     }
   ]
 }

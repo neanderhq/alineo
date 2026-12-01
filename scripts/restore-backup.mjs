@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { Client } from "pg";
-import { hashPassword } from "better-auth/crypto";
+import { randomUUID } from "node:crypto";
 
 const filePathArg = process.argv[2];
 if (!filePathArg) throw new Error("Pass an explicit backup JSON path; no workspace snapshot is bundled.");
@@ -42,16 +41,6 @@ const client = new Client({
 });
 
 await client.connect();
-
-// Helper to generate a high-entropy temporary password
-function generateSecurePassword() {
-  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789!@#$%^&*";
-  let pass = "";
-  for (let i = 0; i < 16; i++) {
-    pass += chars[crypto.randomInt(chars.length)];
-  }
-  return pass + "Aa1!";
-}
 
 const credentialsManifest = [];
 
@@ -149,10 +138,10 @@ try {
     let image = profile?.image || null;
 
     // Check if user already exists in database
-    const existing = await client.query(`SELECT id, name, email, image FROM "user" WHERE id = $1`, [uid]);
+    const existing = await client.query(`SELECT id, name, email, image, managed_uid FROM "user" WHERE id = $1`, [uid]);
     if (existing.rowCount > 0) {
       name = name || existing.rows[0].name;
-      email = email || existing.rows[0].email;
+      email = existing.rows[0].managed_uid ? existing.rows[0].email : email || existing.rows[0].email;
       image = image || existing.rows[0].image;
     }
 
@@ -183,61 +172,11 @@ try {
       [uid, name || "Staff User", email, image]
     );
 
-    // Determine temporary password & credential provisioning
-    const userTempPassword = process.env.RECOVERY_PASSWORD || generateSecurePassword();
-    const userPasswordHash = await hashPassword(userTempPassword);
-
-    // Ensure account record exists for credential logins, and update password on repeat restore so credentials always work
-    const existingAccount = await client.query(
-      `SELECT id FROM account WHERE user_id = $1 AND provider_id = 'credential'`,
-      [uid]
-    );
-    if (existingAccount.rowCount === 0) {
-      await client.query(
-        `INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at)
-         VALUES (gen_random_uuid()::text, $1, 'credential', $1, $2, NOW(), NOW())`,
-        [uid, userPasswordHash]
-      );
-    } else {
-      await client.query(
-        `UPDATE account
-         SET password = $1, updated_at = NOW()
-         WHERE user_id = $2 AND provider_id = 'credential'`,
-        [userPasswordHash, uid]
-      );
-    }
-
-    // Provision secure one-time password reset verification token (24-hour expiration)
-    // Better Auth resetPassword endpoint verifies: identifier = 'reset-password:' || token, and reads value as userId
-    const resetToken = crypto.randomBytes(32).toString("hex");
-    const tokenExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-    // Clear prior reset tokens for this user to ensure clean state
-    await client.query(
-      `DELETE FROM verification WHERE value = $1 AND identifier LIKE 'reset-password:%'`,
-      [uid]
-    );
-
-    await client.query(
-      `INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at)
-       VALUES (gen_random_uuid()::text, $1, $2, $3, NOW(), NOW())`,
-      [`reset-password:${resetToken}`, uid, tokenExpiresAt]
-    );
-
-    credentialsManifest.push({
-      userId: uid,
-      name: name || "Staff User",
-      email,
-      temporaryPassword: userTempPassword,
-      resetToken,
-      resetUrl: `/reset-password?token=${resetToken}`,
-      tokenExpiresAt: tokenExpiresAt.toISOString(),
-      accountUpdated: existingAccount.rowCount > 0,
-    });
+    credentialsManifest.push({ userId: uid, name: name || "Staff User", email });
 
     usersRestored++;
   }
-  console.log(`✓ Restored ${usersRestored} User identities & auth credentials (secure credentials generated, ${totalSessionsRevoked} stale session(s) revoked)`);
+  console.log(`✓ Restored ${usersRestored} User profiles (managed sign-in, ${totalSessionsRevoked} stale session(s) revoked)`);
 
   // Consolidate Company Memberships
   const membershipMap = new Map();
@@ -282,7 +221,7 @@ try {
     for (const uid of referencedUserIds) {
       if (!membershipMap.has(uid)) {
         membershipMap.set(uid, {
-          id: crypto.randomUUID(),
+          id: randomUUID(),
           companyId: backup.company.id,
           userId: uid,
           role: !hasAdmin ? "admin" : "member",
@@ -808,7 +747,7 @@ try {
   }
   await client.query("COMMIT");
 
-  // Save generated secure credentials manifest to a protected local file
+  // Save managed-account handover instructions to a protected local file
   const credsDir = path.resolve("docs/recovery");
   if (!fs.existsSync(credsDir)) {
     fs.mkdirSync(credsDir, { recursive: true, mode: 0o700 });
@@ -822,15 +761,8 @@ try {
       {
         restoredAt: new Date().toISOString(),
         company: backup.company?.name,
-        credentials: credentialsManifest.map((c) => ({
-          userId: c.userId,
-          name: c.name,
-          email: c.email,
-          temporaryPassword: c.temporaryPassword,
-          resetToken: c.resetToken,
-          resetUrl: c.resetUrl,
-          tokenExpiresAt: c.tokenExpiresAt,
-        })),
+        recovery: "Sign in with your verified work address or create and verify that address in the destination tenant. Use managed password recovery for existing credentials.",
+        users: credentialsManifest,
       },
       null,
       2
@@ -858,14 +790,7 @@ try {
   console.log(` - Notifications: ${notificationsRestored}`);
   console.log(` - Audit Trail: ${auditLogsRestored}`);
   console.log(`-------------------------------------------------------`);
-  console.log(` SECURE CREDENTIALS PROVISIONING:`);
-  console.log(` - Unique high-entropy temporary passwords & 24h reset tokens`);
-  console.log(`   were provisioned for all restored users.`);
-  console.log(` - Credentials manifest securely saved to:`);
-  console.log(`   ${credsPath} (file mode 0600)`);
-  if (process.env.RECOVERY_PASSWORD) {
-    console.log(` - [NOTE] Custom override password provided via RECOVERY_PASSWORD.`);
-  }
+  console.log(` - Private managed account handover: ${credsPath} (file mode 0600)`);
   console.log(`=======================================================\n`);
 } catch (error) {
   await client.query("ROLLBACK");
