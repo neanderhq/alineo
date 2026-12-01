@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { hasManagedEmail, sendEmail } from "./email";
+import { renderEmail } from "./email-template";
 import type { Transaction } from "./people";
 import { notifications, user } from "./schema";
 
@@ -93,8 +94,16 @@ export async function notifyNewOwners(executor: Executor, companyId: string, act
 
 function absoluteLink(path: string | null) {
   const base = process.env.ALINEO_APP_URL;
-  if (!path) return null;
-  return base ? new URL(path, base).toString() : path;
+  if (!path || !base) return null;
+  try {
+    const origin = new URL(base);
+    const url = new URL(path, origin);
+    return ["https:", "http:"].includes(url.protocol) && url.origin === origin.origin && !url.username && !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Emails one notification and records the outcome; every call counts as an attempt. */
@@ -111,6 +120,12 @@ export async function deliverNotificationEmail(notificationId: string) {
     to: row.email,
     subject: row.notification.title,
     text: [row.notification.body, link ? `Open in Alineo: ${link}` : ""].filter(Boolean).join("\n\n"),
+    html: renderEmail({
+      title: row.notification.title,
+      preview: row.notification.body.trim().slice(0, 160) || row.notification.title,
+      body: row.notification.body,
+      action: link ? { label: "Open in Alineo", url: link } : undefined,
+    }),
   });
   const [updated] = await database.update(notifications).set({
     emailStatus: result.status,
