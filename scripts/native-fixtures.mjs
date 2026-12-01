@@ -68,7 +68,7 @@ export async function verifyFixtureEmail(email) {
 async function startAWS() {
   const inbox = [];
   const schedules = new Map();
-  const failures = { email: false, schedule: false };
+  const failures = { email: false, lostEmailAcknowledgement: false, schedule: false };
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json');
     const send = (status, body) => { response.statusCode = status; response.end(JSON.stringify(body)); };
@@ -81,6 +81,7 @@ async function startAWS() {
       if (failures.email) return send(400,{ message:'Synthetic rejection', __type:'MessageRejected' });
       if (!body.Destination?.ToAddresses?.length || !body.ConfigurationSetName) return send(400,{ message:'Incomplete email' });
       inbox.push(body);
+      if (failures.lostEmailAcknowledgement) return response.destroy();
       return send(200,{ MessageId: randomUUID() });
     }
     if (request.url?.startsWith('/schedules/')) {

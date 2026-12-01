@@ -10,11 +10,7 @@ export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
-  html?: string;
-}
-
-export function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+  html: string;
 }
 
 export function hasManagedEmail() {
@@ -34,7 +30,7 @@ export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
         Subject: { Data: message.subject, Charset: "UTF-8" },
         Body: {
           Text: { Data: message.text, Charset: "UTF-8" },
-          Html: { Data: message.html ?? `<p>${escapeHtml(message.text).replaceAll("\n", "<br>")}</p>`, Charset: "UTF-8" },
+          Html: { Data: message.html, Charset: "UTF-8" },
         },
       } },
     }), { abortSignal: AbortSignal.timeout(10_000) });

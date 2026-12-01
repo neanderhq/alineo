@@ -14,6 +14,7 @@ import { verifyRecovery } from './verify-recovery.mjs';
 import { verifyCoreQuality } from './verify-core-quality.mjs';
 import { verifyWorkflows } from './verify-workflows.mjs';
 import { verifyFirstUse } from './verify-first-use.mjs';
+import { verifyEmailQuality } from './verify-email-quality.mjs';
 import { createFixtureIdentity, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
 const exec=promisify(execFile);
 const COMPANY='a11e0000-0000-4000-8000-000000000001', ROOT='c11e0000-0000-4000-8000-000000000001', PRIVATE='c11e0000-0000-4000-8000-000000000003', KR='d11e0000-0000-4000-8000-000000000004';
@@ -144,10 +145,13 @@ async function main(){
 
     // Existing profiles retain their IDs when a verified tenant identity binds.
     assert.equal((await db.query('SELECT id FROM "user" WHERE managed_uid=$1',[(await fixtureAuth().getUserByEmail('member@alineo.test')).uid])).rows[0].id,'alineo-demo-member');
-    await browser.close();browser=undefined;
     const backup=await json(await admin.get('/api/exports/backup'));assert.equal(backup.company.id,COMPANY);
     recoveryDatabase='alineo_recovery_'+randomUUID().replaceAll('-','');await db.query(`CREATE DATABASE "${recoveryDatabase}"`);const recoveryUrl=new URL(url);recoveryUrl.pathname='/'+recoveryDatabase;const recoveryOrigin=new URL(origin);recoveryOrigin.port=String(Number(origin.port||80)+1);
     await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run,password});
+    await verifyEmailQuality({
+      browser, origin:origin.origin, db, fixtures, admin, member, manager:roles.get('manager'), stranger,
+      restart:async()=>{await stop(name);await start(url,origin.origin,name);},
+    });
     console.log('PASS Alineo built runtime: '+(standalone?'standalone test process':'production image')+'; native provider fixtures, seeded/restart persistence, archive, notifications and recovery.');
   }finally{
     await browser?.close();
