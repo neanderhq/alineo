@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Client } from "pg";
-import { hashPassword } from "better-auth/crypto";
+import { createFixtureIdentity } from "./native-fixtures.mjs";
 
 
 const ORIGIN = process.argv[2] || "http://127.0.0.1:3002";
@@ -26,7 +26,6 @@ const companyId = crypto.randomUUID();
 const cycle1Id = crypto.randomUUID();
 const cycle2Id = crypto.randomUUID();
 const testPassword = "MockPassword123!";
-const passwordHash = await hashPassword(testPassword);
 
 const users = {
   admin: { id: crypto.randomUUID(), email: `admin-${testSuffix}@test.local`, name: "Admin User", role: "admin", companyId, cookie: "" },
@@ -74,11 +73,7 @@ try {
       `INSERT INTO company_memberships (id, company_id, user_id, role, manager_id, is_active) VALUES ($1, $2, $3, $4, $5, true)`,
       [crypto.randomUUID(), u.companyId, u.id, u.role, managerId],
     );
-    await pg.query(
-      `INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at)
-       VALUES (gen_random_uuid(), $1, 'credential', $1, $2, now(), now())`,
-      [u.id, passwordHash],
-    );
+    await createFixtureIdentity(u.email, testPassword, u.name);
 
     const signInRes = await fetch(`${ORIGIN}/api/auth/sign-in/email`, {
       method: "POST",
@@ -90,7 +85,7 @@ try {
       body: JSON.stringify({ email: u.email, password: testPassword }),
     });
     const setCookie = signInRes.headers.get("set-cookie") || "";
-    const sessionMatch = setCookie.match(/better-auth\.session_token=[^;]+/);
+    const sessionMatch = setCookie.match(/alineo\.session=[^;]+/);
     if (!sessionMatch) {
       throw new Error(`Failed to sign in as ${u.email}: ${await signInRes.text()}`);
     }

@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createFixtureIdentity, fixtureAuth, fixtureEmailCode, verifyFixtureEmail } from './native-fixtures.mjs';
+import { handler as runScheduledCallback } from '../lambda/reminder-sweep.mjs';
+
+const company='Prairie Signal', owner='Avery Finch', contributor='Robin Vale';
+const adminEmail='avery.launch@alineo.test', memberEmail='robin.launch@alineo.test';
+const password='Alineo-isolated-first-use-only!';
+const goalTitle='Prepare field onboarding', resultTitle='Complete five onboarding reviews';
+
+async function read(response,status=200) {
+  assert.equal(response.status(),status,await response.text());
+  return response.json();
+}
+async function size(page) {
+  assert.deepEqual(await page.evaluate(() => [innerWidth,document.documentElement.scrollWidth]),[375,375]);
+}
+async function capture(page,name) {
+  const folder=process.env.ALINEO_FIRST_USE_CAPTURE_DIRECTORY;
+  if (!folder) return;
+  await mkdir(folder,{recursive:true});
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({path:join(folder,name+'.png'),animations:'disabled'});
+  if (process.env.ALINEO_FIRST_USE_VIDEO_DIRECTORY) await page.waitForTimeout(650);
+}
+function post(page,origin,path,data) {
+  return page.request.post(origin+path,{headers:{origin},data});
+}
+async function openSignup(page,origin) {
+  await page.goto(origin);
+  await page.getByRole('button',{name:'Sign in',exact:true}).first().press('Enter');
+  await page.getByRole('tab',{name:'Sign up',exact:true}).press('Enter');
+  await page.locator('#signup-email').waitFor();
+}
+async function typeCredentials(page,email,secret) {
+  await page.getByLabel('Email Address',{exact:true}).fill(email);
+  await page.getByLabel('Password',{exact:true}).fill(secret);
+}
+
+export async function verifyFirstUse({browser,origin,db,fixtures}) {
+  for (const table of ['companies','"user"','objectives','okr_cycles']) {
+    assert.equal((await db.query('SELECT count(*)::int AS count FROM '+table)).rows[0].count,0,'First-use database starts empty');
+  }
+  const videoDir=process.env.ALINEO_FIRST_USE_VIDEO_DIRECTORY;
+  const recording=videoDir ? {recordVideo:{dir:videoDir,size:{width:1440,height:960}}} : {};
+  const desktop=await browser.newContext({viewport:{width:1440,height:960},...recording});
+  const phone=await browser.newContext({viewport:{width:375,height:812},...recording});
+  try {
+    const admin=await desktop.newPage();
+    // The same public entry and app form are used on a measured phone.
+    const initialPhone=await phone.newPage();
+    await openSignup(initialPhone,origin);
+    await size(initialPhone);
+    await capture(initialPhone,'phone-first-signup');
+    await initialPhone.close();
+
+    await openSignup(admin,origin);
+    await admin.getByLabel('Full Name',{exact:true}).fill(owner);
+    await admin.locator('#signup-email').fill(adminEmail);
+    await admin.locator('#signup-password').fill(password);
+    await capture(admin,'desktop-first-signup');
+    await admin.getByRole('button',{name:'Create account',exact:true}).press('Enter');
+    await admin.getByText('Check your email to verify your account, then sign in.',{exact:true}).waitFor();
+    assert.equal((await admin.request.get(origin+'/api/workspace')).status(),401);
+    assert.equal((await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password})).status(),403);
+    await verifyFixtureEmail(adminEmail);
+    await typeCredentials(admin,adminEmail,password);
+    await admin.getByRole('dialog').getByRole('button',{name:'Sign in',exact:true}).press('Enter');
+    await admin.getByRole('heading',{name:'Create your workspace',exact:true}).waitFor();
+    const name=admin.getByLabel('Workspace name',{exact:true});
+    await name.and(admin.locator(':focus')).waitFor();
+    assert.equal((await post(admin,origin,'/api/workspaces',{name:' ',first:true})).status(),400);
+    await name.fill(company);
+    await capture(admin,'desktop-workspace-setup');
+    await admin.getByRole('button',{name:'Create workspace',exact:true}).press('Enter');
+    await admin.getByRole('heading',{name:'Home',exact:true}).waitFor();
+    await admin.getByText('Start with your first goal',{exact:true}).waitFor();
+    await capture(admin,'desktop-first-workspace');
+    const ws=await read(await admin.request.get(origin+'/api/workspace'));
+    const companyId=ws.company.id, cycle=ws.cycles[0];
+    assert.equal(ws.company.role,'admin');
+    assert.equal(ws.company.name,company);
+    assert.equal(cycle.status,'open');
+    assert.equal(ws.cycles.length,1);
+    assert.equal((await read(await post(admin,origin,'/api/workspaces',{name:company,first:true}))).company.id,companyId);
+    assert.equal((await db.query('SELECT count(*)::int AS count FROM companies')).rows[0].count,1,'Retry produced no duplicate workspace');
+
+    await admin.getByRole('link',{name:'Invite a contributor',exact:true}).press('Enter');
+    await admin.locator('#invite-email').fill(memberEmail);
+    await admin.locator('#invite-name').fill(contributor);
+    await admin.locator('#invite-manager').press('Enter');
+    await admin.getByRole('option',{name:new RegExp(owner)}).press('Enter');
+    await capture(admin,'desktop-first-invite');
+    const sent=admin.waitForResponse(response => response.url().endsWith('/api/invitations') && response.request().method()==='POST');
+    await admin.getByRole('button',{name:'Create invitation',exact:true}).press('Enter');
+    const invitation=await read(await sent,201);
+    assert.equal(invitation.invitation.emailDeliveryStatus,'sent');
+    const email=fixtures.inbox.find(message=>message.Destination.ToAddresses.includes(memberEmail));
+    assert.ok(email && email.ConfigurationSetName==='alineo-fixture');
+    const link=email.Content.Simple.Body.Text.Data.match(/http[^\s]+\/invite\?token=[^\s]+/)?.[0];
+    assert.ok(link,'Disposable SES inbox received a real invitation link');
+    const token=new URL(link).searchParams.get('token');
+    assert.equal((await post(admin,origin,'/api/invitations/accept',{token})).status(),403,'Wrong signed-in identity cannot join');
+    fixtures.failures.email=true;
+    const failedInvite=await read(await post(admin,origin,'/api/invitations',{email:'fallback.launch@alineo.test',name:'Delivery Fixture',role:'member'}),201);
+    assert.equal(failedInvite.invitation.emailDeliveryStatus,'failed');
+    fixtures.failures.email=false;
+    const resend=await post(admin,origin,'/api/invitations/'+failedInvite.invitation.id+'/resend',{});
+    assert.ok([200,201].includes(resend.status()),await resend.text());
+    const recoveredMail=fixtures.inbox.find(item=>item.Destination.ToAddresses.includes('fallback.launch@alineo.test'));
+    assert.ok(recoveredMail);
+    const recoveryLink=recoveredMail.Content.Simple.Body.Text.Data.match(/http[^\s]+\/invite\?token=[^\s]+/)?.[0];
+    assert.ok(recoveryLink);
+    const rejectedToken=new URL(recoveryLink).searchParams.get('token');
+    const fallbackEmail='fallback.launch@alineo.test';
+    await createFixtureIdentity(fallbackEmail,password,'Delivery Fixture');
+    const reader=await browser.newContext();
+    try {
+      const invitee=await reader.newPage();
+      await read(await post(invitee,origin,'/api/auth/sign-in/email',{email:fallbackEmail,password}));
+      await db.query("UPDATE invitations SET expires_at=now()-interval '1 day' WHERE id=$1",[failedInvite.invitation.id]);
+      assert.equal((await post(invitee,origin,'/api/invitations/accept',{token:rejectedToken})).status(),410);
+      assert.equal((await invitee.request.get(origin+'/api/workspace')).status(),401);
+      assert.ok((await post(admin,origin,'/api/invitations/'+failedInvite.invitation.id+'/resend',{})).ok());
+      const freshMail=fixtures.inbox.findLast(item=>item.Destination.ToAddresses.includes(fallbackEmail));
+      const freshLink=freshMail.Content.Simple.Body.Text.Data.match(/http[^\s]+\/invite\?token=[^\s]+/)?.[0];
+      const freshToken=new URL(freshLink).searchParams.get('token');
+      assert.notEqual(freshToken,rejectedToken);
+      const revoked=await admin.request.delete(origin+'/api/invitations/'+failedInvite.invitation.id,{headers:{origin}});
+      assert.ok(revoked.ok(),await revoked.text());
+      assert.equal((await post(invitee,origin,'/api/invitations/accept',{token:freshToken})).status(),410);
+    } finally { await reader.close(); }
+
+    const member=await phone.newPage();
+    await member.goto(link);
+    await member.getByText('Join '+company,{exact:true}).waitFor();
+    await size(member);
+    await capture(member,'phone-invite-entry');
+    await member.locator('#invite-password').fill(password);
+    await member.getByRole('button',{name:'Create account and join',exact:true}).press('Enter');
+    await member.getByRole('status').getByText(/check your email/i).waitFor();
+    await verifyFixtureEmail(memberEmail);
+    await member.locator('#invite-login-password').fill(password);
+    await member.getByRole('button',{name:'Sign in and join',exact:true}).press('Enter');
+    await member.getByRole('heading',{name:'Home',exact:true}).waitFor();
+    const view=await read(await member.request.get(origin+'/api/workspace'));
+    assert.equal(view.company.id,companyId);
+    assert.equal(view.company.role,'member');
+    assert.equal(view.cycles[0].id,cycle.id);
+    assert.equal((await read(await post(member,origin,'/api/invitations/accept',{token}))).companyId,companyId);
+    assert.equal((await post(member,origin,'/api/invitations',{email:'other@alineo.test',role:'admin'})).status(),403);
+    assert.equal((await post(member,origin,'/api/reminders/sweep',{enableDaily:true})).status(),403);
+    await capture(member,'phone-invite-accepted');
+
+    await member.getByRole('link',{name:'Open goals',exact:true}).press('Enter');
+    await member.getByRole('heading',{name:'Goals',exact:true}).waitFor();
+    await member.getByRole('button',{name:'List view',exact:true}).press('Enter');
+    await member.getByRole('button',{name:'Create goal',exact:true}).press('Enter');
+    const editor=member.getByRole('dialog',{name:'Create goal',exact:true});
+    const titleField=editor.getByLabel('Title',{exact:true});
+    await titleField.and(member.locator(':focus')).waitFor();
+    await titleField.fill(goalTitle);
+    await editor.getByRole('button',{name:'Create goal',exact:true}).press('Enter');
+    await editor.waitFor({state:'hidden'});
+    await capture(member,'phone-first-goal');
+    await member.getByRole('button',{name:'Actions for '+goalTitle,exact:true}).press('Enter');
+    await member.getByRole('menuitem',{name:'Add key result',exact:true}).press('Enter');
+    const result=member.getByRole('dialog',{name:'Add key result',exact:true});
+    await result.locator('#kr-title').fill(resultTitle);
+    await result.locator('#kr-baseline').fill('0');
+    await result.locator('#kr-target').fill('5');
+    await result.locator('#kr-current').fill('0');
+    await result.getByRole('button',{name:'Add key result',exact:true}).press('Enter');
+    await result.waitFor({state:'hidden'});
+    const show=member.getByRole('button',{name:'Show key results for '+goalTitle,exact:true});
+    if (await show.isVisible()) await show.press('Enter');
+    const rowAction=member.getByRole('button',{name:'Actions for key result '+resultTitle,exact:true});
+    await rowAction.press('Enter');
+    await member.getByRole('menuitem',{name:'Check in',exact:true}).press('Enter');
+    const checkin=member.getByRole('dialog',{name:'Check in',exact:true});
+    await checkin.locator('#check-in-value').fill('2');
+    await checkin.getByRole('button',{name:'At risk',exact:true}).press('Enter');
+    await checkin.locator('#check-in-note').fill('Two reviews completed.');
+    await size(member);
+    await capture(member,'phone-first-checkin');
+    await checkin.getByRole('button',{name:'Save check-in',exact:true}).press('Enter');
+    await checkin.waitFor({state:'hidden'});
+    await member.reload();
+    const companyView=await read(await member.request.get(origin+'/api/workspace'));
+    const goal=companyView.cycles.find(item=>item.id===cycle.id).objectives.find(item=>item.title===goalTitle);
+    assert.equal(goal.level,'individual');
+    const kr=goal.keyResults.find(item=>item.title===resultTitle);
+    assert.equal(Number(kr.current),2);
+    assert.equal(kr.confidence,'at_risk');
+    await member.getByRole('button',{name:'List view',exact:true}).press('Enter');
+    await member.getByRole('button',{name:'Show key results for '+goalTitle,exact:true}).press('Enter');
+    await rowAction.press('Enter');
+    await member.getByRole('menuitem',{name:'History',exact:true}).press('Enter');
+    await member.getByRole('dialog',{name:'Check-in history'}).getByText('Two reviews completed.',{exact:true}).waitFor();
+    await capture(member,'phone-first-history');
+
+    await admin.goto(origin+'/dashboard/check-in-queue');
+    await admin.getByRole('button',{name:'Review '+resultTitle,exact:true}).press('Enter');
+    await admin.getByRole('button',{name:'Mark reviewed',exact:true}).press('Enter');
+    await admin.getByText('Check-in reviewed.',{exact:true}).waitFor();
+    await capture(admin,'desktop-first-manager-review');
+    const queue=await read(await admin.request.get(origin+'/api/check-in-queue?cycleId='+cycle.id));
+    assert.equal(queue.items.find(item=>item.id===kr.id).reviewed,true);
+    assert.equal((await member.request.get(origin+'/api/check-in-queue?cycleId='+cycle.id)).status(),403);
+    const report=await read(await admin.request.get(origin+'/api/reports?cycleId='+cycle.id));
+    assert.ok(report.goals.some(item=>item.id===goal.id && item.progress===40));
+
+    fixtures.failures.schedule=true;
+    assert.equal((await post(admin,origin,'/api/reminders/sweep',{enableDaily:true})).status(),502);
+    fixtures.failures.schedule=false;
+    assert.equal((await read(await post(admin,origin,'/api/reminders/sweep',{enableDaily:true}))).status,'enabled');
+    assert.equal((await read(await post(admin,origin,'/api/reminders/sweep',{enableDaily:true}))).status,'enabled');
+    assert.equal(fixtures.schedules.size,1);
+    const schedule=[...fixtures.schedules.values()][0];
+    assert.equal(schedule.ScheduleExpression,'cron(0 9 * * ? *)');
+    const previous=process.env.ALINEO_SWEEP_URL;
+    process.env.ALINEO_SWEEP_URL=origin+'/api/reminders/sweep';
+    try {
+      await assert.rejects(runScheduledCallback({token:'a'.repeat(64)}));
+      assert.deepEqual(await runScheduledCallback(JSON.parse(schedule.Target.Input)),{status:'completed'});
+    } finally { if (previous===undefined) delete process.env.ALINEO_SWEEP_URL; else process.env.ALINEO_SWEEP_URL=previous; }
+
+    // Native recovery exercises the provider inbox and old-password denial.
+    await read(await post(member,origin,'/api/recovery-link',{email:memberEmail}));
+    const code=await fixtureEmailCode(memberEmail,'PASSWORD_RESET');
+    const newPassword='Alineo-isolated-recovered-only!';
+    await read(await post(member,origin,'/api/auth/reset-password',{token:code.oobCode,newPassword}));
+    assert.equal((await post(member,origin,'/api/auth/reset-password',{token:code.oobCode,newPassword})).status(),400);
+    assert.equal((await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password})).status(),401);
+    await read(await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password:newPassword}));
+    assert.equal((await read(await member.request.get(origin+'/api/workspace'))).company.id,companyId);
+    const identity=await fixtureAuth().getUserByEmail(memberEmail);
+    await fixtureAuth().updateUser(identity.uid,{disabled:true});
+    assert.equal((await member.request.get(origin+'/api/workspace')).status(),401,'Existing app cookie obeys native disablement');
+    assert.equal((await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password:newPassword})).status(),401);
+    console.log('PASS Alineo first use: empty DB, native mailbox verification, one named workspace, SES invite receipt and retry, phone contributor history, manager review, role boundaries, native schedule and recovery.');
+  } finally {
+    await desktop.close();
+    await phone.close();
+  }
+}

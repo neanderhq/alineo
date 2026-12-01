@@ -1,6 +1,5 @@
 // Explicit, fictional initialization. Never called from application requests.
 import { Client } from 'pg';
-import { hashPassword } from 'better-auth/crypto';
 import { randomBytes } from 'node:crypto';
 export const COMPANY = 'a11e0000-0000-4000-8000-000000000001';
 export const CYCLE = 'b11e0000-0000-4000-8000-000000000001';
@@ -9,8 +8,7 @@ export const ROOT_GOAL = 'c11e0000-0000-4000-8000-000000000001';
 export const TEAM_GOAL = 'c11e0000-0000-4000-8000-000000000002';
 export const PRIVATE_GOAL = 'c11e0000-0000-4000-8000-000000000003';
 export const PRIVATE_KR = 'd11e0000-0000-4000-8000-000000000004';
-const password = process.env.DEMO_PASSWORD;
-if (!process.env.DATABASE_URL || !password || password.length < 12 || password.length > 128) throw new Error('DATABASE_URL and generated DEMO_PASSWORD (12–128 characters) are required');
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
 const db = new Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 try {
@@ -18,7 +16,7 @@ try {
   await db.query("SELECT pg_advisory_xact_lock(hashtext('alineo_template_initialization'))");
   if ((await db.query('SELECT id FROM companies LIMIT 1')).rowCount) {
     await db.query('COMMIT');
-    console.log('Existing workspace preserved; no account, password, goal or history changed.');
+    console.log('Existing workspace preserved; no company, user, goal or history changed.');
   } else {
     await db.query('INSERT INTO companies (id,name) VALUES ($1,$2)', [COMPANY,'Alineo Demo']);
     const staff = [
@@ -29,7 +27,6 @@ try {
     ];
     for (const [id,name,email,role,active] of staff) {
       await db.query('INSERT INTO "user" (id,name,email,email_verified) VALUES ($1,$2,$3,true)', [id,name,email]);
-      await db.query("INSERT INTO account (id,account_id,provider_id,user_id,password,created_at,updated_at) VALUES ($1,$2,'credential',$2,$3,now(),now())", [`${id}-credential`,id,await hashPassword(password)]);
       await db.query('INSERT INTO company_memberships (company_id,user_id,role,is_active,deactivated_at) VALUES ($1,$2,$3,$4,CASE WHEN $4 THEN NULL ELSE now() END)', [COMPANY,id,role,active]);
     }
     await db.query("UPDATE company_memberships SET manager_id='alineo-demo-manager' WHERE user_id='alineo-demo-member' AND company_id=$1",[COMPANY]);
@@ -66,7 +63,7 @@ try {
     // Fictional, unaccepted invitation; the bearer token is generated per deployment.
     await db.query("INSERT INTO invitations (company_id,email,name,role,team_id,token,status,invited_by,expires_at,email_delivery_status) VALUES ($1,'teammate@alineo.test','Future Teammate','member',$2,$3,'pending','alineo-demo-admin',now()+interval '7 days','in_app_only')",[COMPANY,TEAM,randomBytes(32).toString('hex')]);
     await db.query('COMMIT');
-    console.log('Seeded Alineo Demo: three roles, one inactive fixture, one team/cycle, three goals and five key results. Use the deployment-generated DEMO_PASSWORD; no email was sent.');
+    console.log('Seeded Alineo Demo: three roles, one inactive fixture, one team/cycle, three goals and five key results. Identity Platform test users are created by the isolated test harness. No email was sent.');
   }
 } catch (error) { await db.query('ROLLBACK'); throw error; }
 finally { await db.end(); }

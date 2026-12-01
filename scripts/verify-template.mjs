@@ -1,9 +1,10 @@
 // Real production-image, role, persistence and recovery verification.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,6 +13,8 @@ import pg from 'pg';
 import { verifyRecovery } from './verify-recovery.mjs';
 import { verifyCoreQuality } from './verify-core-quality.mjs';
 import { verifyWorkflows } from './verify-workflows.mjs';
+import { verifyFirstUse } from './verify-first-use.mjs';
+import { createFixtureIdentity, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
 const exec=promisify(execFile);
 const COMPANY='a11e0000-0000-4000-8000-000000000001', ROOT='c11e0000-0000-4000-8000-000000000001', PRIVATE='c11e0000-0000-4000-8000-000000000003', KR='d11e0000-0000-4000-8000-000000000004';
 async function run(command,args,options={}) {
@@ -21,22 +24,87 @@ async function run(command,args,options={}) {
 }
 async function json(r,status=200){assert.equal(r.status(),status,await r.text());return r.json();}
 async function main(){
-  const image=process.env.NEANDER_TEMPLATE_IMAGE,url=process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL,password=process.env.DEMO_PASSWORD,secret=process.env.BETTER_AUTH_SECRET;
-  assert.ok(image&&url&&password&&secret,'Supply the built image, explicitly disposable database and generated test credentials');assert.equal(process.env.DATABASE_URL,url);
-  const origin=new URL(process.env.BETTER_AUTH_URL);assert.ok(origin.protocol==='http:'&&['127.0.0.1','localhost'].includes(origin.hostname));assert.ok(['127.0.0.1','localhost'].includes(new URL(url).hostname));
-  const root=resolve('.'),directory=await mkdtemp(join(tmpdir(),'alineo-check-')),containers=[];
-  const db=new pg.Client({connectionString:url});await db.connect();let browser,recoveryDatabase;
-  async function ready(address){for(let i=0;i<120;i++){try{if((await fetch(address+'/api/health')).ok)return;}catch{}await delay(500);}throw Error('Alineo image did not become ready');}
+  const image=process.env.NEANDER_TEMPLATE_IMAGE,url=process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL;
+  const standalone=process.env.ALINEO_TEST_STANDALONE==='1';
+  const password=randomBytes(30).toString('base64url');
+  assert.ok((image||standalone)&&url,'Supply the built image and explicitly disposable database');
+  assert.equal(process.env.DATABASE_URL,url);
+  const origin=new URL(process.env.ALINEO_APP_URL ?? process.env.NEANDER_TEMPLATE_TEST_ORIGIN ?? 'http://127.0.0.1:8080');
+  assert.ok(origin.protocol==='http:'&&['127.0.0.1','localhost'].includes(origin.hostname));
+  assert.ok(['127.0.0.1','localhost'].includes(new URL(url).hostname));
+  const root=resolve('.'),directory=await mkdtemp(join(tmpdir(),'alineo-check-')),runtimes=new Map();
+  const db=new pg.Client({connectionString:url});
+  await db.connect();
+  let browser, fixtures, recoveryDatabase, emptyDatabase;
+
+  async function ready(address) {
+    for(let i=0;i<120;i++){try{if((await fetch(address+'/api/health')).ok)return;}catch{}await delay(500);}
+    throw Error('Alineo runtime did not become ready');
+  }
+  async function stop(name) {
+    const runtime=runtimes.get(name);
+    if(!runtime) return;
+    runtimes.delete(name);
+    if(runtime.child){
+      if(runtime.child.exitCode===null){
+        const done=once(runtime.child,'exit');
+        runtime.child.kill('SIGTERM');
+        await done;
+      }
+      await runtime.log.close();
+    } else {
+      await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});
+    }
+  }
   async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12)){
-    const runtimeUrl=new URL(connection);if(process.platform==='darwin')runtimeUrl.hostname='host.docker.internal';
-    const bundle=join(directory,name+'.env');await writeFile(bundle,`DATABASE_URL=${runtimeUrl.href}\nBETTER_AUTH_URL=${address}\nBETTER_AUTH_SECRET=${secret}\n`,{mode:0o644});
-    const port=new URL(address).port||80,network=process.platform==='linux'?['--network','host','--env',`PORT=${port}`]:['--publish',`127.0.0.1:${port}:8080`];
-    await exec('docker',['run','--detach','--name',name,'--mount',`type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`,...network,image],{timeout:60000});containers.push(name);await ready(address);return name;
+    const runtimeUrl=new URL(connection);
+    if(!standalone&&process.platform==='darwin') runtimeUrl.hostname='host.docker.internal';
+    const environment={
+      ...(standalone ? fixtures.environment : fixtures.containerEnvironment),
+      DATABASE_URL:runtimeUrl.href, ALINEO_APP_URL:address,
+    };
+    const port=new URL(address).port||80;
+    if(standalone){
+      const log=await open(join(directory,name+'.log'),'a',0o600);
+      const child=spawn(process.execPath,['.next/standalone/server.js'],{
+        cwd:root,env:{...process.env,...environment,PORT:String(port),HOSTNAME:'127.0.0.1'},stdio:['ignore',log.fd,log.fd],
+      });
+      runtimes.set(name,{child,log});
+    }else{
+      const bundle=join(directory,name+'.env');
+      await writeFile(bundle,Object.entries(environment).map(([key,value])=>key+'='+value).join('\n')+'\n',{mode:0o644});
+      const network=process.platform==='linux'?['--network','host','--env',`PORT=${port}`]:['--publish',`127.0.0.1:${port}:8080`];
+      await exec('docker',['run','--detach','--name',name,'--mount',`type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`,...network,image],{timeout:60000});
+      runtimes.set(name,{});
+    }
+    try { await ready(address); }
+    catch (error) {
+      if (standalone) console.error(await (await import('node:fs/promises')).readFile(join(directory,name+'.log'),'utf8'));
+      throw error;
+    }
+    return name;
   }
   const contexts=[];
   async function apiClient(address=origin.origin){const c=await request.newContext({baseURL:address,extraHTTPHeaders:{origin:address,'x-forwarded-for':`2001:db8:${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}::1`}});contexts.push(c);return c;}
   async function login(role){const c=await apiClient();await json(await c.post('/api/auth/sign-in/email',{data:{email:role+'@alineo.test',password}}));return c;}
   try{
+    fixtures=await startNativeFixtures();
+    for (const [role,name] of Object.entries({admin:'Alex Morgan',manager:'Jordan Lee',member:'Casey Rivera',inactive:'Riley Brooks'})) {
+      await createFixtureIdentity(role+'@alineo.test',password,name);
+    }
+    if(!standalone) await run('pnpm',['exec','playwright','install',...(process.platform==='linux'?['--with-deps']:[]),'chromium']);
+    browser=await chromium.launch();
+    emptyDatabase='alineo_empty_'+randomUUID().replaceAll('-','');
+    await db.query(`CREATE DATABASE "${emptyDatabase}"`);
+    const emptyUrl=new URL(url);emptyUrl.pathname='/'+emptyDatabase;
+    const emptyOrigin=new URL(origin);emptyOrigin.port=String(Number(origin.port||80)+2);
+    await run('pnpm',['db:migrate'],{env:{...process.env,DATABASE_URL:emptyUrl.href}});
+    await start(emptyUrl.href,emptyOrigin.origin);
+    const emptyDb=new pg.Client({connectionString:emptyUrl.href});
+    await emptyDb.connect();
+    try { await verifyFirstUse({browser,origin:emptyOrigin.origin,db:emptyDb,fixtures}); }
+    finally { await emptyDb.end(); }
+
     const name=await start(url,origin.origin);
     const before=(await db.query('SELECT id,title,version FROM objectives ORDER BY id')).rows, hashes=(await db.query('SELECT id,password FROM account ORDER BY id')).rows;
     assert.equal(before.length,3);assert.equal((await db.query('SELECT count(*)::int AS n FROM key_results')).rows[0].n,5);
@@ -46,13 +114,15 @@ async function main(){
     const m=await json(await member.get('/api/workspace')),restricted=m.cycles.flatMap(c=>c.objectives).find(o=>o.id===PRIVATE);assert.ok(restricted&&!restricted.canEdit);assert.ok(restricted.keyResults.find(k=>k.id===KR).canCheckIn);
     assert.equal((await admin.post('/api/teams',{headers:{origin:'https://other.apps.neander.ai','content-type':'text/plain'},data:JSON.stringify({name:'Blocked cross-site team'})})).status(),403);
     assert.equal((await admin.post('/api/teams',{headers:{origin:''},data:{name:'Missing origin team'}})).status(),403);
-    assert.equal((await anonymous.post('/api/recovery-link',{data:{email:'admin@alineo.test'}})).status(),503,'Production recovery must fail explicitly until operator configures delivery');
-    assert.equal((await anonymous.post('/api/auth/sign-in/email',{data:{email:'admin@alineo.test',password:'Demo1234!'}})).status(),401,'Old fixed password must not work');
+    assert.equal((await anonymous.post('/api/recovery-link',{data:{email:'different-user@alineo.test'}})).status(),200,'Password recovery does not reveal account existence');
+    assert.equal((await anonymous.post('/api/auth/sign-in/email',{data:{email:'admin@alineo.test',password:'Demo1234!'}})).status(),401,'Legacy passwords cannot authorize managed sessions');
     const stranger=await apiClient(),outsiderPassword=randomBytes(24).toString('base64url');
-    await json(await stranger.post('/api/auth/sign-up/email',{data:{name:'Independent Template User',email:`independent-${randomUUID()}@alineo.test`,password:outsiderPassword}}));
+    const outsiderEmail=`independent-${randomUUID()}@alineo.test`;
+    await createFixtureIdentity(outsiderEmail,outsiderPassword,'Independent Template User');
+    await json(await stranger.post('/api/auth/sign-in/email',{data:{email:outsiderEmail,password:outsiderPassword}}));
+    await json(await stranger.post('/api/workspaces',{data:{name:'Independent Template Workspace',first:true}}));
     const own=await json(await stranger.get('/api/workspace'));assert.notEqual(own.company.id,COMPANY);assert.equal(own.company.role,'admin');assert.ok(!own.cycles.flatMap(c=>c.objectives).some(o=>o.id===ROOT));
     assert.equal((await stranger.patch('/api/objectives/'+ROOT,{data:{title:'Unauthorized edit',version:1}})).status(),404);
-    await run('pnpm',['exec','playwright','install',...(process.platform==='linux'?['--with-deps']:[]),'chromium']);browser=await chromium.launch();
     const context=await browser.newContext({viewport:{width:1500,height:1000}}),page=await context.newPage();page.setDefaultTimeout(20000);
     await page.goto(origin.origin);assert.match(await page.title(),/Alineo/i);
     await page.getByRole('button',{name:'Sign in',exact:true}).first().click();await page.getByLabel('Email Address',{exact:true}).fill('admin@alineo.test');await page.getByLabel('Password',{exact:true}).fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).last().click();
@@ -66,17 +136,27 @@ async function main(){
     await verifyCoreQuality({ page, origin: origin.origin, admin, member, workspace: await json(await admin.get('/api/workspace')) });
 
     const workspace=await json(await admin.get('/api/workspace')),goal=workspace.cycles.flatMap(c=>c.objectives).find(o=>o.id===ROOT),edited='Template edit '+randomUUID().slice(0,8);
-    await json(await admin.patch('/api/objectives/'+ROOT,{data:{title:edited,version:goal.version}}));await run('pnpm',['db:seed']);await exec('docker',['restart',name],{timeout:60000});await ready(origin.origin);assert.equal((await json(await admin.get('/api/workspace'))).cycles.flatMap(c=>c.objectives).find(o=>o.id===ROOT).title,edited);
+    await json(await admin.patch('/api/objectives/'+ROOT,{data:{title:edited,version:goal.version}}));await run('pnpm',['db:seed']);await stop(name);await start(url,origin.origin,name);assert.equal((await json(await admin.get('/api/workspace'))).cycles.flatMap(c=>c.objectives).find(o=>o.id===ROOT).title,edited);
     await run(process.execPath,['--experimental-strip-types','--experimental-transform-types','--import','./scripts/register-loader.mjs','scripts/archive-restore.check.mts']);
     for(const script of ['test-goal-restore-live.mjs','test-req2-live.mjs','test-req3-status.mjs'])await run(process.execPath,['scripts/'+script,origin.origin]);
     await verifyWorkflows({ browser, origin: origin.origin, admin, manager: roles.get('manager'), member, stranger, login, db, anonymous, inactive: roles.get('inactive') });
-    await context.close();await browser.close();browser=undefined;
+    await context.close();
+
+    // Existing profiles retain their IDs when a verified tenant identity binds.
+    assert.equal((await db.query('SELECT id FROM "user" WHERE managed_uid=$1',[(await fixtureAuth().getUserByEmail('member@alineo.test')).uid])).rows[0].id,'alineo-demo-member');
+    await browser.close();browser=undefined;
     const backup=await json(await admin.get('/api/exports/backup'));assert.equal(backup.company.id,COMPANY);
     recoveryDatabase='alineo_recovery_'+randomUUID().replaceAll('-','');await db.query(`CREATE DATABASE "${recoveryDatabase}"`);const recoveryUrl=new URL(url);recoveryUrl.pathname='/'+recoveryDatabase;const recoveryOrigin=new URL(origin);recoveryOrigin.port=String(Number(origin.port||80)+1);
-    await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run});
-    console.log('PASS: clean Alineo production image; generated credentials and seed preservation; workspace isolation, roles and Origin checks; real desktop/mobile browser; persistent edit; archive, notification and full recovery regressions.');
+    await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run,password});
+    console.log('PASS Alineo built runtime: '+(standalone?'standalone test process':'production image')+'; native provider fixtures, seeded/restart persistence, archive, notifications and recovery.');
   }finally{
-    await browser?.close();for(const c of contexts)await c.dispose();for(const name of containers)await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});if(recoveryDatabase)await db.query(`DROP DATABASE "${recoveryDatabase}" WITH (FORCE)`);await db.end();await rm(directory,{recursive:true,force:true});
+    await browser?.close();
+    for(const client of contexts) await client.dispose();
+    for(const name of [...runtimes.keys()]) await stop(name);
+    for(const name of [emptyDatabase,recoveryDatabase].filter(Boolean)) await db.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+    await fixtures?.close();
+    await db.end();
+    await rm(directory,{recursive:true,force:true});
   }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

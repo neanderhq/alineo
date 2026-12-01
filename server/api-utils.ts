@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { IdentityError } from "./identity-provider";
 import { sameOrigin } from "./request-origin";
 import { getRequestContext } from "./request-context";
 
@@ -21,7 +22,12 @@ export async function contextOr401(request?: Request) {
   if (request && !["GET", "HEAD", "OPTIONS"].includes(request.method) && !sameOrigin(request)) {
     return NextResponse.json({ error: "Request origin was not accepted." }, { status: 403 });
   }
-  const context = await getRequestContext();
+  let context;
+  try { context = await getRequestContext(); }
+  catch (error) {
+    if (error instanceof IdentityError) return errorResponse("Sign-in is temporarily unavailable. Try again shortly.", 503);
+    throw error;
+  }
   if (!context) return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
   if (!context.isActive) {
     return NextResponse.json({ error: "Your workspace access has been deactivated." }, { status: 403 });
