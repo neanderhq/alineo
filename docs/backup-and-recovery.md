@@ -19,16 +19,23 @@ editors, check-ins and linked corrections, comments, audit events, invitations
 and notifications. Preserve IDs, access fields and history; do not replace a full
 backup with hand-copied goal rows.
 
-Identity credentials are treated separately from business records. By default, the restore
-utility creates new high-entropy temporary credentials for affected accounts and
-writes a private credential manifest. It revokes affected users' sessions and
-invalidates their prior reset/recovery credentials. Unrelated accounts/sessions
-must remain unchanged. Stored password hashes and live session tokens are not
-portable sharing data.
+Personal saved report views and queue review marks are stored in PostgreSQL
+and excluded from the portable workspace JSON. Use a database backup to retain
+them. The portable export includes every committed batch check-in in ordinary
+history. Restoring the workspace clears its batch retry receipts.
+
+Identity Platform owns credentials. The restore revokes affected application
+sessions and writes a private handover identifying the restored profiles. On
+the original tenant, users can sign back in with their existing verified work
+addresses. For a fresh tenant, users create accounts and verify those same
+addresses before Alineo links the restored profile. Use the app's password
+recovery action for existing native credentials. Unrelated sessions are
+preserved. Native credential secrets and account bindings stay outside the
+portable JSON.
 
 Database restore changes run in a transaction. A SQL failure before commit rolls
-back business and identity changes and leaves the previous credential manifest
-unchanged. The generated manifest is written after database commit and restricted
+back business and identity changes and leaves the previous handover manifest
+unchanged. The handover manifest is written after database commit and restricted
 to mode `0600`, including replacement of an existing file. Database and filesystem
 writes are not a single cross-resource transaction: ensure the private output
 location is writable before an actual restore. Isolated tests cover SQL rollback
@@ -50,15 +57,15 @@ operator recovery plan.
    node --env-file=/private/path/recovery.env scripts/restore-backup.mjs /private/path/workspace-backup.json
    ```
 
-4. Review the utility's completion output and privately stored credential
-   manifest. Share each replacement credential only with its intended account
-   owner through a trusted channel. Require a fresh sign-in and verify old
-   sessions and old passwords no longer work.
+4. Review the utility's completion output and the private account handover.
+   Ask staff to sign in again with their verified work addresses. In a fresh
+   tenant, they need to create and verify their accounts first. Confirm that
+   affected sessions were revoked and restored users can open their workspace.
 5. Check workspace memberships/roles, reporting lines, ACLs, IDs, records and
    effective progress/history. Verify unrelated accounts still work. Retain or
    securely dispose of backups/manifests according to your organization policy.
 
-Never paste a backup, bearer reset URL, credential manifest or database URL into
+Never paste a backup, bearer reset URL, handover manifest or database URL into
 public issues, logs, screenshots or chat. A new template project is initialized
 with `pnpm db:seed`; restoring a backup is a separate, explicit operator action.
 Seeding is not a password recovery tool and must not overwrite existing passwords.
@@ -66,8 +73,8 @@ Seeding is not a password recovery tool and must not overwrite existing password
 ## Verification boundaries
 
 Recovery/session tests use disposable databases, synthetic users and newly
-created fictional backups. They check field/ID preservation, multiple affected
-sessions and unrelated-session retention, fresh passwords, one-time reset behavior,
-manifest permissions and a deliberately failed restore's atomic rollback.
+created fictional backups. They check field/ID preservation, affected-session
+revocation and unrelated-session retention, fresh managed sign-in, one-time
+password recovery, handover permissions and a deliberately failed restore.
 Production recovery, actual provider email delivery and managed database backup
 restoration require separate authorized operational verification.

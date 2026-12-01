@@ -27,10 +27,8 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [companyName, setCompanyName] = useState("");
   const [message, setMessage] = useState<string | null>(initialNotice);
   const [error, setError] = useState<string | null>(null);
-  const [resetLink, setResetLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: React.FormEvent) {
@@ -49,16 +47,11 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message ?? data.error ?? "Could not sign you in.");
 
-      if (mode === "signup" && companyName.trim()) {
-        try {
-          await fetch("/api/workspaces", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: companyName.trim() }),
-          });
-        } catch {
-          // Continue to dashboard if workspace creation fails; account is already created
-        }
+      if (response.status === 202) {
+        setMode("login");
+        setPassword("");
+        setMessage(data.message);
+        return;
       }
 
       window.location.href = "/dashboard";
@@ -73,7 +66,6 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
     setBusy(true);
     setError(null);
     setMessage(null);
-    setResetLink(null);
     try {
       const response = await fetch("/api/recovery-link", {
         method: "POST",
@@ -82,7 +74,6 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Could not create a reset link.");
-      setResetLink(data.resetLink);
       setMessage(data.message);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create a reset link.");
@@ -96,11 +87,9 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
       setMode(nextMode);
       setError(null);
       setMessage(null);
-      setResetLink(null);
-    }
+      }
   }
 
-  const recoveryReady = Boolean(resetLink);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col justify-between selection:bg-brand-teal/20 selection:text-brand-teal-ink">
@@ -218,7 +207,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
 
       {/* Authentication Modal Dialog */}
       <Dialog open={authOpen} onOpenChange={setAuthOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold tracking-tight">
               {mode === "login" ? "Sign in to Alineo" : "Create your Alineo account"}
@@ -226,7 +215,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
             <DialogDescription className="text-xs text-muted-foreground">
               {mode === "login"
                 ? "Enter your workspace email and password."
-                : "Register a new profile for your organization."}
+                : "Verify your work email to create or join a workspace."}
             </DialogDescription>
           </DialogHeader>
 
@@ -326,18 +315,6 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                       className="h-9 text-sm"
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="signup-company" className="text-xs">
-                      Company / Organization Name <span className="text-muted-foreground font-normal">(Optional)</span>
-                    </FieldLabel>
-                    <Input
-                      id="signup-company"
-                      value={companyName}
-                      onChange={(event) => setCompanyName(event.target.value)}
-                      placeholder="e.g. Acme Corp (leave blank for Demo)"
-                      className="h-9 text-sm"
-                    />
-                  </Field>
                   <Button
                     type="submit"
                     disabled={busy}
@@ -353,14 +330,9 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
               <div className="mt-3">
                 <Alert variant={error ? "destructive" : "default"}>
                   <AlertTitle className="text-xs font-semibold">
-                    {error ? "Please try again" : recoveryReady ? "Recovery link ready" : "Notice"}
+                    {error ? "Please try again" : "Notice"}
                   </AlertTitle>
                   <AlertDescription className="text-xs">{error ?? message}</AlertDescription>
-                  {resetLink && (
-                    <a className="mt-1 block text-xs font-medium text-brand-teal underline" href={resetLink}>
-                      Open password reset link
-                    </a>
-                  )}
                 </Alert>
               </div>
             )}

@@ -99,6 +99,9 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState("members");
+  useEffect(() => {
+    if (isAdmin && new URLSearchParams(window.location.search).get("tab") === "invitations") setTab("invitations");
+  }, [isAdmin]);
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
   const [editActive, setEditActive] = useState(true);

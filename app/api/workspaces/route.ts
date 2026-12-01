@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
+import { desc, eq, sql } from "drizzle-orm";
+import { errorResponse } from "@/server/api-utils";
+import { cookieOptions, getSession } from "@/server/auth";
+import { sameOrigin } from "@/server/request-origin";
 import { getDb } from "@/server/db";
 import { quarterlyPresetDates } from "@/server/okr-math";
 import { recordAudit } from "@/server/people";
@@ -8,21 +11,34 @@ import { companies, companyMemberships, okrCycles } from "@/server/schema";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const context = await contextOr401(request);
-  if (isResponse(context)) return context;
+  if (!sameOrigin(request)) return errorResponse("Request origin was not accepted.", 403);
+  let session;
+  try { session = await getSession(request.headers); }
+  catch { return errorResponse("Sign-in is temporarily unavailable. Try again shortly.", 503); }
+  if (!session) return errorResponse("Sign in to continue.", 401);
 
   const body = await request.json().catch(() => ({}));
-  const rawName = typeof body.name === "string" ? body.name.trim() : "";
+  const rawName = typeof body?.name === "string" ? body.name.trim() : "";
 
   if (rawName.length < 2 || rawName.length > 60) {
     return errorResponse("Workspace name must be between 2 and 60 characters.", 400);
   }
 
   const database = getDb();
-  const userId = context.session.user.id;
+  const userId = session.user.id;
 
   try {
     const result = await database.transaction(async (transaction) => {
+      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${userId}))`);
+      const memberships = await transaction.select({
+        id: companies.id, name: companies.name, role: companyMemberships.role, active: companyMemberships.isActive,
+      }).from(companyMemberships).innerJoin(companies, eq(companies.id, companyMemberships.companyId))
+        .where(eq(companyMemberships.userId, userId)).orderBy(desc(companyMemberships.createdAt));
+      const active = memberships.find(row => row.active);
+      if (memberships.length && !active) return null;
+      // A retry from first-time setup lands in the workspace already created.
+      if (body?.first === true && active) return active;
+
       // 1. Create company record
       const [newCompany] = await transaction.insert(companies).values({
         name: rawName,
@@ -59,20 +75,19 @@ export async function POST(request: Request) {
         reason: `Created workspace "${newCompany.name}"`,
       });
 
-      return newCompany;
+      return { ...newCompany, role: "admin" as const };
     });
 
+    if (!result) return errorResponse("Your workspace access has been deactivated.", 403);
     const response = NextResponse.json({
       ok: true,
-      company: { id: result.id, name: result.name, role: "admin" },
+      company: { id: result.id, name: result.name, role: result.role },
     });
 
     response.cookies.set({
       name: "active_company_id",
       value: result.id,
-      path: "/",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 365,
+      ...cookieOptions(),
     });
 
     return response;

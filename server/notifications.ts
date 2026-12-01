@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { emailProvider, sendEmail } from "./email";
+import { hasManagedEmail, sendEmail } from "./email";
 import type { Transaction } from "./people";
 import { notifications, user } from "./schema";
 
@@ -23,6 +23,10 @@ export interface NotificationEntry {
   dedupKey: string;
 }
 
+export function checkInRequestKey(entityId: string, recipientId: string, now = new Date()) {
+  return `check_in_request:${entityId}:${recipientId}:${now.toISOString().slice(0, 10)}`;
+}
+
 export function goalLink(objectiveId: string | null) {
   return objectiveId ? `/dashboard/goals?goal=${objectiveId}` : "/dashboard/goals";
 }
@@ -34,7 +38,7 @@ export function goalLink(objectiveId: string | null) {
  */
 export async function createNotifications(executor: Executor, entries: NotificationEntry[], { email = true } = {}) {
   if (!entries.length) return [];
-  const status = email && emailProvider() ? "pending" as const : "in_app_only" as const;
+  const status = email && hasManagedEmail() ? "pending" as const : "in_app_only" as const;
   const rows = await executor.insert(notifications).values(entries.map((entry) => ({
     companyId: entry.companyId,
     recipientId: entry.recipientId,
@@ -88,7 +92,7 @@ export async function notifyNewOwners(executor: Executor, companyId: string, act
 }
 
 function absoluteLink(path: string | null) {
-  const base = process.env.BETTER_AUTH_URL;
+  const base = process.env.ALINEO_APP_URL;
   if (!path) return null;
   return base ? new URL(path, base).toString() : path;
 }
@@ -119,7 +123,7 @@ export async function deliverNotificationEmail(notificationId: string) {
 
 /** Sends the emails for freshly created notifications; a no-op without an email provider. */
 export async function deliverNotificationEmails(ids: string[]) {
-  if (!ids.length || !emailProvider()) return;
+  if (!ids.length || !hasManagedEmail()) return;
   for (const id of ids) await deliverNotificationEmail(id);
 }
 
