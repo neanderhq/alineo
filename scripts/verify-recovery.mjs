@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, writeFile, stat } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import pg from 'pg';
 import { createFixtureIdentity } from './native-fixtures.mjs';
@@ -17,6 +17,13 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
   const env = { PATH:process.env.PATH, HOME:process.env.HOME, DATABASE_URL:databaseUrl };
   let assertions=0;
   const check = (value,label) => { assert.ok(value,label); assertions++; };
+  async function readPrivateHandover(label) {
+    const file=await open(manifest,constants.O_RDONLY|constants.O_NOFOLLOW);
+    try {
+      check(((await file.stat()).mode & 0o777)===0o600,label);
+      return JSON.parse(await file.readFile('utf8'));
+    } finally { await file.close(); }
+  }
   async function restore(path=fixture,allowFailure=false) { return run(process.execPath,[join(sourceRoot,'scripts/restore-backup.mjs'),path],{cwd,env,allowFailure}); }
   async function client() { return request.newContext({baseURL:origin,extraHTTPHeaders:{origin,'x-forwarded-for':`2001:db8:${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}::1`}}); }
   async function signIn(email,password) { const c=await client();const r=await c.post('/api/auth/sign-in/email',{data:{email,password}});check(r.status()===200,'Verified native account authenticates after restore');return c; }
@@ -40,12 +47,11 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
   }
   try {
     await run(process.execPath,[join(sourceRoot,'.neander/migrate.mjs')],{cwd:sourceRoot,env});
-    await restore(); let handover=JSON.parse(await readFile(manifest,'utf8'));
+    await restore(); let handover=await readPrivateHandover('Account handover is 0600');
     for (const table of ['check_in_reviews', 'report_views', 'check_in_batch_receipts']) {
       const portableState = await db.query('SELECT count(*)::int AS count FROM ' + table);
       check(portableState.rows[0].count === 0, 'Portable workspace export omits ' + table);
     }
-    check((await stat(manifest)).mode%0o1000===0o600,'Credential manifest is0600');
     check(handover.users.length===backup.users.length && handover.users.every(entry=>!entry.temporaryPassword&&!entry.resetToken),'Private handover identifies profiles without portable credentials');
     for(const profile of handover.users) await createFixtureIdentity(profile.email,password,profile.name);
     check(['objectiveAccess','keyResultEditors','invitations','notifications'].every(k=>backup[k].length>0),'Nonempty ACL/editor/invite/notification fixtures');
@@ -67,8 +73,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const otherId=(await signin.json()).user.id;
     const previousManifest=await open(manifest,constants.O_RDONLY|constants.O_NOFOLLOW);
     try { await previousManifest.chmod(0o644); } finally { await previousManifest.close(); }
-    await restore();handover=JSON.parse(await readFile(manifest,'utf8'));
-    check((await stat(manifest)).mode%0o1000===0o600,'Repeat restore corrects existing manifest permissions');
+    await restore();handover=await readPrivateHandover('Repeat restore corrects existing handover permissions');
     for(const c of sessions.values())check((await c.get('/api/workspace')).status()===401,'Repeat restore revokes affected app sessions');
     const unrelated=await other.get('/api/auth/get-session');
     check(unrelated.status()===200&&(await unrelated.json()).user.id===otherId,'Unrelated session preserved');
