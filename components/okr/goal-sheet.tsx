@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -65,6 +65,23 @@ function sameIds(left: string[], right: string[]) {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
+function rebaseAccessEdits(
+  original: GoalDraft["access"],
+  edited: GoalDraft["access"],
+  latest: GoalDraft["access"],
+): GoalDraft["access"] {
+  const originalPermissions = new Map(original.map(({ userId, permission }) => [userId, permission]));
+  const editedPermissions = new Map(edited.map(({ userId, permission }) => [userId, permission]));
+  const merged = new Map(latest.map(({ userId, permission }) => [userId, permission]));
+  for (const userId of new Set([...originalPermissions.keys(), ...editedPermissions.keys()])) {
+    const permission = editedPermissions.get(userId);
+    if (permission === originalPermissions.get(userId)) continue;
+    if (permission) merged.set(userId, permission);
+    else merged.delete(userId);
+  }
+  return Array.from(merged, ([userId, permission]) => ({ userId, permission }));
+}
+
 function nullable(value: string) {
   return value === NONE || value === "" || value === HIDDEN_PARENT ? null : value;
 }
@@ -112,6 +129,7 @@ export function GoalSheet({
   cycle,
   objective,
   onClose,
+  returnFocus,
   onAddKeyResult,
   onEditKeyResult,
 }: {
@@ -119,38 +137,56 @@ export function GoalSheet({
   /** Goal being edited; null creates a new goal in `cycle`. */
   objective: Objective | null;
   onClose: () => void;
+  returnFocus?: HTMLElement | null;
   onAddKeyResult: (objective: Objective) => void;
   onEditKeyResult: (objective: Objective, keyResult: KeyResult) => void;
 }) {
   const { workspace, canManage, loadWorkspace, setFeedback } = useWorkspace();
   const userId = workspace?.user.id ?? "";
   const isCreate = objective === null;
-  const [draft, setDraft] = useState<GoalDraft>(() => objective ? draftFrom(objective) : {
-    title: "",
-    description: "",
-    level: canManage ? "team" : "individual",
-    teamId: workspace?.user.teamIds[0] ?? NONE,
-    ownerId: userId || NONE,
-    dueDate: cycle.endDate,
-    status: "active",
-    parentObjectiveId: NONE,
-    visibility: "company",
-    access: [],
-  });
+  const [base, setBase] = useState<{ version: number | undefined; values: GoalDraft }>(() => ({
+    version: objective?.version,
+    values: objective ? draftFrom(objective) : {
+      title: "",
+      description: "",
+      level: canManage ? "team" : "individual",
+      teamId: workspace?.user.teamIds[0] ?? NONE,
+      ownerId: userId || NONE,
+      dueDate: cycle.endDate,
+      status: "active",
+      parentObjectiveId: NONE,
+      visibility: "company",
+      access: [],
+    },
+  }));
+  const [edits, setEdits] = useState<Partial<GoalDraft>>({});
+  const draft = { ...base.values, ...edits };
   const [openSections, setOpenSections] = useState({ basics: true, privacy: isCreate, keyResults: false, comments: false });
   const [error, setError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<"title" | "team" | null>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const teamTrigger = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
   const [newAccessUserId, setNewAccessUserId] = useState("");
   const [newAccessPermission, setNewAccessPermission] = useState<Permission>("viewer");
 
-  // After a 409 the workspace reloads; show the latest saved values so the user can re-apply their change.
   useEffect(() => {
-    if (reloadAfterConflict && objective) {
-      setDraft(draftFrom(objective));
-      setReloadAfterConflict(false);
-    }
-  }, [objective?.version]);
+    if (!reloadAfterConflict || !objective || objective.version === base.version) return;
+    const latest = draftFrom(objective);
+    setEdits((previous) => previous.access
+      ? { ...previous, access: rebaseAccessEdits(base.values.access, previous.access, latest.access) }
+      : previous);
+    setBase({ version: objective.version, values: latest });
+    setReloadAfterConflict(false);
+    setError("Someone else changed this goal. Your edits are still here. Review the updated fields and save again.");
+  }, [base, objective, reloadAfterConflict]);
+
+  useEffect(() => {
+    if (!openSections.basics) return;
+    if (invalidField === "title") titleInput.current?.focus();
+    if (invalidField === "team") teamTrigger.current?.focus();
+  }, [invalidField, openSections.basics]);
 
   const members = useMemo(() => (workspace?.members ?? []).filter((member) => member.isActive), [workspace?.members]);
   const memberById = useMemo(() => new Map((workspace?.members ?? []).map((member) => [member.id, member])), [workspace?.members]);
@@ -175,7 +211,15 @@ export function GoalSheet({
   );
 
   function update<K extends keyof GoalDraft>(key: K, value: GoalDraft[K]) {
-    setDraft((previous) => ({ ...previous, [key]: value }));
+    if (key === "title" && invalidField === "title" || (key === "teamId" || key === "level" || key === "visibility") && invalidField === "team") {
+      setInvalidField(null);
+      setError(null);
+    }
+    setEdits((previous) => {
+      const next = { ...previous, [key]: value };
+      if (value === base.values[key]) delete next[key];
+      return next;
+    });
   }
 
   function addAccess() {
@@ -202,18 +246,18 @@ export function GoalSheet({
     };
     if (!objective) return { cycleId: cycle.id, ...fields, ...(canEditPrivacy ? privacy : { ownerId: userId }) };
 
-    const body: Record<string, unknown> = { version: objective.version };
-    const before = draftFrom(objective);
-    if (fields.title !== objective.title) body.title = fields.title;
-    if (fields.description !== objective.description) body.description = fields.description;
-    if (fields.level !== objective.level) body.level = fields.level;
-    if (fields.teamId !== objective.teamId) body.teamId = fields.teamId;
-    if (fields.dueDate !== objective.dueDate) body.dueDate = fields.dueDate;
-    if (fields.status !== objective.status) body.status = fields.status;
-    if (fields.parentObjectiveId !== objective.parentObjectiveId) body.parentObjectiveId = fields.parentObjectiveId;
+    const body: Record<string, unknown> = { version: base.version };
+    const before = base.values;
+    if (fields.title !== before.title) body.title = fields.title;
+    if (fields.description !== before.description) body.description = fields.description;
+    if (fields.level !== before.level) body.level = fields.level;
+    if (fields.teamId !== nullable(before.teamId)) body.teamId = fields.teamId;
+    if (fields.dueDate !== (before.dueDate || null)) body.dueDate = fields.dueDate;
+    if (fields.status !== before.status) body.status = fields.status;
+    if (fields.parentObjectiveId !== nullable(before.parentObjectiveId)) body.parentObjectiveId = fields.parentObjectiveId;
     if (canEditPrivacy) {
-      if (privacy.ownerId !== objective.ownerId) body.ownerId = privacy.ownerId;
-      if (privacy.visibility !== objective.visibility) body.visibility = privacy.visibility;
+      if (privacy.ownerId !== nullable(before.ownerId)) body.ownerId = privacy.ownerId;
+      if (privacy.visibility !== before.visibility) body.visibility = privacy.visibility;
       if (!sameIds(privacy.viewerIds, idsWith(before.access, "viewer")) || !sameIds(privacy.editorIds, idsWith(before.access, "editor"))) {
         body.viewerIds = privacy.viewerIds;
         body.editorIds = privacy.editorIds;
@@ -225,12 +269,17 @@ export function GoalSheet({
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    setInvalidField(null);
     if (!draft.title.trim()) {
+      setInvalidField("title");
+      titleInput.current?.focus();
       setOpenSections((previous) => ({ ...previous, basics: true }));
       setError("Give the goal a title.");
       return;
     }
     if ((draft.level === "team" || draft.visibility === "team") && nullable(draft.teamId) === null) {
+      setInvalidField("team");
+      teamTrigger.current?.focus();
       setOpenSections((previous) => ({ ...previous, basics: true }));
       setError(draft.level === "team" ? "Team goals need a team. Choose one under Basics." : "Choose a team under Basics before limiting privacy to that team.");
       return;
@@ -246,10 +295,12 @@ export function GoalSheet({
         ? await apiRequest(`/api/objectives/${objective.id}`, "PATCH", body)
         : await apiRequest("/api/objectives", "POST", body);
       if (!result.ok) {
-        setError(describeSaveError(result, "goal"));
         if (result.status === 409) {
+          setError("Someone else changed this goal. Your edits are still here. Try again to load the latest version.");
           setReloadAfterConflict(true);
-          await loadWorkspace();
+          await loadWorkspace().catch(() => undefined);
+        } else {
+          setError(describeSaveError(result, "goal"));
         }
         return;
       }
@@ -266,6 +317,16 @@ export function GoalSheet({
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
+        onOpenAutoFocus={(event) => {
+          if (!titleInput.current || titleInput.current.disabled) return;
+          event.preventDefault();
+          titleInput.current.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!returnFocus?.isConnected) return;
+          event.preventDefault();
+          returnFocus.focus();
+        }}
         className="top-0 right-0 left-auto flex h-dvh max-h-dvh w-full max-w-xl translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-xl data-[state=closed]:slide-out-to-right data-[state=closed]:zoom-out-100 data-[state=open]:slide-in-from-right data-[state=open]:zoom-in-100"
       >
         <DialogHeader className="border-b px-6 py-5 text-left">
@@ -288,7 +349,7 @@ export function GoalSheet({
             >
               <Field>
                 <FieldLabel htmlFor="goal-title">Title</FieldLabel>
-                <Input id="goal-title" required maxLength={240} value={draft.title} onChange={(event) => update("title", event.target.value)} disabled={!canEditContent} />
+                <Input ref={titleInput} id="goal-title" aria-invalid={invalidField === "title" || undefined} aria-describedby={invalidField === "title" ? "goal-save-error" : undefined} required maxLength={240} value={draft.title} onChange={(event) => update("title", event.target.value)} disabled={!canEditContent} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="goal-description">Description</FieldLabel>
@@ -309,7 +370,7 @@ export function GoalSheet({
                 <Field>
                   <FieldLabel htmlFor="goal-team">Team</FieldLabel>
                   <Select value={draft.teamId} onValueChange={(value) => update("teamId", value)} disabled={!canEditContent}>
-                    <SelectTrigger id="goal-team" className="w-full"><SelectValue placeholder="No team" /></SelectTrigger>
+                    <SelectTrigger ref={teamTrigger} id="goal-team" aria-invalid={invalidField === "team" || undefined} aria-describedby={invalidField === "team" ? "goal-save-error" : undefined} className="w-full"><SelectValue placeholder="No team" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NONE}>No team</SelectItem>
                       {teams.map((team) => <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>)}
@@ -517,7 +578,7 @@ export function GoalSheet({
             {error && (
               <Alert variant="destructive" role="alert">
                 <AlertTitle>Goal not saved</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription id="goal-save-error">{error}</AlertDescription>
               </Alert>
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

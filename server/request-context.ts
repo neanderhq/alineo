@@ -1,11 +1,11 @@
 import { headers } from "next/headers";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { getAuth } from "./auth";
+import { getSession } from "./auth";
 import { getDb } from "./db";
 import { companies, companyMemberships, teamMemberships, teams } from "./schema";
 
 export async function getRequestContext() {
-  const session = await getAuth().api.getSession({ headers: await headers() });
+  const session = await getSession(await headers());
   if (!session) return null;
 
   const database = getDb();

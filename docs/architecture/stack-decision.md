@@ -1,15 +1,13 @@
 # Stack
 
-Alineo uses Next.js App Router, React and TypeScript with its existing UI
-components. Better Auth owns authentication/sessions, and Drizzle with PostgreSQL
-owns workspace data and versioned migrations.
+Alineo uses Next.js App Router, React, TypeScript and the shared shadcn 1.0.0
+foundation. Neander's tenant-scoped Identity Platform owns authentication and
+password recovery. Alineo owns its per-workspace permissions, business identities
+and hash-only application sessions in PostgreSQL. An existing user ID can link
+to a native identity after the same work email is verified.
 
-The production app is an unprivileged standalone Node container. Environment and
-migration ownership live in `.neander/compose.yaml`; builds and public health do
-not need live credentials. Migration, fictional initialization and privileged
-backup recovery are separate explicit operations.
-
-Server services enforce active tenant membership, roles, managerial scope and
-record ACLs. Optional email/webhook delivery and scheduled reminders use only
-operator-supplied server configuration. See [development](../development.md),
-[testing](../testing.md) and [limitations](../limitations.md).
+Neander supplies Neon, SES and EventBridge Scheduler. The application sends
+invitations and notification emails through SES. An admin can enable the
+declared daily sweep. The scheduled function calls the application, which owns
+reminder evaluation and deduplication. The public health probe remains
+database-free. Migrations and sample-data initialization are explicit.

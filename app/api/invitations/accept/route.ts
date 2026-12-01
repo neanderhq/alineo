@@ -3,14 +3,14 @@ import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { errorResponse, normalizeEmail, readJson } from "@/server/api-utils";
-import { getAuth } from "@/server/auth";
+import { cookieOptions, getSession } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { acceptInvitation } from "@/server/people";
 import { invitations } from "@/server/schema";
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return errorResponse("Request origin was not accepted.", 403);
-  const session = await getAuth().api.getSession({ headers: await headers() });
+  const session = await getSession(await headers());
   if (!session) return errorResponse("Sign in to accept this invitation.", 401);
 
   const body = await readJson(request);
@@ -42,5 +42,7 @@ export async function POST(request: Request) {
   });
 
   if (outcome.error !== undefined) return errorResponse(outcome.error, outcome.status);
-  return NextResponse.json({ accepted: true, companyId: outcome.companyId });
+  const response = NextResponse.json({ accepted: true, companyId: outcome.companyId });
+  response.cookies.set("active_company_id", outcome.companyId, cookieOptions());
+  return response;
 }

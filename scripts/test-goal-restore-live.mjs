@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Client } from "pg";
-import { hashPassword } from "better-auth/crypto";
+import { createFixtureIdentity } from "./native-fixtures.mjs";
 
 const ORIGIN = process.argv[2] || "http://127.0.0.1:3002";
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required in environment");
@@ -24,7 +24,8 @@ const companyId = crypto.randomUUID();
 const outsiderCompanyId = crypto.randomUUID();
 const cycleId = crypto.randomUUID();
 const testPassword = "MockPassword123!";
-const passwordHash = await hashPassword(testPassword);
+
+const relativeDate = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 
 const users = {
   admin: { id: crypto.randomUUID(), email: `admin-${testSuffix}@test.local`, name: "Admin User", role: "admin", companyId, cookie: "" },
@@ -79,11 +80,7 @@ try {
       `INSERT INTO company_memberships (id, company_id, user_id, role, is_active) VALUES ($1, $2, $3, $4, true)`,
       [crypto.randomUUID(), u.companyId, u.id, u.role],
     );
-    await pg.query(
-      `INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at)
-       VALUES (gen_random_uuid(), $1, 'credential', $1, $2, now(), now())`,
-      [u.id, passwordHash],
-    );
+    await createFixtureIdentity(u.email, testPassword, u.name);
 
     // Sign in via HTTP to obtain valid signed session token cookie
     const signInRes = await fetch(`${ORIGIN}/api/auth/sign-in/email`, {
@@ -96,7 +93,7 @@ try {
       body: JSON.stringify({ email: u.email, password: testPassword }),
     });
     const setCookie = signInRes.headers.get("set-cookie") || "";
-    const sessionMatch = setCookie.match(/better-auth\.session_token=[^;]+/);
+    const sessionMatch = setCookie.match(/alineo\.session=[^;]+/);
     if (!sessionMatch) {
       throw new Error(`Failed to sign in as ${u.email}: ${await signInRes.text()}`);
     }
@@ -105,8 +102,8 @@ try {
 
   await pg.query(
     `INSERT INTO okr_cycles (id, company_id, name, start_date, end_date, status, created_by)
-     VALUES ($1, $2, $3, '2026-10-01', '2026-12-31', 'open', $4)`,
-    [cycleId, companyId, `Q4 Cycle ${testSuffix}`, users.admin.id],
+     VALUES ($1, $2, $3, $5, $6, 'open', $4)`,
+    [cycleId, companyId, `Q4 Cycle ${testSuffix}`, users.admin.id, relativeDate(-30), relativeDate(30)],
   );
   logCheck("Workspace, cycle, users and authenticated sessions ready.");
 
@@ -166,7 +163,7 @@ try {
   const ci1Res = await api(`/api/key-results/${kr1Id}/check-ins`, "POST", {
     version: createKr1Res.body.keyResult.version,
     value: 30,
-    effectiveDate: "2026-11-20",
+    effectiveDate: relativeDate(-5),
     confidence: "on_track",
     note: "First sprint check-in",
     blockers: "",
@@ -178,7 +175,7 @@ try {
   const ci2Res = await api(`/api/key-results/${kr1Id}/check-ins`, "POST", {
     version: ci1Res.body.keyResult.version,
     value: 60,
-    effectiveDate: "2026-11-25",
+    effectiveDate: relativeDate(0),
     confidence: "at_risk",
     note: "Mid-month milestone with typo",
     blockers: "Pending review",
@@ -190,7 +187,7 @@ try {
   const ci3Res = await api(`/api/key-results/${kr1Id}/check-ins`, "POST", {
     version: ci2Res.body.keyResult.version,
     value: 55,
-    effectiveDate: "2026-11-25",
+    effectiveDate: relativeDate(0),
     confidence: "on_track",
     note: "Correction: actual revenue is 55",
     blockers: "",
@@ -203,7 +200,7 @@ try {
   const ci4Res = await api(`/api/key-results/${kr2Id}/check-ins`, "POST", {
     version: createKr2Res.body.keyResult.version,
     value: 80,
-    effectiveDate: "2026-11-25",
+    effectiveDate: relativeDate(0),
     confidence: "on_track",
     note: "Retention on target",
   }, users.owner);
@@ -386,7 +383,7 @@ try {
   const viewerEditAttempt = await api(`/api/key-results/${kr1Id}/check-ins`, "POST", {
     version: ci3Res.body.keyResult.version,
     value: 58,
-    effectiveDate: "2026-11-26",
+    effectiveDate: relativeDate(1),
   }, users.viewer);
   assert.equal(viewerEditAttempt.status, 403, "Viewer must be forbidden from editing / checking in");
   logCheck("Named Viewer permission preserved: can view restricted goal, cannot edit (403)");
@@ -413,7 +410,7 @@ try {
   const krEditorKr2Attempt = await api(`/api/key-results/${kr2Id}/check-ins`, "POST", {
     version: ci4Res.body.keyResult.version,
     value: 85,
-    effectiveDate: "2026-11-26",
+    effectiveDate: relativeDate(1),
   }, users.krEditor);
   assert.equal(krEditorKr2Attempt.status, 403, "KR Editor must be forbidden from editing other KRs (403)");
   logCheck("KR Editor permission preserved: can view goal, edit KR1, restricted from KR2 (403)");
