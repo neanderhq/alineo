@@ -261,7 +261,8 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
       assert.ok(revoked.tokensValidAfterTime);
       // Exercise the provider's equal-second boundary deterministically on the other device.
       const digest=createHash('sha256').update(appSession.value).digest('hex');
-      const affected=await db.query('UPDATE session SET created_at=$1 WHERE id=$2',[new Date(revoked.tokensValidAfterTime),digest]);
+      const revokedAt=new Date(revoked.tokensValidAfterTime).toISOString();
+      const affected=await db.query('UPDATE session SET created_at=$1::timestamp WHERE id=$2',[revokedAt,digest]);
       assert.equal(affected.rowCount,1);
       assert.equal((await device.request.get(origin+'/api/workspace')).status(),401,'Same-second app session was revoked');
       assert.equal((await admin.request.get(origin+'/api/workspace')).status(),200,'Unrelated session remains active');
