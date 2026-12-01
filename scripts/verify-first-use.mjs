@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createFixtureIdentity, fixtureAuth, fixtureEmailCode, verifyFixtureEmail } from './native-fixtures.mjs';
@@ -249,10 +250,25 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await read(await post(member,origin,'/api/recovery-link',{email:memberEmail}));
     const code=await fixtureEmailCode(memberEmail,'PASSWORD_RESET');
     const newPassword='Alineo-isolated-recovered-only!';
-    await read(await post(member,origin,'/api/auth/reset-password',{token:code.oobCode,newPassword}));
-    assert.equal((await post(member,origin,'/api/auth/reset-password',{token:code.oobCode,newPassword})).status(),400);
-    assert.equal((await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password})).status(),401);
-    await read(await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password:newPassword}));
+    const secondDevice=await browser.newContext();
+    try {
+      const device=await secondDevice.newPage();
+      await read(await post(device,origin,'/api/auth/sign-in/email',{email:memberEmail,password}));
+      const appSession=(await secondDevice.cookies(origin)).find(cookie=>cookie.name==='alineo.session');
+      assert.ok(appSession);
+      await read(await post(member,origin,'/api/auth/reset-password',{token:code.oobCode,newPassword}));
+      const revoked=await fixtureAuth().getUserByEmail(memberEmail);
+      assert.ok(revoked.tokensValidAfterTime);
+      // Exercise the provider's equal-second boundary deterministically on the other device.
+      const digest=createHash('sha256').update(appSession.value).digest('hex');
+      const affected=await db.query('UPDATE session SET created_at=$1 WHERE id=$2',[new Date(revoked.tokensValidAfterTime),digest]);
+      assert.equal(affected.rowCount,1);
+      assert.equal((await device.request.get(origin+'/api/workspace')).status(),401,'Same-second app session was revoked');
+      assert.equal((await admin.request.get(origin+'/api/workspace')).status(),200,'Unrelated session remains active');
+      assert.equal((await post(member,origin,'/api/auth/reset-password',{token:code.oobCode,newPassword})).status(),400);
+      assert.equal((await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password})).status(),401);
+      await read(await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password:newPassword}));
+    } finally { await secondDevice.close(); }
     assert.equal((await read(await member.request.get(origin+'/api/workspace'))).company.id,companyId);
     const identity=await fixtureAuth().getUserByEmail(memberEmail);
     await fixtureAuth().updateUser(identity.uid,{disabled:true});

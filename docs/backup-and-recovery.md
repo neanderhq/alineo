@@ -57,10 +57,10 @@ operator recovery plan.
    node --env-file=/private/path/recovery.env scripts/restore-backup.mjs /private/path/workspace-backup.json
    ```
 
-4. Review the utility's completion output and privately stored credential
-   manifest. Share each replacement credential only with its intended account
-   owner through a trusted channel. Require a fresh sign-in and verify old
-   sessions and old passwords no longer work.
+4. Review the utility's completion output and the private account handover.
+   Ask staff to sign in again with their verified work addresses. In a fresh
+   tenant, they need to create and verify their accounts first. Confirm that
+   affected sessions were revoked and restored users can open their workspace.
 5. Check workspace memberships/roles, reporting lines, ACLs, IDs, records and
    effective progress/history. Verify unrelated accounts still work. Retain or
    securely dispose of backups/manifests according to your organization policy.
@@ -73,8 +73,8 @@ Seeding is not a password recovery tool and must not overwrite existing password
 ## Verification boundaries
 
 Recovery/session tests use disposable databases, synthetic users and newly
-created fictional backups. They check field/ID preservation, multiple affected
-sessions and unrelated-session retention, fresh passwords, one-time reset behavior,
-manifest permissions and a deliberately failed restore's atomic rollback.
+created fictional backups. They check field/ID preservation, affected-session
+revocation and unrelated-session retention, fresh managed sign-in, one-time
+password recovery, handover permissions and a deliberately failed restore.
 Production recovery, actual provider email delivery and managed database backup
 restoration require separate authorized operational verification.

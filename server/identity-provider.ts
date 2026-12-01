@@ -34,6 +34,14 @@ export function tenantAuth() {
   return getAuth(app).tenantManager().authForTenant(config.tenantId);
 }
 
+export async function checkIdentity(idToken: string) {
+  const auth = tenantAuth();
+  const identity = await auth.verifyIdToken(idToken);
+  const account = await auth.getUser(identity.uid);
+  if (account.disabled) throw new IdentityError("USER_DISABLED", 401);
+  return { identity, revokedAt: Date.parse(account.tokensValidAfterTime ?? "") };
+}
+
 export async function identityRequest(operation: "signUp" | "signInWithPassword" | "sendOobCode" | "resetPassword" | "update", body: Record<string, unknown>) {
   const config = configuration();
   const origin = config.emulator ? `http://${config.emulator}/identitytoolkit.googleapis.com` : "https://identitytoolkit.googleapis.com";

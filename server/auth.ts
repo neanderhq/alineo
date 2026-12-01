@@ -63,7 +63,7 @@ export async function getSession(headers: Headers) {
     const identity = await tenantAuth().getUser(record.user.managedUid);
     const revokedAt = Date.parse(identity.tokensValidAfterTime ?? "");
     if (identity.disabled || !identity.emailVerified || identity.email?.toLowerCase() !== record.user.email.toLowerCase()
-      || record.session.createdAt.getTime() < revokedAt) return null;
+      || record.session.createdAt.getTime() <= revokedAt) return null;
     return { user: record.user };
   } catch (error) {
     if ((error as { code?: string }).code === "auth/user-not-found") return null;

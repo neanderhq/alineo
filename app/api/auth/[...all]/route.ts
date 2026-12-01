@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { setTimeout as delay } from "node:timers/promises";
 import { closeSession, cookieOptions, getSession, openSession, publicUser, sessionCookieName } from "@/server/auth";
-import { identityRequest, IdentityError, sendPasswordReset, tenantAuth } from "@/server/identity-provider";
+import { checkIdentity, identityRequest, IdentityError, sendPasswordReset } from "@/server/identity-provider";
 import { sameOrigin } from "@/server/request-origin";
 import { isEmail, normalizeEmail } from "@/server/api-utils";
 
@@ -69,7 +70,10 @@ export async function POST(request: Request) {
       signed = await identityRequest("signInWithPassword", { email, password, returnSecureToken: true });
     }
     if (!signed.idToken) return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);
-    const identity = await tenantAuth().verifyIdToken(signed.idToken, true);
+    let { identity, revokedAt } = await checkIdentity(signed.idToken);
+    if (identity.auth_time * 1000 < revokedAt) {
+      return reply("Your session has expired. Sign in again.", 401);
+    }
     if (!identity.email_verified) {
       if (!creating) return reply("Verify your email before signing in. Use Sign up to resend the verification email.", 403);
       const updated = await identityRequest("update", { idToken: signed.idToken, displayName: body.name.trim(), returnSecureToken: true });
@@ -77,6 +81,17 @@ export async function POST(request: Request) {
         requestType: "VERIFY_EMAIL", idToken: updated.idToken ?? signed.idToken, continueUrl: new URL("/", process.env.ALINEO_APP_URL).href,
       });
       return reply(verifyMessage, 202);
+    }
+    // Identity Platform records both authentication and revocation in whole seconds.
+    // Reauthenticate across that boundary before issuing a session with a fresh password.
+    if (identity.auth_time * 1000 === revokedAt) {
+      await delay(1000);
+      const fresh = await identityRequest("signInWithPassword", { email, password, returnSecureToken: true });
+      if (!fresh.idToken) return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);
+      ({ identity, revokedAt } = await checkIdentity(fresh.idToken));
+    }
+    if (identity.auth_time * 1000 <= revokedAt) {
+      return reply("Your session has expired. Sign in again.", 401);
     }
     const session = await openSession(identity);
     const response = NextResponse.json({ user: publicUser(session.user), message: "Signed in." });
