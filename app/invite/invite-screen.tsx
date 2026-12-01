@@ -27,6 +27,8 @@ export function InviteScreen({ token, details, signedInEmail }: {
 }) {
   const [name, setName] = useState(details?.name ?? "");
   const [password, setPassword] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [mode, setMode] = useState("signup");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -44,6 +46,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await action();
     } catch (caught) {
@@ -62,6 +65,12 @@ export function InviteScreen({ token, details, signedInEmail }: {
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message ?? data.error ?? "Could not sign you in.");
+      if (response.status === 202) {
+        setNotice(data.message);
+        setMode("login");
+        setPassword("");
+        return;
+      }
       await accept();
     });
   }
@@ -91,6 +100,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
+              {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice} Return to this invitation after verifying.</p>}
               {error && (
                 <Alert variant="destructive">
                   <AlertTitle>Could not continue</AlertTitle>
@@ -129,7 +139,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
               )}
 
               {details.status === "pending" && !signedInEmail && (
-                <Tabs defaultValue="signup" onValueChange={() => setError(null)}>
+                <Tabs value={mode} onValueChange={value => { setMode(value); setError(null); setNotice(null); }}>
                   <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="signup">Create account</TabsTrigger>
                     <TabsTrigger value="login">I have an account</TabsTrigger>

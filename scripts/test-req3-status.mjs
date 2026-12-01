@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Client } from "pg";
-import { hashPassword } from "better-auth/crypto";
+import { createFixtureIdentity } from "./native-fixtures.mjs";
 
 
 const ORIGIN = process.argv[2] || "http://127.0.0.1:3003";
@@ -25,7 +25,6 @@ const testSuffix = Math.random().toString(36).substring(2, 8);
 const companyId = crypto.randomUUID();
 const cycleId = crypto.randomUUID();
 const testPassword = "MockPassword123!";
-const passwordHash = await hashPassword(testPassword);
 
 const users = {
   admin: { id: crypto.randomUUID(), email: `admin-${testSuffix}@test.local`, name: "Admin User", role: "admin", companyId, cookie: "" },
@@ -71,10 +70,7 @@ try {
       VALUES ($1, $2, $3, $4, true)
     `, [crypto.randomUUID(), companyId, u.id, u.role]);
 
-    await pg.query(`
-      INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at)
-      VALUES (gen_random_uuid(), $1, 'credential', $1, $2, now(), now())
-    `, [u.id, passwordHash]);
+    await createFixtureIdentity(u.email, testPassword, u.name);
 
     // Sign in to get session cookie
     const signInRes = await fetch(`${ORIGIN}/api/auth/sign-in/email`, {

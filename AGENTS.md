@@ -2,7 +2,7 @@
 
 Read `README.md`, [development](docs/development.md), [testing](docs/testing.md)
 and [limitations](docs/limitations.md) first. Alineo is a PostgreSQL-backed OKR
-app with Better Auth sessions; it is not a database-free starter.
+app with native Neander Identity Platform and app-owned sessions.
 
 Use the pins in `mise.toml`. Install locked dependencies, use an explicitly named
 local Compose project and preserve existing database volumes. Secrets belong in
@@ -12,8 +12,7 @@ workspace exports, recovery manifests, account credentials or provider keys.
 Initialization belongs to the explicit fictional seed command. Runtime requests
 must not recreate demo accounts or set a known password. Repeating a seed must
 preserve user edits and passwords. Database migrations run separately from image
-build and startup, using committed Drizzle SQL. Auth schema comes from the pinned
-Better Auth CLI, followed by Drizzle generation; do not use `auth migrate`.
+build and startup, using committed Drizzle SQL. Make auth-related schema changes through Drizzle.
 
 Keep workspace, role, manager hierarchy and record ACL checks on the server.
 Preserve mutation Origin checks, append-only check-in/correction history and

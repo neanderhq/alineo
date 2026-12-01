@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
-import { getAuth } from "@/server/auth";
+import { getSession } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { companies, invitations, user } from "@/server/schema";
 import { InviteScreen, type InviteDetails } from "./invite-screen";
@@ -39,6 +39,6 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     }
   }
 
-  const session = await getAuth().api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession(await headers()).catch(() => null);
   return <InviteScreen token={token ?? ""} details={details} signedInEmail={session?.user.email ?? null} />;
 }

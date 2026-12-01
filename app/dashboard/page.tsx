@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Target, Users } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CycleBanner } from "@/components/okr/cycle-banner";
 import { DashboardOverview } from "@/components/okr/dashboard-overview";
@@ -48,6 +49,18 @@ export default function DashboardHomePage() {
         </div>
       </header>
 
+      {selectedCycle && !selectedCycle.objectives.length && (
+        <Card className="shadow-none">
+          <CardHeader>
+            <CardTitle>Start with your first goal</CardTitle>
+            <CardDescription>{selectedCycle.name} is selected. Add an objective, a measurable key result and a progress check-in.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            <Button asChild><Link href="/dashboard/goals">Open goals</Link></Button>
+            {workspace.company.role === "admin" && <Button variant="outline" asChild><Link href="/dashboard/team?tab=invitations">Invite a contributor</Link></Button>}
+          </CardContent>
+        </Card>
+      )}
       <CycleBanner />
 
       <section aria-labelledby="overview-title">
