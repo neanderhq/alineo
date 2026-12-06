@@ -1,4 +1,5 @@
-import { escapeHtml, sendEmail } from "./email";
+import { sendEmail } from "./email";
+import { renderEmail } from "./email-template";
 
 export type DeliveryResult =
   | { status: "sent"; error: null }
@@ -14,11 +15,18 @@ export async function sendInvitationEmail({ to, url, companyName, inviterName }:
   companyName: string;
   inviterName: string;
 }): Promise<DeliveryResult> {
+  const body = `${inviterName} invited you to join ${companyName} on Alineo.`;
   const result = await sendEmail({
     to,
     subject: `${inviterName} invited you to ${companyName} on Alineo`,
-    text: `${inviterName} invited you to join ${companyName} on Alineo. Accept the invitation here (valid for 7 days): ${url}`,
-    html: `<p>${escapeHtml(inviterName)} invited you to join <strong>${escapeHtml(companyName)}</strong> on Alineo.</p><p><a href="${escapeHtml(url)}">Accept invitation</a></p><p>This link is valid for 7 days.</p>`,
+    text: `${body} Accept the invitation here (valid for 7 days): ${url}`,
+    html: renderEmail({
+      title: `Join ${companyName}`,
+      preview: "Accept your Alineo invitation within 7 days.",
+      body,
+      action: { label: "Accept invitation", url },
+      note: "This link is valid for 7 days.",
+    }),
   });
   return result.status === "failed" ? { status: "failed", error: result.error } : { status: result.status, error: null };
 }

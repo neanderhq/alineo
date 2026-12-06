@@ -1,4 +1,4 @@
-import { escapeHtml } from "./email.ts";
+import { escapeHtml } from "./email-template.ts";
 
 interface ResetPasswordEmailInput {
   url: string;
