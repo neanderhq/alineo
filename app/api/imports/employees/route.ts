@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isEmail, isResponse, normalizeEmail, readJson } from "@/server/api-utils";
 import { CsvParseError, isBlankRecord, parseCsv, validateEmployeeHeaders } from "@/server/csv";
@@ -268,6 +268,26 @@ export async function POST(request: Request) {
   if (dryRun) return NextResponse.json({ ...summary, dryRun: true, rows: preview.sort((a, b) => a.row - b.row) });
 
   const createdInvitations = await database.transaction(async (transaction) => {
+    const membershipChanges = new Map(plans.flatMap((plan) => (
+      plan.kind === "update" && (plan.set.role !== undefined || plan.set.isActive !== undefined)
+        ? [[plan.membershipId, plan.set] as const]
+        : []
+    )));
+    if (membershipChanges.size) {
+      const lockedMembers = await transaction.select({
+        id: companyMemberships.id,
+        role: companyMemberships.role,
+        isActive: companyMemberships.isActive,
+      }).from(companyMemberships).where(eq(companyMemberships.companyId, companyId))
+        .orderBy(asc(companyMemberships.id)).for("update");
+
+      const keepsActiveAdmin = lockedMembers.some((member) => {
+        const change = membershipChanges.get(member.id);
+        return (change?.isActive ?? member.isActive) && (change?.role ?? member.role) === "admin";
+      });
+      if (!keepsActiveAdmin) return null;
+    }
+
     const teamIds = new Map([...teamsByKey].map(([key, team]) => [key, team.id]));
     if (teamsToCreate.size) {
       await transaction.insert(teams).values([...teamsToCreate.values()].map((name) => ({ companyId, name })))
@@ -328,7 +348,8 @@ export async function POST(request: Request) {
       },
     });
     return inserted;
-  });
+  }, { isolationLevel: "read committed" });
+  if (!createdInvitations) return errorResponse("Keep at least one active admin in the workspace.", 409);
 
   const deliveries = [];
   for (const invitation of createdInvitations) {
