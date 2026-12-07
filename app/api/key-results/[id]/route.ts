@@ -5,7 +5,7 @@ import { getDb } from "@/server/db";
 import { deliverNotificationEmails, notifyNewOwners } from "@/server/notifications";
 import { keyResultEditors, keyResults, krCheckIns, objectives, okrCycles } from "@/server/schema";
 import { calculateProgress } from "@/server/okr-math";
-import { recomputeKeyResultFromCheckIns, refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
+import { assertCycleAllowsCheckIn, assertCycleNotClosed, lockCycleForMutation, recomputeKeyResultFromCheckIns, refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
 import {
   assertActiveMembers,
   canEditKeyResult,
@@ -60,8 +60,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const { keyResult, objective } = row;
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objective.id, objective.ownerId);
       if (!canViewObjective(objective, viewer, facts)) throw new InputError("Key result not found in this workspace.", 404);
-      if (row.cycleStatus === "closed") throw new InputError("This cycle is closed; key results cannot be changed.", 403);
-      if (input.current !== undefined && row.cycleStatus !== "open") throw new InputError("Open the cycle before checking in on key results.", 403);
+      const cycleState = input.current !== undefined && !archiving
+        ? await lockCycleForMutation(transaction, context.companyId, objective.cycleId)
+        : { status: row.cycleStatus, archivedAt: null };
+      assertCycleNotClosed(cycleState.status, "key results");
+      if (input.current !== undefined) assertCycleAllowsCheckIn(cycleState);
       if (keyResult.version !== version) {
         return NextResponse.json({
           error: "This key result changed elsewhere. Reload to see the latest values before saving.",

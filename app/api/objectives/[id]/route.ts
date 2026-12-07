@@ -22,6 +22,7 @@ import { recordAudit } from "@/server/people";
 import { hasRole } from "@/server/request-context";
 import { keyResults, objectives, okrCycles } from "@/server/schema";
 import { archiveObjectiveAndKeyResults } from "@/server/archive";
+import { assertCycleNotClosed } from "@/server/okr-mutations";
 
 const AUDITED_FIELDS = [
   ["ownerId", "objective_owner_changed", "owner"],
@@ -63,7 +64,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const objective = current.objective;
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, id, objective.ownerId);
       if (!canViewObjective(objective, viewer, facts)) throw new InputError("Goal not found.", 404);
-      if (current.cycleStatus === "closed") throw new InputError("This cycle is closed; goals cannot be changed.", 403);
+      assertCycleNotClosed(current.cycleStatus, "goals");
       if (objective.version !== version) {
         return NextResponse.json({
           error: "This goal changed elsewhere. Reload to see the latest version before saving.",
