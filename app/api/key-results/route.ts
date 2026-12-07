@@ -8,6 +8,7 @@ import { calculateProgress } from "@/server/okr-math";
 import { refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
 import {
   assertActiveMembers,
+  canAssignKeyResultUsers,
   canEditObjective,
   canViewObjective,
   InputError,
@@ -59,6 +60,9 @@ export async function POST(request: Request) {
       const ownerId = input.ownerId === undefined ? row.objective.ownerId : input.ownerId;
       if (ownerId) await assertActiveMembers(transaction, context.companyId, [ownerId], "The key result owner");
       await assertActiveMembers(transaction, context.companyId, input.editorIds ?? [], "Key result editors");
+      if (!canAssignKeyResultUsers(row.objective, viewer, facts, { ownerId, editorIds: input.editorIds })) {
+        throw new InputError("You do not have permission to grant access to this goal.", 403);
+      }
 
       const [created] = await transaction.insert(keyResults).values({
         companyId: context.companyId,

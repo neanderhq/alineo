@@ -8,6 +8,7 @@ import { calculateProgress } from "@/server/okr-math";
 import { recomputeKeyResultFromCheckIns, refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
 import {
   assertActiveMembers,
+  canAssignKeyResultUsers,
   canEditKeyResult,
   canEditObjective,
   canViewObjective,
@@ -102,6 +103,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
       if (input.ownerId) await assertActiveMembers(transaction, context.companyId, [input.ownerId], "The key result owner");
       if (input.editorIds) await assertActiveMembers(transaction, context.companyId, input.editorIds, "Key result editors");
+      if (!canAssignKeyResultUsers(objective, viewer, facts, input)) {
+        throw new InputError("You do not have permission to grant access to this goal.", 403);
+      }
 
       const next = {
         baseline: input.baseline ?? Number(keyResult.baseline),

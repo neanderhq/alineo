@@ -191,6 +191,7 @@ export async function replaceObjectiveAccess(
 
 // Permission rules live in org-access; re-exported so existing routes keep one import site.
 export {
+  canAssignKeyResultUsers,
   canEditKeyResult,
   canEditObjective,
   canManagePrivacy,

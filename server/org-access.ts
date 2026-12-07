@@ -98,6 +98,20 @@ export function canManagePrivacy(objective: VisibilityFacts, viewer: ViewerFacts
   return managesInChain(facts.chart, viewer.userId, objective.ownerId);
 }
 
+export function canAssignKeyResultUsers(
+  objective: VisibilityFacts,
+  viewer: ViewerFacts,
+  facts: ObjectiveAccessFacts,
+  { ownerId, editorIds = [] }: { ownerId?: string | null; editorIds?: string[] },
+) {
+  if (objective.visibility === "company" || canManagePrivacy(objective, viewer, facts)) return true;
+  const assigneeIds = ownerId ? [ownerId, ...editorIds] : editorIds;
+  return assigneeIds.every((userId) => {
+    const assignee = viewerFromChart(facts.chart, userId);
+    return assignee !== null && canViewObjective(objective, assignee, facts);
+  });
+}
+
 /**
  * Goal editors, plus the key result's owner, managers in that owner's reporting chain and its named
  * editors. Legacy key results with no owner on an unowned goal stay open to anyone who can see the goal.
