@@ -1,9 +1,10 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { hasManagedEmail, sendEmail } from "./email";
+import { hasManagedEmail, sendEmail, type EmailResult } from "./email";
 import { renderEmail } from "./email-template";
+import { canViewObjective, loadAccessIndex, viewerFromChart } from "./org-access";
 import type { Transaction } from "./people";
-import { notifications, user } from "./schema";
+import { keyResults, notifications, objectives, user } from "./schema";
 
 type Executor = ReturnType<typeof getDb> | Transaction;
 
@@ -106,7 +107,33 @@ function absoluteLink(path: string | null) {
   }
 }
 
-/** Emails one notification and records the outcome; every call counts as an attempt. */
+async function recipientCanViewGoal(database: Executor, { companyId, recipientId, entityType, entityId }: typeof notifications.$inferSelect) {
+  if (entityType !== "objective" && entityType !== "key_result") return true;
+  if (!entityId) return false;
+
+  let objectiveId = entityId;
+  if (entityType === "key_result") {
+    const [result] = await database.select({ objectiveId: keyResults.objectiveId }).from(keyResults).where(and(
+      eq(keyResults.companyId, companyId),
+      eq(sql`${keyResults.id}::text`, entityId),
+      isNull(keyResults.archivedAt),
+    )).limit(1);
+    if (!result) return false;
+    objectiveId = result.objectiveId;
+  }
+
+  const [objective] = await database.select().from(objectives).where(and(
+    eq(objectives.companyId, companyId),
+    eq(sql`${objectives.id}::text`, objectiveId),
+    isNull(objectives.archivedAt),
+  )).limit(1);
+  if (!objective) return false;
+  const index = await loadAccessIndex(database, companyId, [objective.id]);
+  const viewer = viewerFromChart(index.chart, recipientId);
+  return viewer !== null && canViewObjective(objective, viewer, index.factsFor(objective));
+}
+
+/** Checks the recipient's current goal access, then records the delivery outcome. */
 export async function deliverNotificationEmail(notificationId: string) {
   const database = getDb();
   const [row] = await database.select({ notification: notifications, email: user.email })
@@ -115,24 +142,31 @@ export async function deliverNotificationEmail(notificationId: string) {
     .where(eq(notifications.id, notificationId))
     .limit(1);
   if (!row) return null;
-  const link = absoluteLink(row.notification.linkPath);
-  const result = await sendEmail({
-    to: row.email,
-    subject: row.notification.title,
-    text: [row.notification.body, link ? `Open in Alineo: ${link}` : ""].filter(Boolean).join("\n\n"),
-    html: renderEmail({
-      title: row.notification.title,
-      preview: row.notification.body.trim().slice(0, 160) || row.notification.title,
-      body: row.notification.body,
-      action: link ? { label: "Open in Alineo", url: link } : undefined,
-    }),
-  });
+  let result: EmailResult = { status: "in_app_only" };
+  if (await recipientCanViewGoal(database, row.notification)) {
+    const link = absoluteLink(row.notification.linkPath);
+    result = await sendEmail({
+      to: row.email,
+      subject: row.notification.title,
+      text: [row.notification.body, link ? `Open in Alineo: ${link}` : ""].filter(Boolean).join("\n\n"),
+      html: renderEmail({
+        title: row.notification.title,
+        preview: row.notification.body.trim().slice(0, 160) || row.notification.title,
+        body: row.notification.body,
+        action: link ? { label: "Open in Alineo", url: link } : undefined,
+      }),
+    });
+  }
   const [updated] = await database.update(notifications).set({
     emailStatus: result.status,
     emailError: result.status === "failed" ? result.error : null,
     emailAttempts: sql`${notifications.emailAttempts} + 1`,
     lastAttemptAt: new Date(),
-  }).where(eq(notifications.id, notificationId)).returning();
+  }).where(eq(notifications.id, notificationId)).returning({
+    emailStatus: notifications.emailStatus,
+    emailError: notifications.emailError,
+    emailAttempts: notifications.emailAttempts,
+  });
   return updated;
 }
 
