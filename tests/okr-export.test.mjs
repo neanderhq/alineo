@@ -18,6 +18,7 @@ test('OKR CSV retains visible goal data and discloses owner emails according to 
       { ...result, title: 'Run onboarding sessions', ownerId: 'member', ownerEmail: email },
     ] },
     { ...goal, id: 'own-goal', title: 'Plan the next quarter', ownerId: 'member', ownerEmail: email, keyResults: [], progress: '0' },
+    { ...goal, id: 'colleague-goal', title: 'Review onboarding feedback', keyResults: [], progress: '0' },
   ];
   const apiUtils = `
     let role = 'member';
@@ -66,6 +67,7 @@ test('OKR CSV retains visible goal data and discloses owner emails according to 
         ['Q2', goal.title, goal.description, 'company', '', visibleOtherEmail, goal.dueDate, 'company', '', 'Publish the guide', 'numeric', 'increasing', '0', '10', '4', 'teams', visibleOtherEmail, '40'],
         ['Q2', goal.title, goal.description, 'company', '', visibleOtherEmail, goal.dueDate, 'company', '', 'Run onboarding sessions', 'numeric', 'increasing', '0', '10', '4', 'teams', email, '40'],
         ['Q2', 'Plan the next quarter', goal.description, 'company', '', email, goal.dueDate, 'company', '', '', '', '', '', '', '', '', '', '0'],
+        ['Q2', 'Review onboarding feedback', goal.description, 'company', '', visibleOtherEmail, goal.dueDate, 'company', '', '', '', '', '', '', '', '', '', '0'],
       ], role);
     }
   } finally {
