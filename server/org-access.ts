@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { getDb } from "./db";
+import type { ObjectiveInput } from "./objectives";
 import type { Transaction } from "./people";
 import type { RequestContext } from "./request-context";
 import { companyMemberships, keyResultEditors, keyResults, objectiveAccess, objectives, teamMemberships } from "./schema";
@@ -96,6 +97,22 @@ export function canManagePrivacy(objective: VisibilityFacts, viewer: ViewerFacts
   if (viewer.role === "admin" || objective.ownerId === viewer.userId) return true;
   if (!objective.ownerId) return objective.createdBy === viewer.userId;
   return managesInChain(facts.chart, viewer.userId, objective.ownerId);
+}
+
+/** Whether a goal update is allowed by the ownership, privacy and archive rules. */
+export function canUpdateObjectivePrivacy(
+  objective: VisibilityFacts,
+  viewer: ViewerFacts,
+  facts: ObjectiveAccessFacts,
+  input: ObjectiveInput,
+  archiving: boolean,
+) {
+  const nextVisibility = input.visibility ?? objective.visibility;
+  const changesTeamAudience = input.teamId !== undefined && input.teamId !== objective.teamId &&
+    (objective.visibility === "team" || nextVisibility === "team");
+  const touchesPrivacy = input.ownerId !== undefined || input.visibility !== undefined ||
+    input.viewerIds !== undefined || input.editorIds !== undefined || changesTeamAudience;
+  return !(touchesPrivacy || archiving) || canManagePrivacy(objective, viewer, facts);
 }
 
 /**

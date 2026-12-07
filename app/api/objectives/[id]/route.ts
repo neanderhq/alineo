@@ -9,7 +9,6 @@ import {
   assertConsistentGoal,
   assertValidParent,
   canEditObjective,
-  canManagePrivacy,
   canViewObjective,
   InputError,
   loadObjectiveAccessFacts,
@@ -18,6 +17,7 @@ import {
   visibleParentLink,
   viewerFromContext,
 } from "@/server/objectives";
+import { canUpdateObjectivePrivacy } from "@/server/org-access";
 import { recordAudit } from "@/server/people";
 import { hasRole } from "@/server/request-context";
 import { keyResults, objectives, okrCycles } from "@/server/schema";
@@ -73,9 +73,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         }, { status: 409 });
       }
       if (!canEditObjective(objective, viewer, facts)) throw new InputError("You do not have permission to edit this goal.", 403);
-      const managesPrivacy = canManagePrivacy(objective, viewer, facts);
-      const touchesPrivacy = input.ownerId !== undefined || input.visibility !== undefined || input.viewerIds !== undefined || input.editorIds !== undefined;
-      if ((touchesPrivacy || archiving) && !managesPrivacy) {
+      if (!canUpdateObjectivePrivacy(objective, viewer, facts, input, archiving)) {
         throw new InputError("Only the goal owner, managers and admins can change ownership, privacy or archive a goal.", 403);
       }
       if (input.level === "company" && objective.level !== "company" && !hasRole(context.role, ["admin", "manager"])) {
