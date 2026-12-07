@@ -239,6 +239,12 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     assert.equal(fixtures.schedules.size,1);
     const schedule=[...fixtures.schedules.values()][0];
     assert.equal(schedule.ScheduleExpression,'cron(0 9 * * ? *)');
+    assert.equal((await read(await post(admin,origin,'/api/reminders/sweep',{enableDaily:true,runInitialSweep:true}))).status,'enabled');
+    assert.equal(fixtures.schedules.size,2);
+    const first=[...fixtures.schedules.values()].find(item=>item.ScheduleExpression.startsWith('at('));
+    assert.ok(first);
+    assert.equal(first.ActionAfterCompletion,'DELETE');
+    assert.deepEqual(first.Target,schedule.Target);
     const previous=process.env.ALINEO_SWEEP_URL;
     process.env.ALINEO_SWEEP_URL=origin+'/api/reminders/sweep';
     try {

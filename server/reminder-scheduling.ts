@@ -8,7 +8,7 @@ export function sweepToken() {
   return createHmac("sha256", key).update(`alineo:reminders:${new URL(process.env.ALINEO_APP_URL).origin}`).digest("hex");
 }
 
-export async function enableManagedSweep() {
+export async function enableManagedSweep(runInitialSweep = false) {
   const token = sweepToken();
   const GroupName = process.env.AWS_SCHEDULER_GROUP;
   const Arn = process.env.ALINEO_SWEEP_FUNCTION_ARN;
@@ -31,6 +31,19 @@ export async function enableManagedSweep() {
     catch (error) {
       if ((error as { name?: string }).name !== "ConflictException") throw error;
       await client.send(new UpdateScheduleCommand(schedule), options());
+    }
+    if (runInitialSweep) {
+      const start = new Date(Math.ceil((Date.now() + 90_000) / 60_000) * 60_000).toISOString();
+      const first = {
+        ...schedule,
+        Name: `${schedule.Name}-first-${start.slice(0, 16).replace(/\D/g, "")}`,
+        ScheduleExpression: `at(${start.slice(0, 19)})`,
+        ActionAfterCompletion: "DELETE" as const,
+      };
+      try { await client.send(new CreateScheduleCommand(first), options()); }
+      catch (error) {
+        if ((error as { name?: string }).name !== "ConflictException") throw error;
+      }
     }
     return "enabled";
   } catch {
