@@ -273,7 +273,7 @@ export async function POST(request: Request) {
         ? [[plan.membershipId, plan.set] as const]
         : []
     )));
-    if (membershipChanges.size) {
+    if (plans.some((plan) => plan.kind === "update" && Object.keys(plan.set).length > 0)) {
       const lockedMembers = await transaction.select({
         id: companyMemberships.id,
         role: companyMemberships.role,
@@ -281,11 +281,10 @@ export async function POST(request: Request) {
       }).from(companyMemberships).where(eq(companyMemberships.companyId, companyId))
         .orderBy(asc(companyMemberships.id)).for("update");
 
-      const keepsActiveAdmin = lockedMembers.some((member) => {
+      if (membershipChanges.size && !lockedMembers.some((member) => {
         const change = membershipChanges.get(member.id);
         return (change?.isActive ?? member.isActive) && (change?.role ?? member.role) === "admin";
-      });
-      if (!keepsActiveAdmin) return null;
+      })) return null;
     }
 
     const teamIds = new Map([...teamsByKey].map(([key, team]) => [key, team.id]));
