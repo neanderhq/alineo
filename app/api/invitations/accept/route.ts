@@ -37,7 +37,10 @@ export async function POST(request: Request) {
       }
       return { error: "This invitation has expired. Ask your admin to resend it.", status: 410 };
     }
-    await acceptInvitation(transaction, invitation, session.user.id);
+    if (!await acceptInvitation(transaction, invitation, session.user.id)) {
+      await transaction.update(invitations).set({ status: "revoked" }).where(eq(invitations.id, invitation.id));
+      return { error: "This invitation is no longer valid. Ask your admin for a new one.", status: 410 };
+    }
     return { companyId: invitation.companyId };
   });
 
