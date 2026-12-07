@@ -19,23 +19,36 @@ test('invitation entry points share the delivery budget and skip limited sends',
   const messages = [];
   const invitations = new Map();
   let recentFrom = 0;
-  let inTransaction = false;
-  let locked = false;
-  const tx = {
-    execute(query) {
+  const locks = new Map();
+  const update = () => ({ set: changes => ({ where: condition => {
+    const [id] = dialect.sqlToQuery(condition).params;
+    const row = invitations.get(id);
+    Object.assign(row, changes);
+    return { returning: () => [row] };
+  } }) });
+  const createTransaction = (pending, lock) => ({
+    async execute(query) {
       const { sql, params } = dialect.sqlToQuery(query);
       if (sql.includes('pg_advisory_xact_lock')) {
-        assert.ok(inTransaction && !locked);
-        locked = true;
+        assert.ok(!lock.release);
+        const key = JSON.stringify([sql, params]);
+        while (locks.has(key)) await locks.get(key);
+        let release;
+        locks.set(key, new Promise(resolve => { release = resolve; }));
+        lock.release = () => {
+          locks.delete(key);
+          release();
+        };
         return;
       }
-      assert.ok(inTransaction && locked);
+      assert.ok(lock.release);
       assert.match(sql, /interval '1 minute'/);
       assert.match(sql, /interval '24 hours'/);
-      assert.deepEqual(params.slice(2), ['invitation_delivery_attempt']);
+      assert.match(sql, /bool_or\([^\n]+\n\s+and ([^\n]+) = \$2\n[\s\S]+?filter \(where \1 = \$3\)/);
       const [recipient, companyId] = params;
+      assert.deepEqual(params.slice(2), [companyId, 'invitation_delivery_attempt']);
       return { rows: [{
-        recipient_recent: attempts.slice(recentFrom).some(attempt => attempt.recipient === recipient),
+        recipient_recent: attempts.slice(recentFrom).some(attempt => attempt.companyId === companyId && attempt.recipient === recipient),
         workspace_count: attempts.filter(attempt => attempt.companyId === companyId).length,
         sender_count: attempts.length,
       }] };
@@ -46,28 +59,25 @@ test('invitation entry points share the delivery budget and skip limited sends',
       return row?.companyId === companyId ? [row] : [];
     } }) }) }),
     insert: () => ({ values: entry => {
-      assert.ok(inTransaction && locked);
+      assert.ok(lock.release);
       if (entry.action === 'invitation_delivery_attempt') {
-        attempts.push({ companyId: entry.companyId, recipient: entry.details.recipient });
+        pending.push({ companyId: entry.companyId, recipient: entry.details.recipient });
       }
     } }),
-    update: () => ({ set: changes => ({ where: condition => {
-      const [id] = dialect.sqlToQuery(condition).params;
-      const row = invitations.get(id);
-      Object.assign(row, changes);
-      return { returning: () => [row] };
-    } }) }),
-  };
+    update,
+  });
   const database = {
-    update: tx.update,
+    update,
     async transaction(callback, options) {
       assert.equal(options.isolationLevel, 'read committed');
-      inTransaction = true;
-      locked = false;
+      const pending = [];
+      const lock = {};
       try {
-        return await callback(tx);
+        const result = await callback(createTransaction(pending, lock));
+        attempts.push(...pending);
+        return result;
       } finally {
-        inTransaction = false;
+        lock.release?.();
       }
     },
   };
@@ -76,7 +86,10 @@ test('invitation entry points share the delivery budget and skip limited sends',
     getDb: () => database,
     hasManagedEmail: () => true,
     sendInvitationEmail: ({ to }) => {
-      assert.ok(!inTransaction);
+      const recipient = to.trim().toLowerCase();
+      const committed = attempts.filter(attempt => attempt.recipient === recipient);
+      const sent = messages.filter(email => email.trim().toLowerCase() === recipient);
+      assert.ok(committed.length > sent.length);
       messages.push(to);
       return { status: 'sent', error: null };
     },
@@ -105,31 +118,41 @@ test('invitation entry points share the delivery budget and skip limited sends',
       return invitation;
     };
     const deliver = (invitation, resend = false) => deliverInvitation(request, invitation, 'Fictional Workspace', inviter, resend);
-    for (let i = 0; i < 297; i++) attempts.push({ companyId: `workspace-${i % 3}` });
+    for (let i = 0; i < 296; i++) attempts.push({ companyId: `workspace-${i % 3}` });
 
     const created = addInvitation('create', 'workspace-a', 'Invitee@example.test');
     const resend = { id: created.id, companyId: created.companyId };
     assert.equal((await deliver(created)).status, 'sent');
     assert.equal((await deliver(resend, true)).status, 'limited');
     assert.equal(created.token, 'create');
+    assert.deepEqual(messages, [created.email]);
 
     const imported = addInvitation('import', 'workspace-b', 'invitee@example.test');
-    assert.equal((await deliver(imported)).status, 'limited');
-    assert.deepEqual(messages, [created.email]);
+    assert.equal((await deliver(imported)).status, 'sent');
 
     recentFrom = attempts.length;
     assert.equal((await deliver(resend, true)).status, 'sent');
     assert.notEqual(created.token, 'create');
-    recentFrom = attempts.length;
-    assert.equal((await deliver(imported)).status, 'sent');
+    assert.equal(attempts.length, 299);
+
+    const contenders = [
+      addInvitation('concurrent-a', 'workspace-a', 'first@example.test'),
+      addInvitation('concurrent-b', 'workspace-b', 'second@example.test'),
+    ];
+    const results = await Promise.all(contenders.map(invitation => deliver(invitation)));
+    assert.deepEqual(results.map(result => result.status).sort(), ['limited', 'sent']);
+    const [winner] = contenders.filter((_, index) => results[index].status === 'sent');
+    assert.deepEqual(attempts.slice(299), [{ companyId: winner.companyId, recipient: winner.email }]);
+    assert.deepEqual(messages, [created.email, imported.email, created.email, winner.email]);
+
     const later = addInvitation('later', 'workspace-c', 'other@example.test');
     assert.equal((await deliver(later)).status, 'limited');
     assert.equal(attempts.length, 300);
-    assert.deepEqual(messages, [created.email, created.email, imported.email]);
+    assert.equal(messages.length, 4);
 
     attempts.splice(0, attempts.length, ...Array.from({ length: 100 }, () => ({ companyId: later.companyId })));
     assert.equal((await deliver(later)).status, 'limited');
-    assert.equal(messages.length, 3);
+    assert.equal(messages.length, 4);
   } finally {
     hooks.deregister();
     delete globalThis.invitationDeliveryFixture;

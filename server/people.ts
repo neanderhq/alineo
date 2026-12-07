@@ -163,6 +163,7 @@ export async function deliverInvitation(
       const { rows: [usage] } = await tx.execute<{ recipient_recent: boolean; workspace_count: number; sender_count: number }>(sql`
         select
           coalesce(bool_or(${auditLogs.details}->>'recipient' = ${recipient}
+            and ${auditLogs.companyId} = ${companyId}
             and ${auditLogs.createdAt} > statement_timestamp() - interval '1 minute'), false) as recipient_recent,
           (count(*) filter (where ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
           count(*)::int as sender_count
