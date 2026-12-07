@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   const email = typeof body?.email === "string" ? normalizeEmail(body.email) : "";
   if (!isEmail(email) || email.length > 254) return Response.json({ error: "Enter a valid account email." }, { status: 400 });
   try {
-    await sendPasswordReset(email);
+    await sendPasswordReset(email, request);
     return Response.json({ message: "If an account matches that email, you’ll receive a password reset email." });
   } catch {
     return Response.json({ error: "Account recovery is temporarily unavailable. Try again shortly." }, { status: 503 });

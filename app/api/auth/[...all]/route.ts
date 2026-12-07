@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     }
     if (!isEmail(email) || email.length > 254) return reply("Enter a valid work email.", 400);
     if (action === "request-password-reset") {
-      await sendPasswordReset(email);
+      await sendPasswordReset(email, request);
       return reply(recoveryMessage, 200);
     }
     if (!["sign-up/email", "sign-in/email"].includes(action)) return reply("Not found.", 404);
