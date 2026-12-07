@@ -280,7 +280,7 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    const inserted: { id: string; email: string; token: string }[] = [];
+    const inserted: { id: string; companyId: string; email: string; token: string }[] = [];
     for (const plan of plans) {
       const teamId = plan.teamKey ? teamIds.get(plan.teamKey) ?? null : null;
       if (plan.kind === "update") {
@@ -305,7 +305,7 @@ export async function POST(request: Request) {
           token: createInvitationToken(),
           invitedBy: actorId,
           expiresAt: invitationExpiry(),
-        }).returning({ id: invitations.id, email: invitations.email, token: invitations.token });
+        }).returning({ id: invitations.id, companyId: invitations.companyId, email: invitations.email, token: invitations.token });
         inserted.push(invitation);
       }
     }
@@ -333,7 +333,8 @@ export async function POST(request: Request) {
   const deliveries = [];
   for (const invitation of createdInvitations) {
     try {
-      const delivery = await deliverInvitation(request, invitation, context.companyName, context.session.user.name);
+      const delivery = await deliverInvitation(request, invitation, context.companyName, context.session.user);
+      if (!delivery) throw new Error("Invitation is no longer available.");
       deliveries.push({ email: invitation.email, status: delivery.status, error: delivery.error });
     } catch {
       deliveries.push({ email: invitation.email, status: "unknown", error: "Invitation saved; delivery could not be confirmed. Check Invitations before retrying." });

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "./db";
+import { hasManagedEmail } from "./email";
 import { sendInvitationEmail } from "./mailer";
 import { auditLogs, companyMemberships, invitations, teamMemberships, teams } from "./schema";
 
@@ -131,15 +132,85 @@ export async function acceptInvitation(transaction: Transaction, invitation: typ
   });
 }
 
-/** Sends (or logs) the invitation link and records the delivery outcome on the invitation. */
-export async function deliverInvitation(request: Request, invitation: { id: string; email: string; token: string }, companyName: string, inviterName: string) {
+const DELIVERY_ATTEMPT = "invitation_delivery_attempt";
+const WORKSPACE_DAILY_LIMIT = 100;
+const SENDER_DAILY_LIMIT = 300;
+
+/** Reserves a managed delivery before sending and leaves a limited resend's link valid. */
+export async function deliverInvitation(
+  request: Request,
+  { id, companyId, token }: { id: string; companyId: string; token?: string },
+  companyName: string,
+  inviter: { id: string; name: string },
+  resend = false,
+) {
+  const database = getDb();
+  const managed = hasManagedEmail();
+  const prepared = await database.transaction(async (tx) => {
+    // One configured sender is shared by every workspace in this database.
+    if (managed) await tx.execute(sql`select pg_advisory_xact_lock(781361075, 1)`);
+
+    const [invitation] = await tx.select().from(invitations)
+      .where(and(
+        eq(invitations.id, id),
+        eq(invitations.companyId, companyId),
+        token === undefined ? undefined : eq(invitations.token, token),
+      )).for("update");
+    if (!invitation || (invitation.status !== "pending" && !(resend && invitation.status === "expired"))) return null;
+
+    if (managed) {
+      const recipient = invitation.email.trim().toLowerCase();
+      const { rows: [usage] } = await tx.execute<{ recipient_recent: boolean; workspace_count: number; sender_count: number }>(sql`
+        select
+          coalesce(bool_or(${auditLogs.details}->>'recipient' = ${recipient}
+            and ${auditLogs.createdAt} > statement_timestamp() - interval '1 minute'), false) as recipient_recent,
+          (count(*) filter (where ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
+          count(*)::int as sender_count
+        from ${auditLogs}
+        where ${auditLogs.action} = ${DELIVERY_ATTEMPT}
+          and ${auditLogs.createdAt} > statement_timestamp() - interval '24 hours'
+      `);
+      if (usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT) {
+        return { invitation, limited: true };
+      }
+
+      // Count attempts even when the provider fails or its acknowledgement is lost.
+      await tx.insert(auditLogs).values({
+        companyId, actorId: inviter.id, action: DELIVERY_ATTEMPT, entityType: "invitation", entityId: id,
+        reason: "Reserved an invitation email delivery", details: { recipient }, createdAt: sql`statement_timestamp()`,
+      });
+    }
+
+    if (!resend) return { invitation, limited: false };
+
+    const [renewed] = await tx.update(invitations).set({
+      token: createInvitationToken(),
+      status: "pending",
+      expiresAt: invitationExpiry(),
+      emailDeliveryStatus: "pending",
+      emailError: null,
+    }).where(eq(invitations.id, id)).returning();
+    await recordAudit(tx, {
+      companyId, actorId: inviter.id, action: "invitation_resent", entityType: "invitation", entityId: id,
+      reason: `Invitation for ${invitation.email} resent`,
+    });
+    return { invitation: renewed, limited: false };
+  }, { isolationLevel: "read committed" });
+  if (!prepared) return null;
+
+  const { invitation, limited } = prepared;
   const url = inviteUrl(request, invitation.token);
-  const delivery = await sendInvitationEmail({ to: invitation.email, url, companyName, inviterName });
-  await getDb().update(invitations).set({
-    emailDeliveryStatus: delivery.status,
-    emailError: delivery.error,
-  }).where(eq(invitations.id, invitation.id));
-  return { ...delivery, url };
+  const delivery = limited
+    ? { status: "limited" as const, error: "Invitation email limit reached. Try again later." }
+    : await sendInvitationEmail({ to: invitation.email, url, companyName, inviterName: inviter.name });
+  if (!(limited && resend)) {
+    await database.update(invitations).set({
+      emailDeliveryStatus: delivery.status === "limited" ? "failed" : delivery.status,
+      emailError: delivery.error,
+    }).where(and(eq(invitations.id, id), eq(invitations.token, invitation.token)));
+  }
+  const expiredResend = limited && resend && (invitation.status === "expired" || invitation.expiresAt <= new Date());
+  return { ...delivery, url: expiredResend ? undefined : url, invitationStatus: invitation.status };
 }
 
 /** Marks pending invitations past their expiry as expired so listings stay accurate. */

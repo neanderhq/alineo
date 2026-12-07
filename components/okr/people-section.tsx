@@ -177,7 +177,10 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
         return null;
       }
       const delivery = data.invitation?.emailDeliveryStatus;
-      setFeedback({ tone: "success", message: `${successMessage}${delivery ? ` ${deliveryLabels[delivery] ?? deliveryLabels.unknown}.` : ""}`, link: data.inviteUrl });
+      const message = delivery === "limited"
+        ? data.invitation.emailError
+        : `${successMessage}${delivery ? ` ${deliveryLabels[delivery] ?? deliveryLabels.unknown}.` : ""}`;
+      setFeedback({ tone: "success", message, link: data.inviteUrl });
       await load();
       return data;
     } catch {

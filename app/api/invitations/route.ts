@@ -124,7 +124,8 @@ export async function POST(request: Request) {
   });
   if (!created) return errorResponse("This email already has a pending invitation. Resend it instead.", 409);
 
-  const delivery = await deliverInvitation(request, created, context.companyName, context.session.user.name);
+  const delivery = await deliverInvitation(request, created, context.companyName, context.session.user);
+  if (!delivery) return errorResponse("Invitation is no longer available.", 409);
   return NextResponse.json({
     invitation: { id: created.id, email, status: created.status, emailDeliveryStatus: delivery.status, emailError: delivery.error },
     // Without an email provider the admin shares the link directly.

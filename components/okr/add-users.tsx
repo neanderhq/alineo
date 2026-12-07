@@ -45,6 +45,7 @@ export const deliveryLabels: Record<string, string> = {
   in_app_only: "Link only — email is not configured",
   pending: "Delivery not confirmed",
   sent: "Email accepted by delivery provider",
+  limited: "Email delivery limited",
   failed: "Email delivery failed",
   unknown: "Delivery status unavailable — check Invitations",
 };
