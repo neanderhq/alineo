@@ -60,7 +60,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const { keyResult, objective } = row;
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objective.id, objective.ownerId);
       if (!canViewObjective(objective, viewer, facts)) throw new InputError("Key result not found in this workspace.", 404);
-      const cycleState = input.current !== undefined && !archiving
+      const cycleState = archiving || input.current !== undefined
         ? await lockCycleForMutation(transaction, context.companyId, objective.cycleId)
         : { status: row.cycleStatus, archivedAt: null };
       assertCycleNotClosed(cycleState.status, "key results");

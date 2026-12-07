@@ -1,10 +1,135 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { runInThisContext } from "node:vm";
+import ts from "typescript";
 
 function source(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 }
+
+function loadModule(path, modules) {
+  const { outputText } = ts.transpileModule(source(path), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  const load = runInThisContext(`(function (require, exports) {\n${outputText}\n})`, { filename: path });
+  load((specifier) => {
+    const name = specifier.replace(/^(?:@\/server\/|\.\/)/, "");
+    assert.ok(Object.hasOwn(modules, name), `Unexpected import ${specifier}`);
+    return modules[name];
+  }, exports);
+  return exports;
+}
+
+async function assertMutationBlocked(entity, method, body, committedCycle, expectedError) {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const context = { companyId: "company", session: { user: { id: "owner" } } };
+  const objective = { id, cycleId: "cycle", ownerId: "owner", version: 1, archivedAt: null };
+  const keyResult = { id, objectiveId: id, ownerId: "owner", version: 1, archivedAt: null };
+  const cycle = { status: "open", archivedAt: null };
+  const schema = { objectives: {}, keyResults: {}, keyResultEditors: {}, okrCycles: {}, krCheckIns: {} };
+  const cycleLocks = [];
+  const transaction = {
+    select(selection) {
+      return {
+        from(table) {
+          return {
+            innerJoin() { return this; },
+            where() {
+              return table === schema.keyResultEditors ? Promise.resolve([]) : this;
+            },
+            for(mode) {
+              if (table === schema.okrCycles) cycleLocks.push(mode);
+              return this;
+            },
+            async limit() {
+              if (table === schema.okrCycles) return [{ ...cycle }];
+              if (selection) return [{ objective, keyResult, cycleStatus: cycle.status }];
+              return [table === schema.objectives ? objective : keyResult];
+            },
+          };
+        },
+      };
+    },
+    update() { assert.fail("A rejected request must not update a goal or key result"); },
+    insert() { assert.fail("A rejected request must not insert a ledger or audit entry"); },
+  };
+
+  // Commit the cycle change after the route reads the records, before it checks the cycle under lock.
+  const loadAccessFacts = async () => {
+    Object.assign(cycle, committedCycle);
+    return {};
+  };
+  class InputError extends Error {
+    constructor(message, status) {
+      super(message);
+      this.status = status;
+    }
+  }
+
+  const access = {
+    canEditKeyResult: () => true,
+    canEditObjective: () => true,
+    viewerFromContext: () => ({}),
+    loadAccessIndex: async () => {
+      const facts = await loadAccessFacts();
+      return { factsFor: () => facts };
+    },
+  };
+  const modules = {
+    "drizzle-orm": { and() {}, eq() {}, isNull() {} },
+    "next/server": { NextResponse: Response },
+    "api-utils": {
+      contextOr401: async () => context,
+      errorResponse: (error, status) => Response.json({ error }, { status }),
+      isResponse: (value) => value instanceof Response,
+      isUuid: () => true,
+      readJson: (request) => request.json(),
+    },
+    db: { getDb: () => ({ transaction: async (run) => run(transaction) }) },
+    notifications: {},
+    "okr-math": { calculateProgress: () => 0 },
+    "org-access": access,
+    objectives: {
+      ...access,
+      canManagePrivacy: () => true,
+      canViewObjective: () => true,
+      InputError,
+      loadObjectiveAccessFacts: loadAccessFacts,
+      parseObjectiveInput: () => ({}),
+      parseKeyResultInput: ({ current }) => current === undefined ? {} : { current },
+    },
+    people: {},
+    reminders: {},
+    "request-context": {},
+    schema,
+  };
+  modules["okr-mutations"] = loadModule("server/okr-mutations.ts", modules);
+  modules.archive = loadModule("server/archive.ts", modules);
+
+  const path = `app/api/${entity}/[id]${method === "POST" ? "/archive" : ""}/route.ts`;
+  const route = loadModule(path, modules);
+  const request = new Request("https://example.test", { method, body: JSON.stringify(body) });
+  const response = await route[method](request, { params: Promise.resolve({ id }) });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: expectedError });
+  assert.deepEqual(cycleLocks, ["share"]);
+}
+
+for (const [entity, records] of [["objectives", "goals"], ["key-results", "key results"]]) {
+  for (const method of ["POST", "PATCH"]) {
+    test(`${method} ${entity} archive rejects a cycle closed before the guard acquires its lock`, async () => {
+      await assertMutationBlocked(entity, method, { archived: true, version: 1 },
+        { status: "closed" }, `This cycle is closed; ${records} cannot be changed.`);
+    });
+  }
+}
+
+test("key result PATCH cannot append a check-in to an archived open cycle", async () => {
+  await assertMutationBlocked("key-results", "PATCH", { current: 1, version: 1 },
+    { archivedAt: new Date() }, "This cycle is closed; check-ins are locked.");
+});
 
 test("direct archive routes guard goals and key results against closed cycles before writing", () => {
   const archive = source("server/archive.ts");
@@ -23,8 +148,8 @@ test("check-in writes require an open, non-archived cycle", () => {
   const patch = source("app/api/key-results/[id]/route.ts");
   assert.match(mutations, /function assertCycleAllowsCheckIn\([^\n]+\n\s*if \(cycle\.status === "closed" \|\| cycle\.archivedAt\) throw new InputError\([^\n]+403\)/);
   assert.match(mutations, /if \(cycle\.status !== "open"\) throw new InputError\([^\n]+403\)/);
-  assert.match(mutations, /function lockCycleForMutation\([^\n]+\n\s*const \[cycle\] = await executor\.select\(\{ status: okrCycles\.status, archivedAt: okrCycles\.archivedAt \}\)/);
-  assert.match(patch, /const cycleState = input\.current !== undefined && !archiving\s*\? await lockCycleForMutation\(transaction, context\.companyId, objective\.cycleId\)/);
+  assert.match(mutations, /function lockCycleForMutation\([^\n]+\n\s*const \[cycle\] = await executor\.select\(\{ status: okrCycles\.status, archivedAt: okrCycles\.archivedAt \}\)[^;]*\.for\("share"\)\.limit\(1\)/);
+  assert.match(patch, /const cycleState = archiving \|\| input\.current !== undefined\s*\? await lockCycleForMutation\(transaction, context\.companyId, objective\.cycleId\)/);
   assert.match(patch, /if \(input\.current !== undefined\) assertCycleAllowsCheckIn\(cycleState\);[\s\S]*?transaction\.insert\(krCheckIns\)/);
   assert.ok(patch.indexOf("assertCycleAllowsCheckIn(cycleState)") < patch.indexOf("transaction.update(keyResults)"));
   assert.match(source("server/check-ins.ts"), /function prepareCheckIn\([\s\S]*?assertCycleAllowsCheckIn\(cycleState\);/);
