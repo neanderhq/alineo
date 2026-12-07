@@ -2,15 +2,40 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { getTableName } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 const companyId = "00000000-0000-4000-8000-000000000001";
 const goalId = "00000000-0000-4000-8000-000000000002";
 const notificationId = "00000000-0000-4000-8000-000000000003";
+const keyResultId = "00000000-0000-4000-8000-000000000004";
+const otherCompanyId = "00000000-0000-4000-8000-000000000005";
 const recipientId = "recipient";
 const email = "recipient@example.test";
 const emailCalls = [];
+const dialect = new PgDialect();
+const activeGoal = {
+  id: goalId, companyId, archivedAt: null, ownerId: "owner", createdBy: "owner", visibility: "restricted",
+};
+const activeKeyResult = { id: keyResultId, companyId, archivedAt: null, objectiveId: goalId };
+let objective = activeGoal;
+let keyResult = activeKeyResult;
 let notification;
 let access;
+
+function matchesGoalLookup(tableName, row, predicate) {
+  if (!predicate) return true;
+  const { sql, params } = dialect.sqlToQuery(predicate);
+  const properties = { id: "id", company_id: "companyId", archived_at: "archivedAt" };
+  return sql.replace(/^\((.*)\)$/, "$1").split(/ and /i).every((condition) => {
+    const match = /^"([^"]+)"\."([^"]+)"(?:::text)? (?:= \$(\d+)|is null)$/i.exec(condition);
+    assert.ok(match, `Unexpected goal lookup predicate: ${condition}`);
+    const [, table, column, parameter] = match;
+    assert.equal(table, tableName);
+    assert.ok(Object.hasOwn(properties, column), `Unexpected goal lookup column: ${column}`);
+    const value = row[properties[column]];
+    return parameter ? value === params[Number(parameter) - 1] : value === null;
+  });
+}
 
 export const contextOr401 = async () => ({ companyId, role: "admin", session: { user: { id: "owner" } } });
 export const isResponse = (value) => value instanceof Response;
@@ -26,17 +51,29 @@ export const getDb = () => ({
   select(fields) {
     return {
       from(table) {
+        const tableName = getTableName(table);
         const rows = {
           notifications: fields?.notification ? [{ notification, email }] : [{ recipientId }],
-          objectives: [{ id: goalId, ownerId: "owner", createdBy: "owner", visibility: "restricted" }],
+          objectives: [objective],
           company_memberships: [{ userId: recipientId, role: "member", managerId: null, isActive: true }],
           objective_access: access,
           team_memberships: [],
           key_results: [],
           key_result_editors: [],
-        }[getTableName(table)];
-        assert.ok(rows, `Unexpected table: ${getTableName(table)}`);
-        const query = { where: () => Object.assign(Promise.resolve(rows), { limit: () => rows }) };
+        }[tableName];
+        assert.ok(rows, `Unexpected table: ${tableName}`);
+        const query = {
+          where: (predicate) => Object.assign(Promise.resolve(rows), {
+            limit(count) {
+              // Delivery resolves a single entity before loading the access index.
+              if (tableName === "objectives" || tableName === "key_results") {
+                const candidates = tableName === "objectives" ? rows : [keyResult];
+                return candidates.filter((row) => matchesGoalLookup(tableName, row, predicate)).slice(0, count);
+              }
+              return rows.slice(0, count);
+            },
+          }),
+        };
         return { ...query, innerJoin: () => query };
       },
     };
@@ -57,7 +94,7 @@ export const getDb = () => ({
   },
 });
 
-test("notification retries use the recipient's current goal access", async () => {
+test("notification retries use the recipient's current goal access", async (t) => {
   const root = new URL("../", import.meta.url).href;
   const stubs = {
     "server/api-utils.ts": "contextOr401, isResponse, isUuid, errorResponse",
@@ -105,6 +142,42 @@ test("notification retries use the recipient's current goal access", async () =>
     assert.deepEqual(await delivered.json(), { emailStatus: "sent", emailError: null, emailAttempts: 2 });
     assert.equal(emailCalls.length, 1);
     assert.equal(emailCalls[0].to, email);
+
+    const failedKeyResult = { ...failed, entityType: "key_result", entityId: keyResultId };
+    const goalAccess = [{ objectiveId: goalId, userId: recipientId, permission: "viewer" }];
+    const retryKeyResult = (overrides = {}) => {
+      notification = { ...failedKeyResult };
+      objective = { ...activeGoal, ...overrides.objective };
+      keyResult = { ...activeKeyResult, ...overrides.keyResult };
+      access = overrides.access ?? goalAccess;
+      emailCalls.length = 0;
+      return retry();
+    };
+
+    await t.test("a key result can be retried when the recipient can view its parent", async () => {
+      const response = await retryKeyResult();
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { emailStatus: "sent", emailError: null, emailAttempts: 2 });
+      assert.equal(emailCalls.length, 1);
+      assert.equal(emailCalls[0].to, email);
+    });
+
+    const archivedAt = new Date("2026-01-01T00:00:00Z");
+    for (const [scenario, overrides] of [
+      ["the recipient cannot view the parent", { access: [] }],
+      ["the key result belongs to another company", { keyResult: { companyId: otherCompanyId } }],
+      ["the parent belongs to another company", { objective: { companyId: otherCompanyId } }],
+      ["the key result is archived", { keyResult: { archivedAt } }],
+      ["the parent is archived", { objective: { archivedAt } }],
+    ]) {
+      await t.test(`a key result retry is suppressed when ${scenario}`, async () => {
+        const response = await retryKeyResult(overrides);
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { emailStatus: "in_app_only", emailError: null, emailAttempts: 2 });
+        assert.equal(notification.emailStatus, "in_app_only");
+        assert.equal(emailCalls.length, 0);
+      });
+    }
   } finally {
     hooks.deregister();
   }
