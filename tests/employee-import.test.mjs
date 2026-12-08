@@ -5,31 +5,49 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 
 const origin = 'https://workspace.example.test';
+const companyId = 'company';
 let database;
 
 export const getDb = () => database;
 export const getRequestContext = async () => ({
-  companyId: 'company', role: 'admin', isActive: true, session: { user: { id: 'first' } },
+  companyId, role: 'admin', isActive: true, session: { user: { id: 'first' } },
 });
 export const hasRole = (role, allowed) => allowed.includes(role);
 export class IdentityError extends Error {}
 export const sendInvitationEmail = () => assert.fail('This test does not send invitations');
 
-async function withConcurrentImports(run) {
+async function withConcurrentImports(run, { firstPlanLocksFirst = false } = {}) {
   const members = ['first', 'second'].map((id) => ({
-    id, email: `${id}@example.test`, role: 'admin', active: true, jobTitle: '',
+    id, companyId, email: `${id}@example.test`, role: 'admin', active: true, jobTitle: '',
   }));
+  const allMembers = [
+    ...members,
+    { id: 'outside', companyId: 'other-company', email: 'outside@example.test', role: 'admin', active: true, jobTitle: '' },
+  ];
+  const firstPlanRead = Promise.withResolvers();
   const bothPlansRead = Promise.withResolvers();
+  const firstLockRequested = Promise.withResolvers();
   let reads = 0;
   let lock = Promise.resolve();
+  let companyMemberships;
+
+  const workspaceMembers = (text, params) => {
+    const column = companyMemberships.companyId.name;
+    assert.match(text, new RegExp(` where ("company_memberships"\\.)?"${column}" = \\$1(?: order by |$)`));
+    assert.deepEqual(params, [companyId]);
+    return allMembers.filter((member) => member.companyId === params[0]);
+  };
 
   // Model the row lock and fresh read at the SQL boundary, without a running database.
   class MembershipPool extends pg.Pool {
-    async query({ text }) {
+    async query({ text }, params) {
       if (!text.includes('from "company_memberships"')) return { rows: [] };
-      const rows = members.map(({ id, email, role, active, jobTitle }) => [id, id, email, role, null, jobTitle, active]);
-      if (++reads === 2) bothPlansRead.resolve();
+      const rows = workspaceMembers(text, params).map(({ id, email, role, active, jobTitle }) => [id, id, email, role, null, jobTitle, active]);
+      const read = ++reads;
+      if (read === 1) firstPlanRead.resolve();
+      if (read === 2) bothPlansRead.resolve();
       await bothPlansRead.promise;
+      if (firstPlanLocksFirst && read === 2) await firstLockRequested.promise;
       return { rows };
     }
 
@@ -47,15 +65,17 @@ async function withConcurrentImports(run) {
             const next = Promise.withResolvers();
             lock = next.promise;
             unlock = next.resolve;
+            firstLockRequested.resolve();
             await previous;
             locked = true;
-            return { rows: members.map(({ id, role, active }) => [id, role, active]) };
+            return { rows: workspaceMembers(text, params).map(({ id, role, active }) => [id, role, active]) };
           }
           if (text.startsWith('update "company_memberships"')) {
             assert.ok(locked, 'Membership updates must follow the ordered lock query');
             const member = members.find(({ id }) => id === params.at(-2));
             assert.ok(member);
             if (text.includes('"role" =')) member.role = params[0];
+            else if (text.includes(`"${companyMemberships.isActive.name}" =`)) member.active = params[0];
             else {
               assert.match(text, /"job_title" =/);
               member.jobTitle = params[0];
@@ -91,6 +111,7 @@ async function withConcurrentImports(run) {
   const priorOrigin = process.env.ALINEO_APP_URL;
   process.env.ALINEO_APP_URL = origin;
   try {
+    ({ companyMemberships } = await import('../server/schema.ts'));
     const { POST } = await import('../app/api/imports/employees/route.ts');
     const { EMPLOYEE_CSV_HEADERS } = await import('../server/csv.ts');
     const importEmployees = (rows) => POST(new Request(`${origin}/api/imports/employees`, {
@@ -98,7 +119,7 @@ async function withConcurrentImports(run) {
       headers: { origin, 'content-type': 'text/csv' },
       body: [EMPLOYEE_CSV_HEADERS.join(','), ...rows].join('\n'),
     }));
-    await run(members, importEmployees);
+    await run(members, importEmployees, firstPlanRead.promise);
   } finally {
     hooks.deregister();
     if (priorOrigin === undefined) delete process.env.ALINEO_APP_URL;
@@ -138,3 +159,25 @@ test('profile and role imports lock memberships in the same order', { timeout: 5
     assert.deepEqual([first.jobTitle, second.jobTitle], ['First title', 'Second title']);
     assert.deepEqual([first.role, second.role], ['member', 'admin']);
   }));
+
+for (const deactivateFirst of [false, true]) {
+  const firstAction = deactivateFirst ? 'deactivation' : 'demotion';
+  test(`concurrent deactivation and demotion preserve an active admin when ${firstAction} locks first`, { timeout: 5000 }, () =>
+    withConcurrentImports(async ([first, second], importEmployees, firstPlanRead) => {
+      const demote = [`${first.email},,member,,,,active`];
+      const deactivate = [`${second.email},,,,,,inactive`];
+      const [firstRows, secondRows] = deactivateFirst ? [deactivate, demote] : [demote, deactivate];
+      const initialImport = importEmployees(firstRows);
+      await firstPlanRead;
+      const [succeeded, rejected] = await Promise.all([initialImport, importEmployees(secondRows)]);
+
+      assert.equal(succeeded.status, 200);
+      assert.equal(rejected.status, 409);
+      assert.equal((await succeeded.json()).updated, 1);
+      assert.deepEqual(await rejected.json(), { error: 'Keep at least one active admin in the workspace.' });
+      assert.deepEqual(
+        [first.role, first.active, second.role, second.active],
+        deactivateFirst ? ['admin', true, 'admin', false] : ['member', true, 'admin', true],
+      );
+    }, { firstPlanLocksFirst: true }));
+}
