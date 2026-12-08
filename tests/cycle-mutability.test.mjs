@@ -22,14 +22,24 @@ function loadModule(path, modules) {
   return exports;
 }
 
-async function assertMutationBlocked(entity, method, body, committedCycle, expectedError) {
+async function assertMutationResponse(
+  entity, method, body, committedCycle, expectedError, action = method === "POST" ? "archive" : "",
+) {
   const id = "00000000-0000-4000-8000-000000000001";
   const context = { companyId: "company", session: { user: { id: "owner" } } };
   const objective = { id, cycleId: "cycle", ownerId: "owner", version: 1, archivedAt: null };
   const keyResult = { id, objectiveId: id, ownerId: "owner", version: 1, archivedAt: null };
-  const cycle = { status: "open", archivedAt: null };
-  const schema = { objectives: {}, keyResults: {}, keyResultEditors: {}, okrCycles: {}, krCheckIns: {} };
+  const cycle = {
+    id: "cycle", status: "open", archivedAt: null,
+    startDate: "2026-01-01", endDate: "2026-12-31",
+  };
+  const schema = {
+    objectives: {}, keyResults: {}, keyResultEditors: {}, okrCycles: {}, krCheckIns: {},
+    confidenceLevel: { enumValues: ["on_track"] },
+  };
   const cycleLocks = [];
+  const ledgerInserts = [];
+  let transactionCount = 0;
   const transaction = {
     select(selection) {
       return {
@@ -45,7 +55,7 @@ async function assertMutationBlocked(entity, method, body, committedCycle, expec
             },
             async limit() {
               if (table === schema.okrCycles) return [{ ...cycle }];
-              if (selection) return [{ objective, keyResult, cycleStatus: cycle.status }];
+              if (selection) return [{ objective, keyResult, cycle: { ...cycle }, cycleStatus: cycle.status }];
               return [table === schema.objectives ? objective : keyResult];
             },
           };
@@ -53,7 +63,17 @@ async function assertMutationBlocked(entity, method, body, committedCycle, expec
       };
     },
     update() { assert.fail("A rejected request must not update a goal or key result"); },
-    insert() { assert.fail("A rejected request must not insert a ledger or audit entry"); },
+    insert(table) {
+      assert.equal(expectedError, undefined, "A rejected request must not insert a ledger or audit entry");
+      assert.equal(table, schema.krCheckIns);
+      assert.deepEqual(cycleLocks, ["share"]);
+      return {
+        values(entry) {
+          ledgerInserts.push(entry);
+          return { returning: async () => [{ id, ...entry }] };
+        },
+      };
+    },
   };
 
   // Commit the cycle change after the route reads the records, before it checks the cycle under lock.
@@ -87,7 +107,12 @@ async function assertMutationBlocked(entity, method, body, committedCycle, expec
       isUuid: () => true,
       readJson: (request) => request.json(),
     },
-    db: { getDb: () => ({ transaction: async (run) => run(transaction) }) },
+    db: { getDb: () => ({
+      async transaction(run) {
+        assert.equal(++transactionCount, 1, "The route must use a single transaction");
+        return run(transaction);
+      },
+    }) },
     notifications: {},
     "okr-math": { calculateProgress: () => 0 },
     "org-access": access,
@@ -107,28 +132,60 @@ async function assertMutationBlocked(entity, method, body, committedCycle, expec
   };
   modules["okr-mutations"] = loadModule("server/okr-mutations.ts", modules);
   modules.archive = loadModule("server/archive.ts", modules);
+  if (action === "check-ins") {
+    modules["okr-mutations"] = {
+      ...modules["okr-mutations"],
+      recomputeKeyResultFromCheckIns: async () => ({ keyResult }),
+      refreshObjectiveProgress: async () => {},
+    };
+    modules.notifications.resolveNotifications = async () => {};
+    modules["check-ins"] = loadModule("server/check-ins.ts", modules);
+  }
 
-  const path = `app/api/${entity}/[id]${method === "POST" ? "/archive" : ""}/route.ts`;
+  const path = `app/api/${entity}/[id]${action ? `/${action}` : ""}/route.ts`;
   const route = loadModule(path, modules);
   const request = new Request("https://example.test", { method, body: JSON.stringify(body) });
   const response = await route[method](request, { params: Promise.resolve({ id }) });
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: expectedError });
+  assert.equal(transactionCount, 1);
   assert.deepEqual(cycleLocks, ["share"]);
+  if (expectedError === undefined) {
+    assert.equal(response.status, 201);
+    assert.equal(ledgerInserts.length, 1);
+    assert.equal((await response.json()).checkIn.value, "1");
+  } else {
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: expectedError });
+    assert.deepEqual(ledgerInserts, []);
+  }
 }
 
 for (const [entity, records] of [["objectives", "goals"], ["key-results", "key results"]]) {
   for (const method of ["POST", "PATCH"]) {
     test(`${method} ${entity} archive rejects a cycle closed before the guard acquires its lock`, async () => {
-      await assertMutationBlocked(entity, method, { archived: true, version: 1 },
+      await assertMutationResponse(entity, method, { archived: true, version: 1 },
         { status: "closed" }, `This cycle is closed; ${records} cannot be changed.`);
     });
   }
 }
 
 test("key result PATCH cannot append a check-in to an archived open cycle", async () => {
-  await assertMutationBlocked("key-results", "PATCH", { current: 1, version: 1 },
+  await assertMutationResponse("key-results", "PATCH", { current: 1, version: 1 },
     { archivedAt: new Date() }, "This cycle is closed; check-ins are locked.");
+});
+
+for (const [transition, committedCycle] of [
+  ["closes", { status: "closed" }],
+  ["is archived", { archivedAt: new Date() }],
+]) {
+  test(`check-in POST rejects a cycle that ${transition} before the guard acquires its lock`, async () => {
+    await assertMutationResponse("key-results", "POST", { value: 1, version: 1 },
+      committedCycle, "This cycle is closed; check-ins are locked.", "check-ins");
+  });
+}
+
+test("check-in POST locks the cycle in the transaction that inserts the ledger entry", async () => {
+  await assertMutationResponse("key-results", "POST", { value: 1, version: 1 },
+    {}, undefined, "check-ins");
 });
 
 test("direct archive routes guard goals and key results against closed cycles before writing", () => {
