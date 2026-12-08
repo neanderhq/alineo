@@ -100,6 +100,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = error instanceof IdentityError ? error.code : (error as { code?: string }).code;
     if (["INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND", "USER_DISABLED", "auth/user-disabled"].includes(code ?? "")) {
+      if (action === "sign-up/email") return reply(verifyMessage, 202);
       return reply("Could not sign in with those details.", 401);
     }
     if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE"].includes(code ?? "")) return reply("This reset link is invalid or expired. Request a new one.", 400);
