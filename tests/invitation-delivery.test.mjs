@@ -19,12 +19,14 @@ test('invitation entry points share the delivery budget and skip limited sends',
   const messages = [];
   const invitations = new Map();
   let recentFrom = 0;
+  let sendResult;
   const locks = new Map();
   const update = () => ({ set: changes => ({ where: condition => {
-    const [id] = dialect.sqlToQuery(condition).params;
+    const [id, token] = dialect.sqlToQuery(condition).params;
     const row = invitations.get(id);
+    if (!row || (token !== undefined && row.token !== token)) return { returning: () => [] };
     Object.assign(row, changes);
-    return { returning: () => [row] };
+    return { returning: () => [{ ...row }] };
   } }) });
   const createTransaction = (pending, lock) => ({
     async execute(query) {
@@ -54,9 +56,10 @@ test('invitation entry points share the delivery budget and skip limited sends',
       }] };
     },
     select: () => ({ from: () => ({ where: condition => ({ for: () => {
-      const [id, companyId] = dialect.sqlToQuery(condition).params;
+      const [id, companyId, token] = dialect.sqlToQuery(condition).params;
       const row = invitations.get(id);
-      return row?.companyId === companyId ? [row] : [];
+      if (!row || row.companyId !== companyId || (token !== undefined && row.token !== token)) return [];
+      return [{ ...row }];
     } }) }) }),
     insert: () => ({ values: entry => {
       assert.ok(lock.release);
@@ -91,7 +94,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
       const sent = messages.filter(email => email.trim().toLowerCase() === recipient);
       assert.ok(committed.length > sent.length);
       messages.push(to);
-      return { status: 'sent', error: null };
+      return sendResult?.() ?? { status: 'sent', error: null };
     },
   };
   const peopleUrl = new URL('../server/people.ts', import.meta.url).href;
@@ -122,9 +125,25 @@ test('invitation entry points share the delivery budget and skip limited sends',
 
     const created = addInvitation('create', 'workspace-a', 'Invitee@example.test');
     const resend = { id: created.id, companyId: created.companyId };
-    assert.equal((await deliver(created)).status, 'sent');
-    assert.equal((await deliver(resend, true)).status, 'limited');
+    const delivered = await deliver(created);
+    assert.equal(delivered.status, 'sent');
+    const originalExpiry = created.expiresAt.getTime();
+    const limited = await deliver(resend, true);
+    assert.equal(limited.status, 'limited');
+    assert.equal(limited.url, delivered.url);
+    assert.equal(new URL(limited.url).searchParams.get('token'), 'create');
     assert.equal(created.token, 'create');
+    assert.equal(created.expiresAt.getTime(), originalExpiry);
+    assert.equal(created.status, 'pending');
+    assert.equal(created.emailDeliveryStatus, 'sent');
+    assert.equal(created.emailError, null);
+
+    const expired = addInvitation('expired', created.companyId, created.email);
+    expired.status = 'expired';
+    expired.expiresAt = new Date(0);
+    const expiredDelivery = await deliver({ id: expired.id, companyId: expired.companyId }, true);
+    assert.equal(expiredDelivery.status, 'limited');
+    assert.equal(expiredDelivery.url, undefined);
     assert.deepEqual(messages, [created.email]);
 
     const imported = addInvitation('import', 'workspace-b', 'invitee@example.test');
@@ -153,6 +172,45 @@ test('invitation entry points share the delivery budget and skip limited sends',
     attempts.splice(0, attempts.length, ...Array.from({ length: 100 }, () => ({ companyId: later.companyId })));
     assert.equal((await deliver(later)).status, 'limited');
     assert.equal(messages.length, 4);
+
+    attempts.length = 0;
+    recentFrom = 0;
+    const failure = { status: 'failed', error: 'Simulated provider failure' };
+    const failed = addInvitation('failed', 'workspace-a', 'failed@example.test');
+    const beforeFailure = messages.length;
+    sendResult = () => failure;
+    assert.equal((await deliver(failed)).status, 'failed');
+    assert.deepEqual(attempts, [{ companyId: failed.companyId, recipient: failed.email }]);
+    assert.equal((await deliver({ id: failed.id, companyId: failed.companyId }, true)).status, 'limited');
+    assert.equal(attempts.length, 1);
+    assert.deepEqual(messages.slice(beforeFailure), [failed.email]);
+
+    const renewed = addInvitation('renewed', 'workspace-a', 'renewed@example.test');
+    const older = { ...renewed };
+    const started = Promise.withResolvers();
+    const completion = Promise.withResolvers();
+    sendResult = () => {
+      started.resolve();
+      return completion.promise;
+    };
+    const olderDelivery = deliver(older);
+    await Promise.race([started.promise, olderDelivery]);
+    sendResult = undefined;
+
+    recentFrom = attempts.length;
+    const renewal = await deliver({ id: renewed.id, companyId: renewed.companyId }, true);
+    assert.equal(renewal.status, 'sent');
+    assert.notEqual(renewed.token, older.token);
+    completion.resolve(failure);
+    assert.equal((await olderDelivery).status, 'failed');
+    assert.equal(renewed.emailDeliveryStatus, 'sent');
+    assert.equal(renewed.emailError, null);
+
+    recentFrom = attempts.length;
+    const beforeStaleRequest = messages.length;
+    assert.equal(await deliver(older), null);
+    assert.equal(attempts.length, recentFrom);
+    assert.equal(messages.length, beforeStaleRequest);
   } finally {
     hooks.deregister();
     delete globalThis.invitationDeliveryFixture;
