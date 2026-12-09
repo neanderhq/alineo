@@ -186,7 +186,7 @@ function BatchCheckIns() {
   return <div className="space-y-6">
     <header className="space-y-1">
       <Button asChild variant="link" className="h-auto p-0"><Link href="/dashboard/goals">Back to goals</Link></Button>
-      <h1 className="text-3xl lg:text-4xl">Batch check-ins</h1>
+      <h1 className="text-2xl">Batch check-ins</h1>
       <p className="text-sm text-muted-foreground">Update up to {MAX_BATCH_RESULTS} key results in one open cycle.</p>
     </header>
     {paused && preview && <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
