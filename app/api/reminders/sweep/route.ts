@@ -26,8 +26,9 @@ export async function POST(request: Request) {
   const context = await contextOr401(request);
   if (isResponse(context)) return context;
   if (context.role !== "admin") return errorResponse("Only admins can run reminders.", 403);
-  if ((await readJson(request))?.enableDaily === true) {
-    const status = await enableManagedSweep();
+  const settings = await readJson(request);
+  if (settings?.enableDaily === true) {
+    const status = await enableManagedSweep(settings.runInitialSweep === true);
     if (status === "unavailable") return errorResponse("Managed scheduling is still being provisioned.", 503);
     if (status === "failed") return errorResponse("Could not enable daily reminders. Try again.", 502);
     return NextResponse.json({ status });

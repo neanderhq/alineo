@@ -35,7 +35,7 @@ async function openSignup(page,origin) {
   await page.locator('#signup-email').waitFor();
 }
 async function typeCredentials(page,email,secret) {
-  await page.getByLabel('Email Address',{exact:true}).fill(email);
+  await page.getByLabel('Email address',{exact:true}).fill(email);
   await page.getByLabel('Password',{exact:true}).fill(secret);
 }
 
@@ -57,7 +57,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await initialPhone.close();
 
     await openSignup(admin,origin);
-    await admin.getByLabel('Full Name',{exact:true}).fill(owner);
+    await admin.getByLabel('Full name',{exact:true}).fill(owner);
     await admin.locator('#signup-email').fill(adminEmail);
     await admin.locator('#signup-password').fill(password);
     await capture(admin,'desktop-first-signup');
@@ -239,6 +239,12 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     assert.equal(fixtures.schedules.size,1);
     const schedule=[...fixtures.schedules.values()][0];
     assert.equal(schedule.ScheduleExpression,'cron(0 9 * * ? *)');
+    assert.equal((await read(await post(admin,origin,'/api/reminders/sweep',{enableDaily:true,runInitialSweep:true}))).status,'enabled');
+    assert.equal(fixtures.schedules.size,2);
+    const first=[...fixtures.schedules.values()].find(item=>item.ScheduleExpression.startsWith('at('));
+    assert.ok(first);
+    assert.equal(first.ActionAfterCompletion,'DELETE');
+    assert.deepEqual(first.Target,schedule.Target);
     const previous=process.env.ALINEO_SWEEP_URL;
     process.env.ALINEO_SWEEP_URL=origin+'/api/reminders/sweep';
     try {
