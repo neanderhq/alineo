@@ -35,7 +35,7 @@ async function openSignup(page,origin) {
   await page.locator('#signup-email').waitFor();
 }
 async function typeCredentials(page,email,secret) {
-  await page.getByLabel('Email Address',{exact:true}).fill(email);
+  await page.getByLabel('Email address',{exact:true}).fill(email);
   await page.getByLabel('Password',{exact:true}).fill(secret);
 }
 
@@ -57,7 +57,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await initialPhone.close();
 
     await openSignup(admin,origin);
-    await admin.getByLabel('Full Name',{exact:true}).fill(owner);
+    await admin.getByLabel('Full name',{exact:true}).fill(owner);
     await admin.locator('#signup-email').fill(adminEmail);
     await admin.locator('#signup-password').fill(password);
     await capture(admin,'desktop-first-signup');

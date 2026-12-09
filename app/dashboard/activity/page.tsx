@@ -14,7 +14,7 @@ export default function ActivityPage() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-3xl lg:text-4xl">Activity</h1>
+          <h1 className="text-2xl">Activity</h1>
           <p className="mt-1 text-sm text-muted-foreground">Workspace audit trail of cycle closes, reopens, and team access events.</p>
         </div>
       </header>
@@ -25,6 +25,7 @@ export default function ActivityPage() {
           <CardDescription>All governance, status transitions, and audited administrative actions are recorded here.</CardDescription>
         </CardHeader>
         <CardContent>
+          <div role="region" aria-label="Workspace activity log" tabIndex={0} className="table-scroll overflow-x-auto rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <Table>
             <TableHeader>
               <TableRow>
@@ -49,6 +50,7 @@ export default function ActivityPage() {
               )}
             </TableBody>
           </Table>
+          </div>
         </CardContent>
       </Card>
     </div>
