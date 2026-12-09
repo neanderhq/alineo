@@ -132,7 +132,7 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
   return (
     <section className="space-y-6" aria-labelledby="add-users-title">
       <Button variant="ghost" className="-ml-3" disabled={busy} onClick={finish}><ArrowLeft />User Management</Button>
-      <h1 id="add-users-title" className="text-3xl lg:text-4xl">Add users manually or import from CSV</h1>
+      <h1 id="add-users-title" className="text-2xl">Add users manually or import from CSV</h1>
       <p className="max-w-3xl text-muted-foreground">Invite new colleagues or update existing users with a CSV. New users join the workspace only after accepting their invitation.</p>
       <RadioGroup aria-label="How to add users" className="flex flex-wrap gap-6" value={method} disabled={busy} onValueChange={(value) => { setMethod(value); setNotice(""); }}>
         <div className="flex items-center gap-2"><RadioGroupItem id="add-manual" value="manual" /><label htmlFor="add-manual">Add manually</label></div>
