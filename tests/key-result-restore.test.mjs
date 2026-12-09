@@ -3,10 +3,11 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 
 // Use the real handler and access rules with an in-memory persistence boundary.
-const objective = { id: 'goal', visibility: 'restricted', ownerId: 'owner', createdBy: 'owner', progress: 20 };
-const keyResult = { id: 'result', objectiveId: objective.id, title: 'Demo result', ownerId: 'owner', archivedAt: new Date(0) };
+const companyId = 'workspace';
+const objective = { id: 'goal', companyId, visibility: 'restricted', ownerId: 'owner', createdBy: 'owner', progress: 20 };
+const keyResult = { id: 'result', companyId, objectiveId: objective.id, title: 'Demo result', ownerId: 'owner', archivedAt: new Date(0) };
 const audit = [];
-const state = { objective, keyResult, audit };
+const state = { objective, keyResult, audit, progressRefreshes: 0 };
 const access = [
   { objectiveId: objective.id, userId: 'viewer', permission: 'viewer' },
   { objectiveId: objective.id, userId: 'editor', permission: 'editor' },
@@ -14,31 +15,52 @@ const access = [
 let userId;
 
 export const NextResponse = Response;
-export const contextOr401 = async () => ({ companyId: 'workspace', role: 'member', teamIds: [], session: { user: { id: userId } } });
+export const contextOr401 = async () => ({ companyId, role: 'member', teamIds: [], session: { user: { id: userId } } });
 export const isResponse = (value) => value instanceof Response;
 export const errorResponse = (error, status) => Response.json({ error }, { status });
-export const keyResults = Symbol('key_results');
-export const objectives = Symbol('objectives');
+export const keyResults = {
+  id: (row) => row.keyResult.id,
+  companyId: (row) => row.keyResult.companyId,
+  objectiveId: (row) => row.keyResult.objectiveId,
+  archivedAt: (row) => row.keyResult.archivedAt,
+};
+export const objectives = {
+  id: (row) => row.objective.id,
+  companyId: (row) => row.objective.companyId,
+};
 export const objectiveAccess = Symbol('objective_access');
 export const companyMemberships = Symbol('company_memberships');
 export const teamMemberships = Symbol('team_memberships');
 export const keyResultEditors = Symbol('key_result_editors');
-function predicate() {}
-export { predicate as and, predicate as eq, predicate as inArray, predicate as isNotNull, predicate as isNull };
+export const and = (...predicates) => (row) => predicates.every((predicate) => predicate(row));
+export const eq = (column, value) => (row) => column(row) === (typeof value === 'function' ? value(row) : value);
+export const isNotNull = (column) => (row) => column(row) != null;
+function accessPredicate() {}
+export { accessPredicate as inArray, accessPredicate as isNull };
 
 const transaction = {
   select(fields) {
     return {
       from(table) {
+        let join = () => true;
         return {
-          innerJoin() { return this; },
-          where() {
+          innerJoin(joinedTable, predicate) {
+            assert.equal(joinedTable, objectives);
+            join = predicate;
+            return this;
+          },
+          where(predicate) {
             if (!fields.keyResult) return table === objectiveAccess ? access : [];
             return {
               for(lock, { of }) {
                 assert.equal(lock, 'update');
                 assert.deepEqual(of, [keyResults, objectives]);
-                return { limit: () => [{ keyResult: { ...keyResult }, objective: { ...objective } }] };
+                return {
+                  limit(count) {
+                    const row = { keyResult: { ...keyResult }, objective: { ...objective } };
+                    return [row].filter((candidate) => join(candidate) && predicate(candidate)).slice(0, count);
+                  },
+                };
               },
             };
           },
@@ -56,6 +78,7 @@ export const getDb = () => ({ transaction: (callback) => callback(transaction) }
 export function refreshObjectiveProgress(executor, id) {
   assert.equal(executor, transaction);
   assert.equal(id, objective.id);
+  state.progressRefreshes += 1;
   objective.progress = 60;
 }
 export function recordAudit(executor, event) {
@@ -87,12 +110,26 @@ test('restoring a key result requires permission to view the goal and edit resul
   assert.equal((await restore('member')).status, 404);
   assert.deepEqual(state, before);
 
+  for (const record of [keyResult, objective]) {
+    record.companyId = 'other-workspace';
+    const beforeRestore = structuredClone(state);
+    const response = await restore('editor');
+    assert.equal(response.status, 404, `${record.id} belongs to another workspace`);
+    assert.deepEqual(state, beforeRestore);
+    record.companyId = companyId;
+  }
+
   const restored = await restore('editor');
   assert.equal(restored.status, 200);
   assert.deepEqual(await restored.json(), { restored: true });
   assert.equal(keyResult.archivedAt, null);
   assert.equal(objective.progress, 60);
+  assert.equal(state.progressRefreshes, 1);
   assert.equal(audit.length, 1);
   assert.equal(audit[0].action, 'key_result_restored');
   assert.equal(audit[0].actorId, 'editor');
+
+  const afterRestore = structuredClone(state);
+  assert.equal((await restore('editor')).status, 404);
+  assert.deepEqual(state, afterRestore);
 });
