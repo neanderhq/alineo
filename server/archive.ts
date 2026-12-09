@@ -34,6 +34,8 @@ export async function loadArchivableObjective(context: RequestContext, objective
   return objective;
 }
 
+export { loadArchivableObjective as loadEditableObjective };
+
 export async function loadEditableKeyResult(context: RequestContext, keyResultId: string) {
   const [keyResult] = await getDb().select().from(keyResults)
     .where(and(eq(keyResults.id, keyResultId), eq(keyResults.companyId, context.companyId))).limit(1);
