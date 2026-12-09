@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { runInThisContext } from "node:vm";
 import ts from "typescript";
 
@@ -28,7 +30,10 @@ async function assertMutationResponse(
   const id = "00000000-0000-4000-8000-000000000001";
   const context = { companyId: "company", session: { user: { id: "owner" } } };
   const objective = { id, cycleId: "cycle", ownerId: "owner", version: 1, archivedAt: null };
-  const keyResult = { id, objectiveId: id, ownerId: "owner", version: 1, archivedAt: null };
+  const keyResult = {
+    id, objectiveId: id, ownerId: "owner", version: 1, archivedAt: null,
+    baseline: "0", target: "2", current: "0", confidence: "on_track",
+  };
   const cycle = {
     id: "cycle", status: "open", archivedAt: null,
     startDate: "2026-01-01", endDate: "2026-12-31",
@@ -39,6 +44,7 @@ async function assertMutationResponse(
   };
   const cycleLocks = [];
   const ledgerInserts = [];
+  const updates = [];
   let transactionCount = 0;
   const transaction = {
     select(selection) {
@@ -55,14 +61,33 @@ async function assertMutationResponse(
             },
             async limit() {
               if (table === schema.okrCycles) return [{ ...cycle }];
-              if (selection) return [{ objective, keyResult, cycle: { ...cycle }, cycleStatus: cycle.status }];
+              if (selection) return [{
+                objective, keyResult, cycle: { ...cycle }, cycleStatus: cycle.status,
+                cycleStartDate: cycle.startDate, cycleEndDate: cycle.endDate,
+              }];
               return [table === schema.objectives ? objective : keyResult];
             },
           };
         },
       };
     },
-    update() { assert.fail("A rejected request must not update a goal or key result"); },
+    update(table) {
+      assert.equal(expectedError, undefined, "A rejected request must not update a goal or key result");
+      assert.deepEqual(cycleLocks, ["share"]);
+      assert.ok(table === schema.objectives || table === schema.keyResults);
+      return {
+        set(fields) {
+          return {
+            where() {
+              updates.push({ table, fields });
+              const row = table === schema.objectives ? objective : keyResult;
+              Object.assign(row, fields);
+              return { returning: async () => [{ ...row }] };
+            },
+          };
+        },
+      };
+    },
     insert(table) {
       assert.equal(expectedError, undefined, "A rejected request must not insert a ledger or audit entry");
       assert.equal(table, schema.krCheckIns);
@@ -113,7 +138,7 @@ async function assertMutationResponse(
         return run(transaction);
       },
     }) },
-    notifications: {},
+    notifications: { deliverNotificationEmails: async () => {}, resolveNotifications: async () => {} },
     "okr-math": { calculateProgress: () => 0 },
     "org-access": access,
     objectives: {
@@ -124,21 +149,22 @@ async function assertMutationResponse(
       loadObjectiveAccessFacts: loadAccessFacts,
       parseObjectiveInput: () => ({}),
       parseKeyResultInput: ({ current }) => current === undefined ? {} : { current },
+      visibleParentLink: async () => ({}),
     },
-    people: {},
-    reminders: {},
+    people: { recordAudit: async () => {
+      assert.equal(expectedError, undefined, "A rejected request must not insert an audit entry");
+    } },
+    reminders: { clearStaleRequests: async () => {} },
     "request-context": {},
     schema,
   };
-  modules["okr-mutations"] = loadModule("server/okr-mutations.ts", modules);
+  modules["okr-mutations"] = {
+    ...loadModule("server/okr-mutations.ts", modules),
+    recomputeKeyResultFromCheckIns: async () => ({ keyResult }),
+    refreshObjectiveProgress: async () => {},
+  };
   modules.archive = loadModule("server/archive.ts", modules);
   if (action === "check-ins") {
-    modules["okr-mutations"] = {
-      ...modules["okr-mutations"],
-      recomputeKeyResultFromCheckIns: async () => ({ keyResult }),
-      refreshObjectiveProgress: async () => {},
-    };
-    modules.notifications.resolveNotifications = async () => {};
     modules["check-ins"] = loadModule("server/check-ins.ts", modules);
   }
 
@@ -148,14 +174,32 @@ async function assertMutationResponse(
   const response = await route[method](request, { params: Promise.resolve({ id }) });
   assert.equal(transactionCount, 1);
   assert.deepEqual(cycleLocks, ["share"]);
-  if (expectedError === undefined) {
-    assert.equal(response.status, 201);
-    assert.equal(ledgerInserts.length, 1);
-    assert.equal((await response.json()).checkIn.value, "1");
-  } else {
+  if (expectedError !== undefined) {
     assert.equal(response.status, 403);
     assert.deepEqual(await response.json(), { error: expectedError });
+    assert.deepEqual(updates, []);
     assert.deepEqual(ledgerInserts, []);
+  } else if (body.archived) {
+    assert.equal(response.status, 200);
+    const archived = updates.filter(({ fields }) => fields.archivedAt instanceof Date);
+    const expectedTables = entity === "objectives" ? [schema.objectives, schema.keyResults] : [schema.keyResults];
+    assert.equal(archived.length, expectedTables.length);
+    expectedTables.forEach((table, index) => assert.equal(archived[index].table, table));
+    assert.deepEqual(ledgerInserts, []);
+    const payload = await response.json();
+    if (method === "POST") {
+      assert.deepEqual(payload, { archived: true });
+    } else {
+      const record = entity === "objectives" ? payload.objective : payload.keyResult;
+      assert.equal(record.archivedAt, archived[0].fields.archivedAt.toISOString());
+    }
+  } else {
+    assert.equal(response.status, method === "POST" ? 201 : 200);
+    assert.equal(ledgerInserts.length, 1);
+    assert.equal(ledgerInserts[0].keyResultId, id);
+    assert.equal(ledgerInserts[0].cycleId, cycle.id);
+    assert.equal(ledgerInserts[0].value, "1");
+    if (method === "POST") assert.equal((await response.json()).checkIn.value, "1");
   }
 }
 
@@ -165,12 +209,19 @@ for (const [entity, records] of [["objectives", "goals"], ["key-results", "key r
       await assertMutationResponse(entity, method, { archived: true, version: 1 },
         { status: "closed" }, `This cycle is closed; ${records} cannot be changed.`);
     });
+    test(`${method} ${entity} archive writes the archive timestamp in an open cycle`, async () => {
+      await assertMutationResponse(entity, method, { archived: true, version: 1 }, {});
+    });
   }
 }
 
 test("key result PATCH cannot append a check-in to an archived open cycle", async () => {
   await assertMutationResponse("key-results", "PATCH", { current: 1, version: 1 },
     { archivedAt: new Date() }, "This cycle is closed; check-ins are locked.");
+});
+
+test("key result PATCH appends one check-in to an open cycle", async () => {
+  await assertMutationResponse("key-results", "PATCH", { current: 1, version: 1 }, {});
 });
 
 for (const [transition, committedCycle] of [
@@ -187,6 +238,112 @@ test("check-in POST locks the cycle in the transaction that inserts the ledger e
   await assertMutationResponse("key-results", "POST", { value: 1, version: 1 },
     {}, undefined, "check-ins");
 });
+
+for (const change of ["close", "archive"]) {
+  test(`PostgreSQL makes a cycle ${change} wait for a guarded goal archive to commit`, {
+    skip: !process.env.TEST_DATABASE_URL && "Set TEST_DATABASE_URL to a PostgreSQL test database",
+  }, async () => {
+    const [{ default: pg }, { drizzle }, orm, { pgSchema, text, timestamp }] = await Promise.all([
+      import("pg"), import("drizzle-orm/node-postgres"), import("drizzle-orm"), import("drizzle-orm/pg-core"),
+    ]);
+    const { eq, sql } = orm;
+    const fixture = pgSchema(`cycle_mutability_${randomUUID().replaceAll("-", "")}`);
+    const okrCycles = fixture.table("cycles", {
+      id: text("id").primaryKey(), companyId: text("company_id"), status: text("status"), archivedAt: timestamp("archived_at"),
+    });
+    const objectives = fixture.table("objectives", {
+      id: text("id").primaryKey(), companyId: text("company_id"), cycleId: text("cycle_id"),
+      archivedAt: timestamp("archived_at"), updatedAt: timestamp("updated_at"),
+    });
+    const keyResults = fixture.table("key_results", {
+      id: text("id").primaryKey(), objectiveId: text("objective_id"),
+      archivedAt: timestamp("archived_at"), updatedAt: timestamp("updated_at"),
+    });
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
+    const db = drizzle(pool);
+    const schemaName = sql.identifier(fixture.schemaName);
+    const modules = {
+      "drizzle-orm": orm,
+      db: { getDb: () => db },
+      "okr-math": {},
+      schema: { okrCycles, objectives, keyResults },
+      objectives: { InputError: Error },
+      "org-access": {
+        canEditObjective: () => true,
+        loadAccessIndex: async () => ({ factsFor: () => ({}) }),
+        viewerFromContext: () => ({}),
+      },
+    };
+    modules["okr-mutations"] = loadModule("server/okr-mutations.ts", modules);
+    const { loadArchivableObjective, archiveObjectiveAndKeyResults } = loadModule("server/archive.ts", modules);
+
+    try {
+      await db.transaction(async (transaction) => {
+        await transaction.execute(sql`CREATE SCHEMA ${schemaName}`);
+        await transaction.execute(sql`CREATE TABLE ${okrCycles} (
+          id text PRIMARY KEY, company_id text, status text, archived_at timestamp
+        )`);
+        await transaction.execute(sql`CREATE TABLE ${objectives} (
+          id text PRIMARY KEY, company_id text, cycle_id text, archived_at timestamp, updated_at timestamp
+        )`);
+        await transaction.execute(sql`CREATE TABLE ${keyResults} (
+          id text PRIMARY KEY, objective_id text, archived_at timestamp, updated_at timestamp
+        )`);
+        await transaction.insert(okrCycles).values({ id: "cycle", companyId: "company", status: "open" });
+        await transaction.insert(objectives).values({ id: "goal", companyId: "company", cycleId: "cycle" });
+        await transaction.insert(keyResults).values({ id: "result", objectiveId: "goal" });
+      });
+      let client;
+      let transition;
+      try {
+        client = await pool.connect();
+        const { rows: [{ pid }] } = await client.query("SELECT pg_backend_pid() AS pid");
+        const transitionDb = drizzle(client);
+        await db.transaction(async (transaction) => {
+          const objective = await loadArchivableObjective(transaction, { companyId: "company" }, "goal");
+          assert.equal(objective.archivedAt, null);
+
+          let transitionFinished = false;
+          transition = transitionDb.transaction(async (other) => {
+            await other.execute(sql`SET LOCAL statement_timeout = '10s'`);
+            const [cycle] = await other.update(okrCycles)
+              .set(change === "close" ? { status: "closed" } : { archivedAt: new Date() })
+              .where(eq(okrCycles.id, "cycle")).returning();
+            const [goal] = await other.select().from(objectives).where(eq(objectives.id, "goal"));
+            const [result] = await other.select().from(keyResults).where(eq(keyResults.id, "result"));
+            return { cycle, goal, result };
+          }, { isolationLevel: "read committed" }).finally(() => { transitionFinished = true; });
+          void transition.catch(() => {});
+
+          const deadline = performance.now() + 5_000;
+          for (;;) {
+            const { rows: [{ blocked }] } = await transaction.execute(
+              sql`SELECT pg_backend_pid() = ANY(pg_blocking_pids(${pid})) AS blocked`,
+            );
+            if (blocked) break;
+            assert.ok(!transitionFinished, "The cycle update completed before the goal archive wrote");
+            assert.ok(performance.now() < deadline, "PostgreSQL did not report the cycle update waiting on the archive");
+            await delay(20);
+          }
+
+          await archiveObjectiveAndKeyResults(transaction, objective.id);
+        });
+
+        const { cycle, goal, result } = await transition;
+        assert.equal(cycle.status, change === "close" ? "closed" : "open");
+        if (change === "archive") assert.ok(cycle.archivedAt instanceof Date);
+        assert.ok(goal.archivedAt instanceof Date, "The cycle transition must see the committed goal archive");
+        assert.ok(result.archivedAt instanceof Date, "The cycle transition must see the committed key result archive");
+      } finally {
+        await transition?.catch(() => {});
+        client?.release();
+        await db.execute(sql`DROP SCHEMA ${schemaName} CASCADE`);
+      }
+    } finally {
+      await pool.end();
+    }
+  });
+}
 
 test("direct archive routes guard goals and key results against closed cycles before writing", () => {
   const archive = source("server/archive.ts");
