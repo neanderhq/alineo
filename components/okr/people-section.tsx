@@ -279,7 +279,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   return (
     <section className="space-y-6" aria-labelledby="user-management-title">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <div><h1 id="user-management-title" className="text-3xl lg:text-4xl">User Management</h1><p className="mt-2 text-sm text-muted-foreground">Manage your workspace’s people and access.</p></div>
+        <div><h1 id="user-management-title" className="text-2xl">User Management</h1><p className="mt-2 text-sm text-muted-foreground">Manage your workspace’s people and access.</p></div>
         {isAdmin && <Button onClick={() => setAdding(true)}><Plus />Add users</Button>}
       </header>
       <div className="space-y-4">
