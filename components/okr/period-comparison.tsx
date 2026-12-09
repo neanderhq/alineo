@@ -168,7 +168,7 @@ export function PeriodComparisonSection({
           )
         )}
 
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div role="region" aria-label="Period comparison" tabIndex={0} className="table-scroll -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <Table className="min-w-[720px] border-border sm:min-w-0">
             <TableHeader>
               <TableRow>
