@@ -9,6 +9,7 @@ const goalId = "00000000-0000-4000-8000-000000000002";
 const notificationId = "00000000-0000-4000-8000-000000000003";
 const keyResultId = "00000000-0000-4000-8000-000000000004";
 const otherCompanyId = "00000000-0000-4000-8000-000000000005";
+const unrelatedEntityId = "00000000-0000-4000-8000-000000000006";
 const recipientId = "recipient";
 const email = "recipient@example.test";
 const emailCalls = [];
@@ -21,6 +22,8 @@ let objective = activeGoal;
 let keyResult = activeKeyResult;
 let notification;
 let access;
+let rejectObjectiveLookup = false;
+let emailStatusAtLookup;
 
 function matchesGoalLookup(tableName, row, predicate) {
   if (!predicate) return true;
@@ -65,6 +68,10 @@ export const getDb = () => ({
         const query = {
           where: (predicate) => Object.assign(Promise.resolve(rows), {
             limit(count) {
+              if (tableName === "objectives" && rejectObjectiveLookup) {
+                emailStatusAtLookup = notification.emailStatus;
+                return Promise.reject(new Error("Objective lookup failed"));
+              }
               // Delivery resolves a single entity before loading the access index.
               if (tableName === "objectives" || tableName === "key_results") {
                 const candidates = tableName === "objectives" ? rows : [keyResult];
@@ -143,6 +150,30 @@ test("notification retries use the recipient's current goal access", async (t) =
     assert.equal(emailCalls.length, 1);
     assert.equal(emailCalls[0].to, email);
 
+    await t.test("a goal retry remains retryable when the authorization lookup fails", async () => {
+      notification = { ...failed };
+      emailCalls.length = 0;
+      rejectObjectiveLookup = true;
+      try {
+        const response = await retry();
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), {
+          emailStatus: "failed", emailError: "Could not verify recipient goal access", emailAttempts: 2,
+        });
+        assert.equal(emailStatusAtLookup, "pending");
+        assert.equal(notification.emailStatus, "failed");
+        assert.equal(emailCalls.length, 0);
+      } finally {
+        rejectObjectiveLookup = false;
+      }
+
+      const response = await retry();
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { emailStatus: "sent", emailError: null, emailAttempts: 3 });
+      assert.equal(emailCalls.length, 1);
+      assert.equal(emailCalls[0].to, email);
+    });
+
     const failedKeyResult = { ...failed, entityType: "key_result", entityId: keyResultId };
     const goalAccess = [{ objectiveId: goalId, userId: recipientId, permission: "viewer" }];
     const retryKeyResult = (overrides = {}) => {
@@ -165,6 +196,11 @@ test("notification retries use the recipient's current goal access", async (t) =
     const archivedAt = new Date("2026-01-01T00:00:00Z");
     for (const [scenario, overrides] of [
       ["the recipient cannot view the parent", { access: [] }],
+      ["the lookup finds only an unrelated key result", { keyResult: { id: unrelatedEntityId } }],
+      ["the parent lookup finds only an unrelated objective", {
+        objective: { id: unrelatedEntityId },
+        access: [{ objectiveId: unrelatedEntityId, userId: recipientId, permission: "viewer" }],
+      }],
       ["the key result belongs to another company", { keyResult: { companyId: otherCompanyId } }],
       ["the parent belongs to another company", { objective: { companyId: otherCompanyId } }],
       ["the key result is archived", { keyResult: { archivedAt } }],

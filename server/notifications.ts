@@ -143,7 +143,13 @@ export async function deliverNotificationEmail(notificationId: string) {
     .limit(1);
   if (!row) return null;
   let result: EmailResult = { status: "in_app_only" };
-  if (await recipientCanViewGoal(database, row.notification)) {
+  let canViewGoal = false;
+  try {
+    canViewGoal = await recipientCanViewGoal(database, row.notification);
+  } catch {
+    result = { status: "failed", error: "Could not verify recipient goal access" };
+  }
+  if (canViewGoal) {
     const link = absoluteLink(row.notification.linkPath);
     result = await sendEmail({
       to: row.email,
