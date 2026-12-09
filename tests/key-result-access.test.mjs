@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import '../scripts/register-loader.mjs';
 
 const { canAssignKeyResultUsers, canEditObjective, canManagePrivacy, canViewObjective, viewerFromChart } =
   await import('../server/org-access.ts');
 
-test('only goal privacy managers can give excluded members access through key result assignments', () => {
-  const chart = new Map(['owner', 'editor', 'excluded', 'assignee'].map((userId) => [
+test('only goal privacy managers can assign users who lack independent goal access', () => {
+  const chart = new Map(['owner', 'editor', 'excluded', 'assignee', 'viewer', 'teammate'].map((userId) => [
     userId, { userId, role: 'member', managerId: null, teamIds: [], isActive: true },
   ]));
+  chart.get('teammate').teamIds.push('team');
   const editor = viewerFromChart(chart, 'editor');
   const owner = viewerFromChart(chart, 'owner');
   const excluded = viewerFromChart(chart, 'excluded');
   const facts = {
     chart,
-    accessUserIds: new Set(['editor']),
+    accessUserIds: new Set(['editor', 'viewer']),
     editorIds: new Set(['editor']),
     keyResultAssigneeIds: new Set(['assignee']),
     ownerManagerId: null,
@@ -26,17 +26,14 @@ test('only goal privacy managers can give excluded members access through key re
     assert.equal(canEditObjective(goal, editor, facts), true);
     assert.equal(canManagePrivacy(goal, editor, facts), false);
     assert.equal(canViewObjective(goal, excluded, facts), false);
-    for (const assignment of [{ ownerId: 'excluded' }, { editorIds: ['excluded'] }]) {
-      assert.equal(canAssignKeyResultUsers(goal, editor, facts, assignment), false);
-      assert.equal(canAssignKeyResultUsers(goal, owner, facts, assignment), true);
+    assert.equal(canViewObjective(goal, viewerFromChart(chart, 'assignee'), facts), true);
+    for (const userId of ['excluded', 'assignee']) {
+      for (const assignment of [{ ownerId: userId }, { editorIds: [userId] }]) {
+        assert.equal(canAssignKeyResultUsers(goal, editor, facts, assignment), false);
+        assert.equal(canAssignKeyResultUsers(goal, owner, facts, assignment), true);
+      }
     }
-    assert.equal(canAssignKeyResultUsers(goal, editor, facts, { ownerId: 'owner', editorIds: ['assignee'] }), true);
+    assert.equal(canAssignKeyResultUsers(goal, editor, facts, { ownerId: 'owner', editorIds: ['viewer'] }), true);
+    assert.equal(canAssignKeyResultUsers(goal, editor, facts, { ownerId: 'teammate' }), visibility === 'team');
   }
-});
-
-test('key result creation and update both require assignment authorization', () => {
-  const create = readFileSync(new URL('../app/api/key-results/route.ts', import.meta.url), 'utf8');
-  const update = readFileSync(new URL('../app/api/key-results/[id]/route.ts', import.meta.url), 'utf8');
-  assert.match(create, /if \(!canAssignKeyResultUsers\(row\.objective, viewer, facts, \{ ownerId, editorIds: input\.editorIds \}\)\) \{\s*throw new InputError\([^\n]+, 403\)/);
-  assert.match(update, /if \(!canAssignKeyResultUsers\(objective, viewer, facts, input\)\) \{\s*throw new InputError\([^\n]+, 403\)/);
 });

@@ -73,10 +73,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const krEditors = await transaction.select({ userId: keyResultEditors.userId }).from(keyResultEditors).where(eq(keyResultEditors.keyResultId, id));
+      const existingEditorIds = new Set(krEditors.map((editor) => editor.userId));
       const goalEditor = canEditObjective(objective, viewer, facts);
       const unowned = !objective.ownerId && !keyResult.ownerId;
       // Named key result editors may only check in; content edits need the owner, their managers or a goal editor.
-      const canCheckIn = canEditKeyResult(objective, keyResult, viewer, facts, krEditors.map((editor) => editor.userId));
+      const canCheckIn = canEditKeyResult(objective, keyResult, viewer, facts, existingEditorIds);
       const canEditContent = canEditKeyResult(objective, keyResult, viewer, facts, []);
       if (checkInOnly ? !canCheckIn : !canEditContent) {
         throw new InputError("You do not have permission to update this key result.", 403);
@@ -103,7 +104,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
       if (input.ownerId) await assertActiveMembers(transaction, context.companyId, [input.ownerId], "The key result owner");
       if (input.editorIds) await assertActiveMembers(transaction, context.companyId, input.editorIds, "Key result editors");
-      if (!canAssignKeyResultUsers(objective, viewer, facts, input)) {
+      if (!canAssignKeyResultUsers(objective, viewer, facts, {
+        ownerId: input.ownerId === keyResult.ownerId ? undefined : input.ownerId,
+        editorIds: input.editorIds?.filter((editorId) => !existingEditorIds.has(editorId)),
+      })) {
         throw new InputError("You do not have permission to grant access to this goal.", 403);
       }
 
