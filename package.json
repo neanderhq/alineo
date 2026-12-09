@@ -47,7 +47,7 @@
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",
     "drizzle-kit": "0.31.11",
-    "firebase-tools": "15.37.0",
+    "firebase-tools": "15.38.1",
     "playwright": "1.65.1",
     "postcss": "8.5.34",
     "tailwindcss": "4.3.2",
