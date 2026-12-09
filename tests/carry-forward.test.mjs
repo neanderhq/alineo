@@ -46,11 +46,12 @@ test('carry-forward rejects a mixed-visibility selection without writing rows', 
   t.after(() => hooks.deregister());
 
   const { POST } = await import('../app/api/cycles/[id]/carry-forward/route.ts');
-  const { objectives, okrCycles } = await import('../server/schema.ts');
+  const { keyResultEditors, objectives, okrCycles } = await import('../server/schema.ts');
   const sourceCycleId = randomUUID();
   const targetCycleId = randomUUID();
   const visible = { id: randomUUID(), visibility: 'company', status: 'active', createdBy: managerId, ownerId: managerId };
   const hidden = { id: randomUUID(), visibility: 'restricted', status: 'active', createdBy: 'fixture-owner', ownerId: 'fixture-owner' };
+  const hiddenCompleted = { ...hidden, id: randomUUID(), title: 'Restricted completed goal', status: 'completed', progress: '100.00' };
   const dialect = new PgDialect();
   transaction = {
     select: () => ({
@@ -61,7 +62,13 @@ test('carry-forward rejects a mixed-visibility selection without writing rows', 
           }
           if (table === objectives) {
             const { params } = dialect.sqlToQuery(condition);
-            return [visible, hidden].filter((goal) => params.includes(goal.id));
+            return [visible, hidden, hiddenCompleted].filter((goal) => params.includes(goal.id));
+          }
+          if (table === keyResultEditors) {
+            const { sql, params } = dialect.sqlToQuery(condition);
+            const companyPredicate = /"key_result_editors"\."company_id" = \$(\d+)/.exec(sql);
+            assert.ok(companyPredicate, 'Key result editor access must be scoped to the selected company');
+            assert.equal(params[Number(companyPredicate[1]) - 1], companyId);
           }
           return [];
         };
@@ -84,10 +91,13 @@ test('carry-forward rejects a mixed-visibility selection without writing rows', 
 
   const unavailable = await carryForward(randomUUID());
   const mixed = await carryForward(hidden.id);
+  const mixedCompleted = await carryForward(hiddenCompleted.id);
   assert.equal(unavailable.status, 400);
   assert.equal(mixed.status, unavailable.status);
+  assert.equal(mixedCompleted.status, unavailable.status);
   const unavailableBody = await unavailable.json();
   assert.deepEqual(unavailableBody, { error: 'Some selected goals are not in this cycle.' });
   assert.deepEqual(await mixed.json(), unavailableBody);
+  assert.deepEqual(await mixedCompleted.json(), unavailableBody);
   assert.equal(insert.mock.callCount(), 0);
 });
