@@ -77,7 +77,7 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-3xl lg:text-4xl">Reports</h1>
+          <h1 className="text-2xl">Reports</h1>
           <p className="mt-1 text-sm text-muted-foreground">Progress, confidence and check-in trends, calculated only from goals you can see.</p>
         </div>
         {data && <div className="flex flex-wrap gap-2">
@@ -123,11 +123,11 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
       {data && <>
       {(["company", "team", "owner", "cycle"] as const).map((kind) => (
         <Card key={kind} className="min-w-0 shadow-none">
-          <CardHeader><CardTitle className="capitalize">{kind} rollups</CardTitle></CardHeader>
-          <CardContent><Table><TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Goals</TableHead><TableHead>Key results</TableHead><TableHead>Average progress</TableHead></TableRow></TableHeader>
+          <CardHeader><CardTitle className="first-letter:uppercase">{kind} rollups</CardTitle></CardHeader>
+          <CardContent><div role="region" aria-label={`${kind} rollups`} tabIndex={0} className="table-scroll overflow-x-auto rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"><Table><TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Goals</TableHead><TableHead>Key results</TableHead><TableHead>Average progress</TableHead></TableRow></TableHeader>
             <TableBody>{data.rollups[kind].map((row) => (
               <TableRow key={`${kind}-${row.id}`}><TableCell>{row.name}</TableCell><TableCell>{row.goalCount}</TableCell><TableCell>{row.keyResultCount}</TableCell><TableCell>{row.averageProgress === null ? "—" : `${row.averageProgress}%`}</TableCell></TableRow>
-            ))}</TableBody></Table></CardContent>
+            ))}</TableBody></Table></div></CardContent>
         </Card>
       ))}
 
