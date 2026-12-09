@@ -40,7 +40,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { CheckInModal } from "@/components/okr/check-in-modal";
 import { ImportExportPanel } from "@/components/okr/import-export-panel";
@@ -60,11 +60,11 @@ const ARCHIVED = "archived";
 type GoalTab = "all" | "mine" | "reports" | "team" | "company";
 
 const tabLabels: Record<GoalTab, string> = {
-  all: "All Goals",
-  mine: "My Goals",
-  reports: "My Direct Reports",
-  team: "My Team",
-  company: "Company Goals",
+  all: "All goals",
+  mine: "My goals",
+  reports: "My direct reports",
+  team: "My team",
+  company: "Company goals",
 };
 
 type SheetState = { objective: Objective | null; opener?: HTMLElement } | null;
@@ -416,7 +416,7 @@ export default function GoalsPage() {
               <div className="min-w-0">
                 <button
                   type="button"
-                  className="text-left text-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                  className="touch-target text-left text-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                   onClick={(event) => setSheet({ objective, opener: event.currentTarget })}
                 >
                   {objective.title}
@@ -464,7 +464,7 @@ export default function GoalsPage() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-3xl lg:text-4xl">Goals</h1>
+          <h1 className="text-2xl">Goals</h1>
           <p className="mt-1 text-sm text-muted-foreground">Goals and key results for the selected cycle, aligned from company down to individuals.</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2" role="group" aria-label="Goal actions and view">
@@ -482,12 +482,12 @@ export default function GoalsPage() {
         <div className="overflow-x-auto border-b">
           <TabsList variant="line" aria-label="Goal views">
             {(Object.keys(tabLabels) as GoalTab[]).map((key) => (
-              <TabsTrigger key={key} value={key} className="px-3 uppercase tracking-wide text-xs">{tabLabels[key]}</TabsTrigger>
+              <TabsTrigger key={key} value={key} className="px-3">{tabLabels[key]}</TabsTrigger>
             ))}
           </TabsList>
         </div>
-      </Tabs>
 
+      <TabsContent value={tab}>
       <section aria-labelledby="goals-view-title" className="space-y-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <h2 id="goals-view-title" className="text-xl">{tabLabels[tab]}</h2>
@@ -621,6 +621,8 @@ export default function GoalsPage() {
           </div>
         </nav>
       </section>
+      </TabsContent>
+      </Tabs>
 
       <ImportExportPanel cycleId={selectedCycle?.id} />
 

@@ -69,8 +69,8 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
       </div>
       <Table>
         <TableHeader><TableRow>
-          <TableHead className="w-14 pl-6"><Checkbox aria-label="Select all filtered users" disabled={!filtered.length} checked={selected.length > 0 && selected.length === filtered.length ? true : selected.length ? "indeterminate" : false} onCheckedChange={(checked) => setSelection(checked === true ? filtered.map((member) => member.id) : [])} /></TableHead>
-          {([["email", "Email/ID"], ["firstName", "First Name"], ["lastName", "Last Name"], ["role", "Role"], ["status", "Status"]] as const).map(([key, label]) => (
+          <TableHead className="w-14 pl-6 [&:has([role=checkbox])]:pr-4"><Checkbox aria-label="Select all filtered users" disabled={!filtered.length} checked={selected.length > 0 && selected.length === filtered.length ? true : selected.length ? "indeterminate" : false} onCheckedChange={(checked) => setSelection(checked === true ? filtered.map((member) => member.id) : [])} /></TableHead>
+          {([["email", "Email/ID"], ["firstName", "First name"], ["lastName", "Last name"], ["role", "Role"], ["status", "Status"]] as const).map(([key, label]) => (
             <TableHead key={key} aria-sort={sort === key ? descending ? "descending" : "ascending" : "none"}>
               <Button variant="ghost" className="-ml-3 justify-between gap-6" onClick={() => { setSort(key); setDescending(sort === key ? !descending : false); }}>{label}{sort === key ? descending ? <ArrowDown /> : <ArrowUp /> : <ArrowUpDown className="text-muted-foreground" />}</Button>
             </TableHead>

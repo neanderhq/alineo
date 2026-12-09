@@ -100,7 +100,7 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
           <span className="relative">
             <Bell className="size-5" aria-hidden="true" />
             {unread > 0 && (
-              <span className="absolute -right-2 -top-1.5 grid min-w-4 place-items-center rounded-full bg-brand-coral px-1 text-[10px] font-semibold text-white">
+              <span className="absolute -right-2 -top-1.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground">
                 {unread > 99 ? "99+" : unread}
               </span>
             )}
@@ -126,7 +126,7 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
           {items.map((item) => (
             <li key={item.id} className={cn("border-b px-4 py-3 last:border-b-0", !item.readAt && "bg-accent/40")}>
               <div className="flex items-start gap-2">
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", item.readAt ? "bg-transparent" : "bg-brand-coral")} aria-hidden="true" />
+                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", item.readAt ? "bg-transparent" : "bg-primary")} aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-1">
                   {item.linkPath ? (
                     <Link href={item.linkPath} onClick={(event) => openLink(event, item)} className="block text-sm font-medium leading-snug hover:underline">
