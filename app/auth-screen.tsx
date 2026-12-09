@@ -92,7 +92,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
 
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between selection:bg-brand-teal/20 selection:text-brand-teal-ink">
+    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between">
       {/* Top Navigation */}
       <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-end px-4 sm:px-6 lg:px-8">
@@ -109,7 +109,6 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
             </Button>
             <Button
               size="sm"
-              className="bg-brand-teal text-white hover:bg-brand-teal/90 shadow-sm"
               onClick={() => { setMode("login"); setAuthOpen(true); }}
               disabled={busy}
             >
@@ -121,22 +120,15 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
 
       {/* Hero Section */}
       <main className="relative flex-1 overflow-hidden py-10 md:py-16 flex items-center">
-        {/* Soft Background Radial Glow */}
-        <div className="pointer-events-none absolute -top-40 left-1/2 -z-10 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-gradient-to-tr from-brand-teal/15 via-brand-indigo/10 to-transparent blur-3xl" />
-
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 w-full">
           <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
             {/* Hero Left Column: Copy & Value Proposition */}
             <div className="lg:col-span-5 space-y-6 text-left">
-              <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-5xl text-foreground leading-[1.12]">
-                Align your entire company on{" "}
-                <span className="bg-gradient-to-r from-brand-teal to-brand-indigo bg-clip-text text-transparent">
-                  what truly matters
-                </span>
-                .
+              <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+                Align your entire company on what truly matters.
               </h1>
 
-              <p className="text-base text-muted-foreground sm:text-lg font-normal leading-relaxed">
+              <p className="text-lg text-muted-foreground">
                 Connect strategic vision with everyday execution. Featuring loop-free goal hierarchies,
                 deterministic 0–100% progress math, and an immutable append-only check-in ledger.
               </p>
@@ -145,14 +137,13 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
               <div className="pt-2 flex items-center gap-3">
                 <Button
                   size="lg"
-                  className="bg-brand-teal hover:bg-brand-teal/90 text-white font-medium px-6 shadow-sm"
                   onClick={() => {
                     setMode("login");
                     setAuthOpen(true);
                   }}
                 >
-                  Sign in to Workspace
-                  <ArrowRight className="ml-2 h-4 w-4" />
+                  Sign in to workspace
+                  <ArrowRight aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -163,12 +154,12 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                 {/* Browser Window Header */}
                 <div className="flex items-center justify-between px-4 py-2.5 border-b border-border/60 bg-muted/40 backdrop-blur-xs">
                   <div className="flex items-center gap-1.5">
-                    <div className="h-3 w-3 rounded-full bg-red-400/80" />
-                    <div className="h-3 w-3 rounded-full bg-amber-400/80" />
-                    <div className="h-3 w-3 rounded-full bg-emerald-400/80" />
+                    <div className="h-3 w-3 rounded-full bg-border" />
+                    <div className="h-3 w-3 rounded-full bg-border" />
+                    <div className="h-3 w-3 rounded-full bg-border" />
                   </div>
-                  <div className="flex items-center gap-2 rounded-md bg-background/80 px-3 py-1 text-[11px] font-mono text-muted-foreground border border-border/60">
-                    <Lock className="h-3 w-3 text-emerald-600" />
+                  <div className="flex items-center gap-2 rounded-md bg-background/80 px-3 py-1 text-xs text-muted-foreground border border-border/60">
+                    <Lock className="size-3" aria-hidden="true" />
                     <span>Alineo / Dashboard</span>
                   </div>
                   <div className="w-10" />
@@ -209,10 +200,10 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
       <Dialog open={authOpen} onOpenChange={setAuthOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold tracking-tight">
+            <DialogTitle>
               {mode === "login" ? "Sign in to Alineo" : "Create your Alineo account"}
             </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
+            <DialogDescription>
               {mode === "login"
                 ? "Enter your workspace email and password."
                 : "Verify your work email to create or join a workspace."}
@@ -229,7 +220,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
               <TabsContent value="login">
                 <form className="grid gap-3" onSubmit={submit}>
                   <Field>
-                    <FieldLabel htmlFor="email" className="text-xs">Email Address</FieldLabel>
+                    <FieldLabel htmlFor="email">Email address</FieldLabel>
                     <Input
                       id="email"
                       type="email"
@@ -238,17 +229,16 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                       onChange={(event) => setEmail(event.target.value)}
                       autoComplete="email"
                       placeholder="name@company.com"
-                      className="h-9 text-sm"
                     />
                   </Field>
                   <Field>
                     <div className="flex items-center justify-between">
-                      <FieldLabel htmlFor="password" className="text-xs">Password</FieldLabel>
+                      <FieldLabel htmlFor="password">Password</FieldLabel>
                       <button
                         type="button"
                         onClick={requestRecovery}
                         disabled={busy || !email}
-                        className="text-[11px] text-brand-teal hover:underline disabled:opacity-50"
+                        className="touch-target text-sm underline-offset-4 hover:underline disabled:opacity-50"
                       >
                         Forgot password?
                       </button>
@@ -261,13 +251,12 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                       onChange={(event) => setPassword(event.target.value)}
                       autoComplete="current-password"
                       placeholder="••••••••"
-                      className="h-9 text-sm"
                     />
                   </Field>
                   <Button
                     type="submit"
                     disabled={busy}
-                    className="mt-1 w-full bg-brand-teal text-white hover:bg-brand-teal/90 h-9 font-medium"
+                    className="mt-1 w-full"
                   >
                     {busy ? "Signing in…" : "Sign in"}
                   </Button>
@@ -277,7 +266,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
               <TabsContent value="signup">
                 <form className="grid gap-3" onSubmit={submit}>
                   <Field>
-                    <FieldLabel htmlFor="name" className="text-xs">Full Name</FieldLabel>
+                    <FieldLabel htmlFor="name">Full name</FieldLabel>
                     <Input
                       id="name"
                       required
@@ -285,11 +274,10 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                       onChange={(event) => setName(event.target.value)}
                       autoComplete="name"
                       placeholder="Jane Doe"
-                      className="h-9 text-sm"
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="signup-email" className="text-xs">Work Email</FieldLabel>
+                    <FieldLabel htmlFor="signup-email">Work email</FieldLabel>
                     <Input
                       id="signup-email"
                       type="email"
@@ -298,11 +286,10 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                       onChange={(event) => setEmail(event.target.value)}
                       autoComplete="email"
                       placeholder="jane@company.com"
-                      className="h-9 text-sm"
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="signup-password" className="text-xs">Password (min 8 chars)</FieldLabel>
+                    <FieldLabel htmlFor="signup-password">Password (min 8 chars)</FieldLabel>
                     <Input
                       id="signup-password"
                       type="password"
@@ -312,13 +299,12 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                       onChange={(event) => setPassword(event.target.value)}
                       autoComplete="new-password"
                       placeholder="••••••••"
-                      className="h-9 text-sm"
                     />
                   </Field>
                   <Button
                     type="submit"
                     disabled={busy}
-                    className="mt-1 w-full bg-brand-teal text-white hover:bg-brand-teal/90 h-9 font-medium"
+                    className="mt-1 w-full"
                   >
                     {busy ? "Creating account…" : "Create account"}
                   </Button>
@@ -332,7 +318,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                   <AlertTitle className="text-xs font-semibold">
                     {error ? "Please try again" : "Notice"}
                   </AlertTitle>
-                  <AlertDescription className="text-xs">{error ?? message}</AlertDescription>
+                  <AlertDescription>{error ?? message}</AlertDescription>
                 </Alert>
               </div>
             )}
