@@ -204,14 +204,17 @@ export async function deliverInvitation(
   const delivery = limited
     ? { status: "limited" as const, error: "Invitation email limit reached. Try again later." }
     : await sendInvitationEmail({ to: invitation.email, url, companyName, inviterName: inviter.name });
+  let tokenStillCurrent = true;
   if (!(limited && resend)) {
-    await database.update(invitations).set({
+    const [updated] = await database.update(invitations).set({
       emailDeliveryStatus: delivery.status === "limited" ? "failed" : delivery.status,
       emailError: delivery.error,
-    }).where(and(eq(invitations.id, id), eq(invitations.token, invitation.token)));
+    }).where(and(eq(invitations.id, id), eq(invitations.token, invitation.token)))
+      .returning({ id: invitations.id });
+    tokenStillCurrent = Boolean(updated);
   }
   const expiredResend = limited && resend && (invitation.status === "expired" || invitation.expiresAt <= new Date());
-  return { ...delivery, url: expiredResend ? undefined : url, invitationStatus: invitation.status };
+  return { ...delivery, url: tokenStillCurrent && !expiredResend ? url : undefined, invitationStatus: invitation.status };
 }
 
 /** Marks pending invitations past their expiry as expired so listings stay accurate. */
