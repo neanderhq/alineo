@@ -24,3 +24,15 @@ test("an unbound invitation can only create a membership", () => {
   assert.equal(canAcceptInvitation(token, { isActive: false, revision: "existing" }), false);
   assert.equal(canAcceptInvitation(createInvitationToken("removed")), false);
 });
+
+test("an unbound invitation for an inactive member requires a fresh binding", () => {
+  const legacyToken = createInvitationToken();
+  const membership = { isActive: false, revision: "current" };
+
+  assert.equal(canAcceptInvitation(legacyToken, membership), false);
+  assert.equal(canAcceptInvitation(renewInvitationToken(legacyToken), membership), false);
+
+  const replacement = createInvitationToken(membership.revision);
+  assert.equal(canAcceptInvitation(replacement, membership), true);
+  assert.equal(canAcceptInvitation(renewInvitationToken(replacement), membership), true);
+});

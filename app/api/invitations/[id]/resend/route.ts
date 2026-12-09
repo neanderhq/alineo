@@ -1,11 +1,11 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse, isUuid } from "@/server/api-utils";
 import { getDb } from "@/server/db";
-import { renewInvitationToken } from "@/server/invitation-token";
-import { deliverInvitation, invitationExpiry, recordAudit } from "@/server/people";
+import { canAcceptInvitation, renewInvitationToken } from "@/server/invitation-token";
+import { deliverInvitation, invitationExpiry, lockInvitationMembership, recordAudit } from "@/server/people";
 import { hasRole } from "@/server/request-context";
-import { invitations } from "@/server/schema";
+import { invitations, user } from "@/server/schema";
 
 export async function POST(request: Request, ctx: RouteContext<"/api/invitations/[id]/resend">) {
   const context = await contextOr401(request);
@@ -16,12 +16,19 @@ export async function POST(request: Request, ctx: RouteContext<"/api/invitations
 
   // A fresh token invalidates the previous link; the 7-day window restarts.
   const renewed = await getDb().transaction(async (transaction) => {
-    const [current] = await transaction.select({ token: invitations.token }).from(invitations).where(and(
+    const [current] = await transaction.select({ email: invitations.email, token: invitations.token }).from(invitations).where(and(
       eq(invitations.id, id),
       eq(invitations.companyId, context.companyId),
       inArray(invitations.status, ["pending", "expired"]),
     )).for("update");
     if (!current) return null;
+
+    const membership = await lockInvitationMembership(transaction, context.companyId, eq(sql`lower(${user.email})`, current.email));
+    if (!canAcceptInvitation(current.token, membership)) {
+      await transaction.update(invitations).set({ status: "revoked" }).where(eq(invitations.id, id));
+      return "revoked" as const;
+    }
+
     const [invitation] = await transaction.update(invitations).set({
       token: renewInvitationToken(current.token),
       status: "pending",
@@ -40,6 +47,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/invitations
     return invitation;
   });
   if (!renewed) return errorResponse("Only pending or expired invitations can be resent.", 409);
+  if (renewed === "revoked") return errorResponse("This invitation is no longer valid. Create a new invitation.", 410);
 
   const delivery = await deliverInvitation(request, renewed, context.companyName, context.session.user.name);
   return NextResponse.json({
