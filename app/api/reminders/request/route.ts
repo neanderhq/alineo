@@ -84,6 +84,9 @@ export async function POST(request: Request) {
     }
     if (!goal) return errorResponse(NOT_FOUND, 404);
 
+    const facts = await loadObjectiveAccessFacts(database, context.companyId, goal.id, goal.ownerId);
+    if (!canViewObjective(goal, viewer, facts)) return errorResponse(NOT_FOUND, 404);
+
     const [cycle] = await database.select({
       id: okrCycles.id,
       status: okrCycles.status,
@@ -104,9 +107,6 @@ export async function POST(request: Request) {
     if (keyResult && Number(keyResult.progress ?? 0) >= 100) {
       return errorResponse("Check-in requests cannot be sent for completed key results.", 400);
     }
-
-    const facts = await loadObjectiveAccessFacts(database, context.companyId, goal.id, goal.ownerId);
-    if (!canViewObjective(goal, viewer, facts)) return errorResponse(NOT_FOUND, 404);
 
     const recipientId = keyResult?.ownerId ?? goal.ownerId;
     if (!recipientId || !viewerFromChart(chart, recipientId)) return errorResponse("This has no active owner to ask.", 400);
