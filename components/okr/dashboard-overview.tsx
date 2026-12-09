@@ -85,7 +85,7 @@ function ProgressTrendChart({ summaries, selectedId }: { summaries: CycleSummary
       <div className="flex">
         <div className="relative w-10 shrink-0" style={{ height: CHART_HEIGHT }} aria-hidden="true">
           {Y_TICKS.map((tick) => (
-            <span key={tick} className="absolute right-2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground" style={{ top: yFor(tick) }}>
+            <span key={tick} className="absolute right-2 -translate-y-1/2 text-xs tabular-nums text-muted-foreground" style={{ top: yFor(tick) }}>
               {tick}%
             </span>
           ))}
@@ -139,7 +139,7 @@ function ProgressTrendChart({ summaries, selectedId }: { summaries: CycleSummary
                     onFocus={() => setHovered(index)}
                     onBlur={() => setHovered(null)}
                   />
-                  <text x={`${point.x}%`} y={CHART_HEIGHT - 16} textAnchor="middle" className="fill-muted-foreground text-[11px]">
+                  <text x={`${point.x}%`} y={CHART_HEIGHT - 16} textAnchor="middle" className="fill-muted-foreground text-xs">
                     {point.summary.name.length > 16 ? `${point.summary.name.slice(0, 15)}…` : point.summary.name}
                   </text>
                 </g>

@@ -84,7 +84,7 @@ function CheckInQueue() {
   const groups = Map.groupBy(items, item => item.ownerId);
   return <div className="space-y-6">
     <header>
-      <h1 className="text-3xl lg:text-4xl">Check-in queue</h1>
+      <h1 className="text-2xl">Check-in queue</h1>
       <p className="mt-1 text-sm text-muted-foreground">Review key results that need attention from your direct reports.</p>
     </header>
     {!canManage ? <p>This queue is available to managers and admins.</p> : !cycleId ? <p>Open a cycle to review check-ins.</p> : <>
