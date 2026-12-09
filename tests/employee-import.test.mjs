@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -6,11 +7,12 @@ import pg from 'pg';
 
 const origin = 'https://workspace.example.test';
 const companyId = 'company';
+const importActor = new AsyncLocalStorage();
 let database;
 
 export const getDb = () => database;
 export const getRequestContext = async () => ({
-  companyId, role: 'admin', isActive: true, session: { user: { id: 'first' } },
+  companyId, role: 'admin', isActive: true, session: { user: { id: importActor.getStore() } },
 });
 export const hasRole = (role, allowed) => allowed.includes(role);
 export class IdentityError extends Error {}
@@ -18,17 +20,19 @@ export const sendInvitationEmail = () => assert.fail('This test does not send in
 
 async function withEmployeeImports(run, { expectedPlanReads = 2, firstPlanLocksFirst = false } = {}) {
   const members = ['first', 'second'].map((id) => ({
-    id, companyId, email: `${id}@example.test`, role: 'admin', active: true, jobTitle: '',
+    id, membershipId: `membership-${id}`, companyId, email: `${id}@example.test`, role: 'admin', active: true, jobTitle: '',
   }));
   const allMembers = [
     ...members,
-    { id: 'outside', companyId: 'other-company', email: 'outside@example.test', role: 'admin', active: true, jobTitle: '' },
+    { id: 'outside', membershipId: 'membership-outside', companyId: 'other-company', email: 'outside@example.test', role: 'admin', active: true, jobTitle: '' },
   ];
   const firstPlanRead = Promise.withResolvers();
   const plansRead = Promise.withResolvers();
   const firstLockRequested = Promise.withResolvers();
+  const bothLocksRequested = Promise.withResolvers();
   const writesByLockOrder = [];
   let reads = 0;
+  let lockRequests = 0;
   let lock = Promise.resolve();
   let companyMemberships;
 
@@ -43,7 +47,8 @@ async function withEmployeeImports(run, { expectedPlanReads = 2, firstPlanLocksF
   class MembershipPool extends pg.Pool {
     async query({ text }, params) {
       if (!text.includes('from "company_memberships"')) return { rows: [] };
-      const rows = workspaceMembers(text, params).map(({ id, email, role, active, jobTitle }) => [id, id, email, role, null, jobTitle, active]);
+      const rows = workspaceMembers(text, params).map(({ membershipId, id, email, role, active, jobTitle }) =>
+        [membershipId, id, email, role, null, jobTitle, active]);
       const read = ++reads;
       if (read === 1) firstPlanRead.resolve();
       if (read === expectedPlanReads) plansRead.resolve();
@@ -59,7 +64,10 @@ async function withEmployeeImports(run, { expectedPlanReads = 2, firstPlanLocksF
       return {
         async query({ text }, params) {
           const write = text.match(/^(?:insert into|update|delete from) "([^"]+)"/);
-          if (write) writes.push(write[1]);
+          if (write) {
+            assert.ok(locked, 'Import writes must follow the ordered membership lock query');
+            writes.push(write[1]);
+          }
           if (text.startsWith('begin')) {
             assert.equal(text, 'begin isolation level read committed');
           }
@@ -71,14 +79,15 @@ async function withEmployeeImports(run, { expectedPlanReads = 2, firstPlanLocksF
             lock = next.promise;
             unlock = next.resolve;
             firstLockRequested.resolve();
+            if (++lockRequests === 2) bothLocksRequested.resolve();
+            if (firstPlanLocksFirst) await bothLocksRequested.promise;
             await previous;
             locked = true;
             writesByLockOrder.push(writes);
-            return { rows: workspaceMembers(text, params).map(({ id, role, active }) => [id, role, active]) };
+            return { rows: workspaceMembers(text, params).map(({ membershipId, id, role, active }) => [membershipId, id, role, active]) };
           }
           if (text.startsWith('update "company_memberships"')) {
-            assert.ok(locked, 'Membership updates must follow the ordered lock query');
-            const member = members.find(({ id }) => id === params.at(-2));
+            const member = members.find(({ membershipId }) => membershipId === params.at(-2));
             assert.ok(member);
             const set = text.split(' where ', 1)[0];
             const changes = new Map([...set.matchAll(/"([^"]+)" = \$(\d+)/g)]
@@ -122,11 +131,14 @@ async function withEmployeeImports(run, { expectedPlanReads = 2, firstPlanLocksF
     ({ companyMemberships } = await import('../server/schema.ts'));
     const { POST } = await import('../app/api/imports/employees/route.ts');
     const { EMPLOYEE_CSV_HEADERS } = await import('../server/csv.ts');
-    const importEmployees = (rows) => POST(new Request(`${origin}/api/imports/employees`, {
-      method: 'POST',
-      headers: { origin, 'content-type': 'text/csv' },
-      body: [EMPLOYEE_CSV_HEADERS.join(','), ...rows].join('\n'),
-    }));
+    const importEmployees = (rows, actorId = 'first') => {
+      const request = new Request(`${origin}/api/imports/employees`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'text/csv' },
+        body: [EMPLOYEE_CSV_HEADERS.join(','), ...rows].join('\n'),
+      });
+      return importActor.run(actorId, () => POST(request));
+    };
     await run(members, importEmployees, firstPlanRead.promise, writesByLockOrder);
   } finally {
     hooks.deregister();
@@ -137,9 +149,9 @@ async function withEmployeeImports(run, { expectedPlanReads = 2, firstPlanLocksF
 
 test('concurrent employee imports preserve an active admin', { timeout: 5000 }, () =>
   withEmployeeImports(async (members, importEmployees) => {
-    const responses = await Promise.all(members.map(({ email }) => importEmployees([
+    const responses = await Promise.all(members.map(({ id, email }) => importEmployees([
       `${email},,member,,,,active`,
-    ])));
+    ], id)));
 
     const succeeded = responses.find(({ status }) => status === 200);
     const rejected = responses.find(({ status }) => status === 409);
@@ -179,7 +191,7 @@ test('conflicting employee import writes neither teams nor audit entries', { tim
       importEmployees([
         `${first.email},,,,Operations,,active`,
         `${second.email},,member,,,,active`,
-      ]),
+      ], second.id),
     ]);
 
     assert.equal(succeeded.status, 200);
@@ -195,7 +207,7 @@ test('profile and role imports lock memberships in the same order', { timeout: 5
       importEmployees([
         `${second.email},,,,,Second title,active`,
         `${first.email},,,,,First title,active`,
-      ]),
+      ], second.id),
       importEmployees([`${first.email},,member,,,,active`]),
     ]);
 
@@ -210,21 +222,52 @@ test('profile and role imports lock memberships in the same order', { timeout: 5
 for (const deactivateFirst of [false, true]) {
   const firstAction = deactivateFirst ? 'deactivation' : 'demotion';
   test(`concurrent deactivation and demotion preserve an active admin when ${firstAction} locks first`, { timeout: 5000 }, () =>
-    withEmployeeImports(async ([first, second], importEmployees, firstPlanRead) => {
+    withEmployeeImports(async ([first, second], importEmployees, firstPlanRead, writesByLockOrder) => {
       const demote = [`${first.email},,member,,,,active`];
       const deactivate = [`${second.email},,,,,,inactive`];
       const [firstRows, secondRows] = deactivateFirst ? [deactivate, demote] : [demote, deactivate];
-      const initialImport = importEmployees(firstRows);
+      const initialImport = importEmployees(firstRows, deactivateFirst ? first.id : second.id);
       await firstPlanRead;
       const [succeeded, rejected] = await Promise.all([initialImport, importEmployees(secondRows)]);
 
       assert.equal(succeeded.status, 200);
-      assert.equal(rejected.status, 409);
+      assert.equal(rejected.status, deactivateFirst ? 409 : 403);
       assert.equal((await succeeded.json()).updated, 1);
-      assert.deepEqual(await rejected.json(), { error: 'Keep at least one active admin in the workspace.' });
+      assert.deepEqual(await rejected.json(), {
+        error: deactivateFirst ? 'Keep at least one active admin in the workspace.' : 'Only admins can import staff.',
+      });
+      assert.deepEqual(writesByLockOrder[1], [], 'The rejected transaction must issue no writes');
       assert.deepEqual(
         [first.role, first.active, second.role, second.active],
         deactivateFirst ? ['admin', true, 'admin', false] : ['member', true, 'admin', true],
+      );
+    }, { firstPlanLocksFirst: true }));
+}
+
+for (const revocation of ['demotion', 'deactivation']) {
+  test(`queued employee import issues no writes after caller ${revocation}`, { timeout: 5000 }, () =>
+    withEmployeeImports(async ([first, second], importEmployees, firstPlanRead, writesByLockOrder) => {
+      const revoke = revocation === 'demotion'
+        ? `${first.email},,member,,,,active`
+        : `${first.email},,,,,,inactive`;
+      const initialImport = importEmployees([revoke], second.id);
+      await firstPlanRead;
+      const [succeeded, rejected] = await Promise.all([
+        initialImport,
+        importEmployees([
+          `${second.email},,,,Operations,,active`,
+          'new@example.test,New Hire,member,,Operations,,active',
+        ]),
+      ]);
+
+      assert.equal(succeeded.status, 200);
+      assert.equal((await succeeded.json()).updated, 1);
+      assert.equal(rejected.status, 403);
+      assert.deepEqual(await rejected.json(), { error: 'Only admins can import staff.' });
+      assert.deepEqual(writesByLockOrder[1], [], 'The rejected transaction must issue no writes');
+      assert.deepEqual(
+        [first.role, first.active, second.role, second.active],
+        revocation === 'demotion' ? ['member', true, 'admin', true] : ['admin', false, 'admin', true],
       );
     }, { firstPlanLocksFirst: true }));
 }

@@ -267,24 +267,29 @@ export async function POST(request: Request) {
   };
   if (dryRun) return NextResponse.json({ ...summary, dryRun: true, rows: preview.sort((a, b) => a.row - b.row) });
 
-  const createdInvitations = await database.transaction(async (transaction) => {
+  const result = await database.transaction(async (transaction) => {
+    const lockedMembers = await transaction.select({
+      id: companyMemberships.id,
+      userId: companyMemberships.userId,
+      role: companyMemberships.role,
+      isActive: companyMemberships.isActive,
+    }).from(companyMemberships).where(eq(companyMemberships.companyId, companyId))
+      .orderBy(asc(companyMemberships.id)).for("update");
+
+    if (!lockedMembers.some((member) => member.userId === actorId && member.isActive && member.role === "admin")) {
+      return { kind: "forbidden" } as const;
+    }
+
     const membershipChanges = new Map(plans.flatMap((plan) => (
       plan.kind === "update" && (plan.set.role !== undefined || plan.set.isActive !== undefined)
         ? [[plan.membershipId, plan.set] as const]
         : []
     )));
-    if (plans.some((plan) => plan.kind === "update" && Object.keys(plan.set).length > 0)) {
-      const lockedMembers = await transaction.select({
-        id: companyMemberships.id,
-        role: companyMemberships.role,
-        isActive: companyMemberships.isActive,
-      }).from(companyMemberships).where(eq(companyMemberships.companyId, companyId))
-        .orderBy(asc(companyMemberships.id)).for("update");
-
-      if (membershipChanges.size && !lockedMembers.some((member) => {
-        const change = membershipChanges.get(member.id);
-        return (change?.isActive ?? member.isActive) && (change?.role ?? member.role) === "admin";
-      })) return null;
+    if (membershipChanges.size && !lockedMembers.some((member) => {
+      const change = membershipChanges.get(member.id);
+      return (change?.isActive ?? member.isActive) && (change?.role ?? member.role) === "admin";
+    })) {
+      return { kind: "last-admin" } as const;
     }
 
     const teamIds = new Map([...teamsByKey].map(([key, team]) => [key, team.id]));
@@ -346,12 +351,13 @@ export async function POST(request: Request) {
         invitedEmails: inserted.map((invitation) => invitation.email).slice(0, 200),
       },
     });
-    return inserted;
+    return { kind: "imported", invitations: inserted } as const;
   }, { isolationLevel: "read committed" });
-  if (!createdInvitations) return errorResponse("Keep at least one active admin in the workspace.", 409);
+  if (result.kind === "forbidden") return errorResponse("Only admins can import staff.", 403);
+  if (result.kind === "last-admin") return errorResponse("Keep at least one active admin in the workspace.", 409);
 
   const deliveries = [];
-  for (const invitation of createdInvitations) {
+  for (const invitation of result.invitations) {
     try {
       const delivery = await deliverInvitation(request, invitation, context.companyName, context.session.user.name);
       deliveries.push({ email: invitation.email, status: delivery.status, error: delivery.error });
