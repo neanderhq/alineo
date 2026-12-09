@@ -12,7 +12,7 @@ export default function InsightsPage() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-3xl lg:text-4xl">Insights</h1>
+          <h1 className="text-2xl">Insights</h1>
           <p className="mt-1 text-sm text-muted-foreground">Compare progress, completion, and final reflections across cycles.</p>
         </div>
       </header>
