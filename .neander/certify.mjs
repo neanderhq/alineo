@@ -60,7 +60,6 @@ const ready = await app('/ready');
 assert.equal(await ready.text(), '');
 assert.equal(ready.headers.has('set-cookie'), false);
 
-await app('/api/workspace', { status: 401 });
 const credentials = { email: inbox, password: `Alineo-${randomUUID()}` };
 await app('/api/auth/sign-up/email', {
   status: 202, method: 'POST', body: { ...credentials, name: 'Fictional Alineo reviewer' },
@@ -111,6 +110,7 @@ try {
   const stored = await (await app('/api/workspace')).json();
   assert.equal(stored.company.id, companyId);
   assert.equal(stored.company.name, name);
+  await app('/api/workspace', { status: 401, anonymous: true });
   const cycle = stored.cycles.find(item => item.status === 'open');
   assert.ok(cycle?.id);
 
