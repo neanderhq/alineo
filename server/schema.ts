@@ -60,6 +60,7 @@ export const companyMemberships = pgTable("company_memberships", {
   jobTitle: varchar("job_title", { length: 160 }).default("").notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
+  invitationRevision: uuid("invitation_revision").defaultRandom().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [

@@ -1,8 +1,10 @@
-import { randomBytes } from "node:crypto";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
+import { canAcceptInvitation } from "./invitation-token";
 import { sendInvitationEmail } from "./mailer";
-import { auditLogs, companyMemberships, invitations, teamMemberships, teams } from "./schema";
+import { auditLogs, companyMemberships, invitations, teamMemberships, teams, user } from "./schema";
+
+export { createInvitationToken } from "./invitation-token";
 
 export type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Executor = ReturnType<typeof getDb> | Transaction;
@@ -13,10 +15,6 @@ export type MembershipRole = (typeof ROLES)[number];
 
 export function isRole(value: unknown): value is MembershipRole {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
-}
-
-export function createInvitationToken() {
-  return randomBytes(32).toString("base64url");
 }
 
 export function invitationExpiry(from = Date.now()) {
@@ -61,30 +59,48 @@ export async function recordAudit(executor: Executor, entry: {
   await executor.insert(auditLogs).values({ ...entry, details: entry.details ?? {} });
 }
 
-/** Joins `userId` to the invitation's company with its role/team/manager and marks it accepted. */
-export async function acceptInvitation(transaction: Transaction, invitation: typeof invitations.$inferSelect, userId: string) {
+export async function lockInvitationMembership(transaction: Transaction, companyId: string, recipient: SQL) {
+  const [membership] = await transaction.select({
+    id: companyMemberships.id,
+    isActive: companyMemberships.isActive,
+    revision: companyMemberships.invitationRevision,
+  }).from(companyMemberships)
+    .innerJoin(user, eq(user.id, companyMemberships.userId))
+    .where(and(eq(companyMemberships.companyId, companyId), recipient))
+    .limit(1).for("update", { of: companyMemberships });
+  return membership;
+}
+
+/** Joins the recipient if the invitation still matches their membership state. */
+export async function acceptInvitation(transaction: Transaction, invitation: typeof invitations.$inferSelect, userId: string,
+  membership: Awaited<ReturnType<typeof lockInvitationMembership>>) {
+  if (!canAcceptInvitation(invitation.token, membership)) return false;
+
   const managers = await loadManagerMap(transaction, invitation.companyId);
   let managerId = invitation.managerId;
   if (managerId && (!managers.has(managerId) || createsReportingLoop(managers, userId, managerId))) managerId = null;
 
   const now = new Date();
-  await transaction.insert(companyMemberships).values({
-    companyId: invitation.companyId,
-    userId,
-    role: invitation.role,
-    managerId,
-    jobTitle: invitation.jobTitle,
-  }).onConflictDoUpdate({
-    target: [companyMemberships.companyId, companyMemberships.userId],
-    set: {
+  if (membership) {
+    await transaction.update(companyMemberships).set({
       role: invitation.role,
       managerId,
       ...(invitation.jobTitle ? { jobTitle: invitation.jobTitle } : {}),
       isActive: true,
       deactivatedAt: null,
       updatedAt: now,
-    },
-  });
+    }).where(eq(companyMemberships.id, membership.id));
+  } else {
+    const [joined] = await transaction.insert(companyMemberships).values({
+      companyId: invitation.companyId,
+      userId,
+      role: invitation.role,
+      managerId,
+      jobTitle: invitation.jobTitle,
+    }).onConflictDoNothing({ target: [companyMemberships.companyId, companyMemberships.userId] })
+      .returning({ id: companyMemberships.id });
+    if (!joined) return false;
+  }
 
   if (invitation.teamId) {
     const [team] = await transaction.select({ id: teams.id }).from(teams).where(and(
@@ -116,6 +132,7 @@ export async function acceptInvitation(transaction: Transaction, invitation: typ
     reason: `Invitation accepted by ${invitation.email}`,
     details: { role: invitation.role, teamId: invitation.teamId, managerId },
   });
+  return true;
 }
 
 /** Sends (or logs) the invitation link and records the delivery outcome on the invitation. */
