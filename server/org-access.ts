@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { getDb } from "./db";
 import type { ObjectiveInput } from "./objectives";
 import type { Transaction } from "./people";
@@ -56,6 +56,22 @@ export function viewerFromChart(chart: OrgChart, userId: string): ViewerFacts | 
   return member?.isActive ? { userId, role: member.role, teamIds: member.teamIds } : null;
 }
 
+/** Acquire before goal locks so member updates and goal writes cannot authorize out of order. */
+export async function lockActiveGoalActor(transaction: Transaction, companyId: string, userId: string, assignment = false) {
+  if (assignment) {
+    // Member edits take membership locks before team locks. Team roster edits lock the team.
+    const members = await transaction.select({ userId: companyMemberships.userId, active: companyMemberships.isActive })
+      .from(companyMemberships).where(eq(companyMemberships.companyId, companyId)).orderBy(asc(companyMemberships.id)).for("share");
+    if (!members.some(member => member.userId === userId && member.active)) return false;
+    await transaction.select({ id: teams.id }).from(teams).where(eq(teams.companyId, companyId)).orderBy(asc(teams.id)).for("share");
+    return true;
+  }
+  const [member] = await transaction.select({ id: companyMemberships.id }).from(companyMemberships).where(and(
+    eq(companyMemberships.companyId, companyId), eq(companyMemberships.userId, userId), eq(companyMemberships.isActive, true),
+  )).for("share").limit(1);
+  return Boolean(member);
+}
+
 /** True when `managerId` sits anywhere above `userId` in the reporting chain. */
 export function managesInChain(chart: OrgChart, managerId: string, userId: string) {
   const seen = new Set<string>();
@@ -68,18 +84,22 @@ export function managesInChain(chart: OrgChart, managerId: string, userId: strin
   return false;
 }
 
+function canViewObjectiveWithoutKeyResultAssignments(objective: VisibilityFacts, viewer: ViewerFacts, facts: ObjectiveAccessFacts) {
+  if (objective.visibility === "company") return true;
+  if (viewer.role === "admin") return true;
+  if (objective.ownerId === viewer.userId || objective.createdBy === viewer.userId) return true;
+  if (facts.ownerManagerId && facts.ownerManagerId === viewer.userId) return true;
+  if (facts.accessUserIds.has(viewer.userId)) return true;
+  return objective.visibility === "team" && Boolean(objective.teamId && viewer.teamIds.includes(objective.teamId));
+}
+
 /**
  * company: every active member. team: members of the goal's team. restricted: named people only.
  * Admins, the owner, the creator, the owner's manager, named viewers/editors and the people assigned
  * to one of its key results can always see it.
  */
 export function canViewObjective(objective: VisibilityFacts, viewer: ViewerFacts, facts: ObjectiveAccessFacts) {
-  if (objective.visibility === "company") return true;
-  if (viewer.role === "admin") return true;
-  if (objective.ownerId === viewer.userId || objective.createdBy === viewer.userId) return true;
-  if (facts.ownerManagerId && facts.ownerManagerId === viewer.userId) return true;
-  if (facts.accessUserIds.has(viewer.userId) || facts.keyResultAssigneeIds.has(viewer.userId)) return true;
-  return objective.visibility === "team" && Boolean(objective.teamId && viewer.teamIds.includes(objective.teamId));
+  return canViewObjectiveWithoutKeyResultAssignments(objective, viewer, facts) || facts.keyResultAssigneeIds.has(viewer.userId);
 }
 
 /** Admins, the owner, managers in the owner's reporting chain and named editors may change a goal. */
@@ -97,6 +117,20 @@ export function canManagePrivacy(objective: VisibilityFacts, viewer: ViewerFacts
   if (viewer.role === "admin" || objective.ownerId === viewer.userId) return true;
   if (!objective.ownerId) return objective.createdBy === viewer.userId;
   return managesInChain(facts.chart, viewer.userId, objective.ownerId);
+}
+
+export function canAssignKeyResultUsers(
+  objective: VisibilityFacts,
+  viewer: ViewerFacts,
+  facts: ObjectiveAccessFacts,
+  { ownerId, editorIds = [] }: { ownerId?: string | null; editorIds?: string[] },
+) {
+  if (objective.visibility === "company" || canManagePrivacy(objective, viewer, facts)) return true;
+  const assigneeIds = ownerId ? [ownerId, ...editorIds] : editorIds;
+  return assigneeIds.every((userId) => {
+    const assignee = viewerFromChart(facts.chart, userId);
+    return assignee !== null && canViewObjectiveWithoutKeyResultAssignments(objective, assignee, facts);
+  });
 }
 
 /** Whether a goal update is allowed by the ownership, privacy and archive rules. */

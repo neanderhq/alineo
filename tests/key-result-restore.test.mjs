@@ -12,6 +12,10 @@ const access = [
   { objectiveId: objective.id, userId: 'viewer', permission: 'viewer' },
   { objectiveId: objective.id, userId: 'editor', permission: 'editor' },
 ];
+const members = ['owner', 'editor', 'viewer', 'member'].map((userId) => ({
+  id: userId, companyId, userId, role: 'member', managerId: null, isActive: true,
+}));
+let retainedEditors = [];
 let userId;
 
 export const NextResponse = Response;
@@ -30,11 +34,17 @@ export const objectives = {
   archivedAt: (row) => row.objective.archivedAt,
 };
 export const objectiveAccess = Symbol('objective_access');
-export const companyMemberships = Symbol('company_memberships');
+export const companyMemberships = {
+  id: (row) => row.id,
+  companyId: (row) => row.companyId,
+  userId: (row) => row.userId,
+  isActive: (row) => row.isActive,
+};
 export const teamMemberships = Symbol('team_memberships');
 export const teams = Symbol('teams');
-export const keyResultEditors = Symbol('key_result_editors');
+export const keyResultEditors = { userId: Symbol('editor_id') };
 export const and = (...predicates) => (row) => predicates.every((predicate) => predicate(row));
+export const asc = (column) => column;
 export const eq = (column, value) => (row) => column(row) === (typeof value === 'function' ? value(row) : value);
 export const isNotNull = (column) => (row) => column(row) != null;
 export const isNull = (column) => (row) => column(row) == null;
@@ -60,7 +70,26 @@ const transaction = {
             return this;
           },
           where(predicate) {
-            if (!fields.keyResult) return table === objectiveAccess ? access : [];
+            if (!fields.keyResult) {
+              if (table === objectiveAccess) return access;
+              if (table === companyMemberships && fields.active) return {
+                orderBy() { return this; },
+                for(lock) {
+                  assert.equal(lock,'share');
+                  return members.filter(predicate).map(member=>({userId:member.userId,active:member.isActive}));
+                },
+              };
+              if (table === teams) return { orderBy() { return this; }, for() { return []; } };
+              if (table === companyMemberships && fields.id) return {
+                for(lock) {
+                  assert.equal(lock, 'share');
+                  return { limit: (count) => members.filter(predicate).slice(0, count) };
+                },
+              };
+              if (table === companyMemberships) return members;
+              if (table === keyResultEditors && !fields.objectiveId) return retainedEditors;
+              return [];
+            }
             return {
               for(lock, { of }) {
                 assert.equal(lock, 'update');
@@ -134,6 +163,18 @@ test('restoring a key result requires permission to view the goal and edit resul
   assert.equal((await restore('editor')).status, 404);
   assert.deepEqual(state, archivedGoalState);
   objective.archivedAt = null;
+
+  for (const assignment of [{ ownerId: 'member', editors: [] }, { ownerId: 'owner', editors: [{ userId: 'member' }] }]) {
+    keyResult.ownerId = assignment.ownerId;
+    retainedEditors = assignment.editors;
+    const unchanged = structuredClone(state);
+    const response = await restore('editor');
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /grant access/);
+    assert.deepEqual(state, unchanged);
+  }
+  keyResult.ownerId = 'owner';
+  retainedEditors = [{ userId: 'viewer' }];
 
   const restored = await restore('editor');
   assert.equal(restored.status, 200);
