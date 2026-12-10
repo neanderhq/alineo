@@ -107,6 +107,14 @@ async function startAWS() {
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }
 
+export async function expireFixtureInvitationCooldown(db, invitationId) {
+  const result = await db.query(
+    "UPDATE audit_logs SET created_at=statement_timestamp()-interval '2 minutes' WHERE action='invitation_delivery_attempt' AND entity_id=$1",
+    [invitationId],
+  );
+  assert.ok(result.rowCount, "The fixture invitation reserved a delivery attempt");
+}
+
 export async function startNativeFixtures() {
   const directory = await mkdtemp(join(tmpdir(), 'alineo-native-'));
   const authPort = await unusedPort(), hubPort = await unusedPort(), loggingPort = await unusedPort();

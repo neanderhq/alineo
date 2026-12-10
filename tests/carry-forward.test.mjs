@@ -22,6 +22,7 @@ export function hasRole(role, allowed) {
 }
 
 export class IdentityError extends Error {}
+export const isLoopbackFixture = () => false;
 
 export function sendInvitationEmail() {
   assert.fail('Carry-forward must not send invitations');

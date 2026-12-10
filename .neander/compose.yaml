@@ -58,6 +58,11 @@ x-neander:
       provider: Neander
       binding: function_arn
       resource: reminder-sweep
+    - service: web
+      name: ALINEO_PRIORITY_INVITATION_WORKSPACES
+      required: false
+      source: user
+      provider: null
   probes:
     - path: /api/health
       success_status_range: 2xx

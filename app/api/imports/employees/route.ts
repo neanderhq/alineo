@@ -304,7 +304,7 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    const inserted: { id: string; email: string; token: string }[] = [];
+    const inserted: { id: string; companyId: string; email: string; token: string }[] = [];
     for (const plan of plans) {
       const teamId = plan.teamKey ? teamIds.get(plan.teamKey) ?? null : null;
       if (plan.kind === "update") {
@@ -329,7 +329,7 @@ export async function POST(request: Request) {
           token: createInvitationToken(),
           invitedBy: actorId,
           expiresAt: invitationExpiry(),
-        }).returning({ id: invitations.id, email: invitations.email, token: invitations.token });
+        }).returning({ id: invitations.id, companyId: invitations.companyId, email: invitations.email, token: invitations.token });
         inserted.push(invitation);
       }
     }
@@ -359,12 +359,17 @@ export async function POST(request: Request) {
   const deliveries = [];
   for (const invitation of result.invitations) {
     try {
-      const delivery = await deliverInvitation(request, invitation, context.companyName, context.session.user.name);
-      deliveries.push({ email: invitation.email, status: delivery.status, error: delivery.error });
+      const delivery = await deliverInvitation(request, invitation, context.companyName, context.session.user);
+      if (!delivery) throw new Error("Invitation is no longer available.");
+      deliveries.push({
+        email: invitation.email, status: delivery.status, error: delivery.error,
+        inviteUrl: delivery.status === "sent" ? undefined : delivery.url,
+      });
     } catch {
       deliveries.push({ email: invitation.email, status: "unknown", error: "Invitation saved; delivery could not be confirmed. Check Invitations before retrying." });
     }
   }
 
-  return NextResponse.json({ ...summary, deliveries, dryRun: false, rows: preview.sort((a, b) => a.row - b.row) });
+  return NextResponse.json({ ...summary, deliveries, dryRun: false, rows: preview.sort((a, b) => a.row - b.row) },
+    { headers: { "Cache-Control": "no-store" } });
 }

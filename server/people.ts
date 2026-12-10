@@ -1,8 +1,9 @@
-import { and, eq, isNull, lt, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
-import { canAcceptInvitation } from "./invitation-token";
+import { hasManagedEmail } from "./email";
+import { canAcceptInvitation, renewInvitationToken } from "./invitation-token";
 import { sendInvitationEmail } from "./mailer";
-import { auditLogs, companyMemberships, invitations, teamMemberships, teams, user } from "./schema";
+import { auditLogs, companies, companyMemberships, invitations, teamMemberships, teams, user } from "./schema";
 
 export { createInvitationToken } from "./invitation-token";
 
@@ -135,15 +136,115 @@ export async function acceptInvitation(transaction: Transaction, invitation: typ
   return true;
 }
 
-/** Sends (or logs) the invitation link and records the delivery outcome on the invitation. */
-export async function deliverInvitation(request: Request, invitation: { id: string; email: string; token: string }, companyName: string, inviterName: string) {
+const DELIVERY_ATTEMPT = "invitation_delivery_attempt";
+const WORKSPACE_DAILY_LIMIT = 100;
+const INVITER_DAILY_LIMIT = 150;
+const SENDER_DAILY_LIMIT = 300;
+const RESERVED_SENDER_CAPACITY = 30;
+
+export class InvitationRevokedError extends Error {}
+
+/** Reserves a managed delivery before sending and leaves a limited resend's link valid. */
+export async function deliverInvitation(
+  request: Request,
+  { id, companyId, token }: { id: string; companyId: string; token?: string },
+  companyName: string,
+  inviter: { id: string; name: string },
+  resend = false,
+) {
+  const database = getDb();
+  const managed = hasManagedEmail();
+  const prepared = await database.transaction(async (tx) => {
+    const target = and(eq(invitations.id, id), eq(invitations.companyId, companyId));
+    const [recipient] = resend
+      ? await tx.select({ email: invitations.email }).from(invitations).where(target).limit(1) : [];
+    if (resend && !recipient) return null;
+    // Member edits and recovery take this lock before the invitation row.
+    const membership = recipient
+      ? await lockInvitationMembership(tx, companyId, eq(sql`lower(${user.email})`, recipient.email)) : undefined;
+    const [invitation] = await tx.select().from(invitations).where(and(
+      target, token === undefined ? undefined : eq(invitations.token, token),
+      recipient ? eq(invitations.email, recipient.email) : undefined,
+    )).for("update");
+    if (resend && invitation?.status === "revoked") return "revoked" as const;
+    if (!invitation || (invitation.status !== "pending" && !(resend && invitation.status === "expired"))) return null;
+    if (resend && !canAcceptInvitation(invitation.token, membership)) {
+      await tx.update(invitations).set({ status: "revoked" }).where(eq(invitations.id, id));
+      return "revoked" as const;
+    }
+
+    let limited = false;
+    if (managed) {
+      // Wait for workspace rows before reserving capacity on the shared sender.
+      await tx.execute(sql`select pg_advisory_xact_lock(781361075, 1)`);
+      const recipient = invitation.email.trim().toLowerCase();
+      const configuredPriority = (process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES ?? "").toLowerCase().split(",")
+        .map(value => value.trim()).filter(value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value));
+      const priorityWorkspaces = configuredPriority.length ? (await tx.select({ id: companies.id }).from(companies)
+        .where(inArray(companies.id, configuredPriority))).map(({ id }) => id) : [];
+      const priorityWorkspace = inArray(auditLogs.companyId, priorityWorkspaces);
+      const { rows: [usage] } = await tx.execute<{
+        recipient_recent: boolean; workspace_count: number; inviter_count: number; sender_count: number; public_count: number;
+      }>(sql`
+        select
+          coalesce(bool_or(${auditLogs.details}->>'recipient' = ${recipient}
+            and (${auditLogs.companyId} = ${companyId} or ${auditLogs.actorId} = ${inviter.id})
+            and ${auditLogs.createdAt} > statement_timestamp() - interval '1 minute'), false) as recipient_recent,
+          (count(*) filter (where ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
+          (count(*) filter (where ${auditLogs.actorId} = ${inviter.id}))::int as inviter_count,
+          count(*)::int as sender_count,
+          (count(*) filter (where not (${priorityWorkspace})))::int as public_count
+        from ${auditLogs}
+        where ${auditLogs.action} = ${DELIVERY_ATTEMPT}
+          and ${auditLogs.createdAt} > statement_timestamp() - interval '24 hours'
+      `);
+      const publicLimitReached = !priorityWorkspaces.includes(companyId) &&
+        usage.public_count >= SENDER_DAILY_LIMIT - RESERVED_SENDER_CAPACITY;
+      limited = usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT ||
+        usage.inviter_count >= INVITER_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT || publicLimitReached;
+      if (!limited) {
+        // Count attempts even when the provider fails or its acknowledgement is lost.
+        await tx.insert(auditLogs).values({
+          companyId, actorId: inviter.id, action: DELIVERY_ATTEMPT, entityType: "invitation", entityId: id,
+          reason: "Reserved an invitation email delivery", details: { recipient }, createdAt: sql`statement_timestamp()`,
+        });
+      }
+    }
+
+    const preserved = limited && resend && invitation.status === "pending" && invitation.expiresAt > new Date();
+    if (!resend || preserved) return { invitation, limited, preserved };
+
+    const [renewed] = await tx.update(invitations).set({
+      token: renewInvitationToken(invitation.token),
+      status: "pending",
+      expiresAt: invitationExpiry(),
+      emailDeliveryStatus: "pending",
+      emailError: null,
+    }).where(eq(invitations.id, id)).returning();
+    await recordAudit(tx, {
+      companyId, actorId: inviter.id, action: "invitation_resent", entityType: "invitation", entityId: id,
+      reason: `Invitation for ${invitation.email} resent`,
+    });
+    return { invitation: renewed, limited, preserved: false };
+  }, { isolationLevel: "read committed" });
+  if (prepared === "revoked") throw new InvitationRevokedError();
+  if (!prepared) return null;
+
+  const { invitation, limited, preserved } = prepared;
   const url = inviteUrl(request, invitation.token);
-  const delivery = await sendInvitationEmail({ to: invitation.email, url, companyName, inviterName });
-  await getDb().update(invitations).set({
-    emailDeliveryStatus: delivery.status,
-    emailError: delivery.error,
-  }).where(eq(invitations.id, invitation.id));
-  return { ...delivery, url };
+  const delivery = limited
+    ? { status: "limited" as const, error: "Invitation email limit reached. Try again later." }
+    : await sendInvitationEmail({ to: invitation.email, url, companyName, inviterName: inviter.name });
+  let tokenStillCurrent = true;
+  if (!preserved) {
+    const [updated] = await database.update(invitations).set({
+      emailDeliveryStatus: delivery.status === "limited" ? "failed" : delivery.status,
+      emailError: delivery.error,
+    }).where(and(eq(invitations.id, id), eq(invitations.token, invitation.token)))
+      .returning({ id: invitations.id });
+    tokenStillCurrent = Boolean(updated);
+  }
+  return { ...delivery, url: tokenStillCurrent ? url : undefined, invitationStatus: invitation.status };
 }
 
 /** Marks pending invitations past their expiry as expired so listings stay accurate. */
