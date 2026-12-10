@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { enableFixtureSchedule } from './native-fixtures.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createFixtureIdentity, enableFixtureSchedule, expireFixtureInvitationCooldown } from './native-fixtures.mjs';
 
 const companyId = 'a11e0000-0000-4000-8000-000000000001';
 const cycleId = 'b11e0000-0000-4000-8000-000000000001';
@@ -92,6 +93,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     return { created, saved };
   }
   const initial = await invite('invitation', 'launch.invite@alineo.test', 'Alineo Demo');
+  await expireFixtureInvitationCooldown(db, initial.created.id);
   const resend = await send(admin, '/api/invitations/' + initial.created.id + '/resend', {});
   await json(resend, 200);
   const renewed = (await db.query('SELECT token, expires_at FROM invitations WHERE id=$1', [initial.created.id])).rows[0];
@@ -185,6 +187,173 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
 
   const previous = await verifyEmailRetry({ fixtures, db, admin, member, manager, stranger, objectiveId:objective.id, restart });
   await check('failed-notification-retry', previous, memberEmail, 'Known rejection.', goalUrl);
+
+  if (stranger) {
+    const { company: original } = await json(await stranger.get('/api/workspace'), 200);
+    const repeatRecipient = 'cross-workspace-cooldown@alineo.test';
+    const firstInvite = await json(await send(stranger, '/api/invitations', invitationData(repeatRecipient)), 201);
+    assert.equal(firstInvite.invitation.emailDeliveryStatus, 'sent');
+    const deliveredBeforeSwitch = fixtures.inbox.length;
+    const { company: additional } = await json(await stranger.post('/api/workspaces', {
+      data: { name: 'Fixture invitation workspace' },
+    }), 200);
+    const repeatInvite = await json(await send(stranger, '/api/invitations', invitationData(repeatRecipient.toUpperCase())), 201);
+    const { rows: [repeated] } = await db.query('SELECT company_id FROM invitations WHERE id=$1', [repeatInvite.invitation.id]);
+    assert.equal(repeated.company_id, additional.id);
+    assert.equal(repeatInvite.invitation.emailDeliveryStatus, 'limited');
+    assert.ok(repeatInvite.inviteUrl);
+    assert.equal(fixtures.inbox.length, deliveredBeforeSwitch);
+    let pendingResend;
+    await db.query('BEGIN');
+    try {
+      await db.query('SELECT id FROM invitations WHERE id=$1 FOR UPDATE',[repeatInvite.invitation.id]);
+      pendingResend = stranger.post('/api/invitations/'+repeatInvite.invitation.id+'/resend',{timeout:15000});
+      let waiting = false;
+      for (let attempt=0; attempt<100 && !waiting; attempt++) {
+        await db.query('SELECT pg_stat_clear_snapshot()');
+        const { rows: [lock] } = await db.query(`SELECT EXISTS(
+          SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
+            AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
+        waiting = lock.waiting;
+        if (!waiting) await delay(20);
+      }
+      assert.ok(waiting,'The resend is waiting for its workspace invitation');
+      const independent = await json(await admin.post('/api/invitations',{
+        data:invitationData('while-another-workspace-waits@alineo.test'),timeout:3000,
+      }),201);
+      assert.equal(independent.invitation.emailDeliveryStatus,'sent');
+    } finally {
+      await db.query('ROLLBACK');
+      await pendingResend;
+    }
+    assert.equal((await json(await pendingResend,200)).invitation.emailDeliveryStatus,'limited');
+    const {rows: [{user_id: inviter}]} = await db.query(
+      'SELECT user_id FROM company_memberships WHERE company_id=$1 AND role=$2',
+      [additional.id, 'admin'],
+    );
+    const {rows: reservations} = await db.query(`
+      INSERT INTO audit_logs (company_id,actor_id,action,reason)
+      SELECT workspace,$3,'invitation_delivery_attempt','Isolated invite budget fixture'
+      FROM unnest(ARRAY[$1::uuid,$2::uuid]) workspace CROSS JOIN generate_series(1,75)
+      RETURNING id
+    `,[original.id,additional.id,inviter]);
+    try {
+      const before = fixtures.inbox.length;
+      const capped = await json(await send(stranger,'/api/invitations',invitationData('capped.sender@alineo.test')),201);
+      assert.equal(capped.invitation.emailDeliveryStatus,'limited');
+      assert.ok(capped.inviteUrl);
+      assert.equal(fixtures.inbox.length,before);
+      const target='capped.import.outside-list@alineo.test';
+      const testPassword='Fixture-only-cap-manual-invite';
+      await createFixtureIdentity(target,testPassword,'Capped import fixture');
+      const importing=await browser.newContext({storageState:await stranger.storageState(),viewport:{width:390,height:844}});
+      const invitee=await browser.newContext({baseURL:origin,extraHTTPHeaders:{Origin:origin}});
+      try {
+        const page=await importing.newPage();
+        await page.goto(origin+'/dashboard/team');
+        await page.getByRole('button',{name:'Add users',exact:true}).click();
+        await page.getByText('Import from CSV',{exact:true}).click();
+        await page.getByLabel('Or paste CSV',{exact:true}).fill(csv.replace(imported,target));
+        await page.getByRole('button',{name:'Preview changes',exact:true}).click();
+        await page.getByRole('button',{name:'Review and import',exact:true}).click();
+        const importedOutcome=page.waitForResponse(async response=>response.request().method()==='POST' &&
+          response.url().endsWith('/api/imports/employees') && !response.request().postDataJSON().dryRun);
+        await page.getByRole('button',{name:'Confirm import',exact:true}).click();
+        const importedResponse=await importedOutcome;
+        const result=await json(importedResponse,200);
+        assert.match(importedResponse.headers()['cache-control'],/no-store/);
+        assert.equal(fixtures.inbox.length,before);
+        const [delivery]=result.deliveries;
+        assert.equal(delivery.status,'limited');
+        const copyField=page.getByRole('textbox',{name:'Invitation link for '+target,exact:true});
+        await copyField.waitFor();
+        assert.equal(await copyField.inputValue(),delivery.inviteUrl);
+        await page.getByRole('button',{name:'Copy invitation link for '+target,exact:true}).waitFor();
+        await db.query(`
+          INSERT INTO invitations(company_id,email,role,token,invited_by,expires_at,created_at)
+          SELECT $1,'capped-padding-'||i||'@example.invalid','member',gen_random_uuid()::text,$2,now()+interval '7 days',now()+interval '1 minute'
+          FROM generate_series(1,500) i
+        `,[additional.id,inviter]);
+        const listed=await json(await stranger.get('/api/invitations'),200);
+        assert.ok(!listed.invitations.some(invitation=>invitation.email===target));
+        await json(await send(invitee.request,'/api/auth/sign-in/email',{email:target,password:testPassword}),200);
+        await json(await send(invitee.request,'/api/invitations/accept',{token:new URL(delivery.inviteUrl).searchParams.get('token')}),200);
+      } finally {
+        await db.query("DELETE FROM invitations WHERE company_id=$1 AND email LIKE 'capped-padding-%@example.invalid'",[additional.id]);
+        await Promise.all([importing.close(),invitee.close()]);
+      }
+      const independent = await json(await send(admin,'/api/invitations',invitationData('independent.sender@alineo.test')),201);
+      assert.equal(independent.invitation.emailDeliveryStatus,'sent');
+      assert.deepEqual(fixtures.inbox.at(-1).Destination.ToAddresses,['independent.sender@alineo.test']);
+    } finally {
+      await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[reservations.map(row=>row.id)]);
+    }
+    const {company: fresh}=await json(await manager.post('/api/workspaces',{
+      data:{name:'Unrelated self-service workspace'},
+    }),200);
+    const {rows: publicReservations}=await db.query(`
+      INSERT INTO audit_logs(company_id,actor_id,action,reason)
+      SELECT $1,$2,'invitation_delivery_attempt','Public sender capacity fixture'
+      FROM generate_series(1,270) RETURNING id
+    `,[original.id,inviter]);
+    try {
+      const before=fixtures.inbox.length;
+      const publicInvite=await json(await send(manager,'/api/invitations',invitationData('public.capacity@alineo.test')),201);
+      const {rows:[created]}=await db.query('SELECT company_id FROM invitations WHERE id=$1',[publicInvite.invitation.id]);
+      assert.equal(created.company_id,fresh.id);
+      assert.equal(publicInvite.invitation.emailDeliveryStatus,'limited');
+      assert.ok(publicInvite.inviteUrl);
+      assert.equal(fixtures.inbox.length,before);
+      const reserved=await json(await send(admin,'/api/invitations',invitationData('reserved.capacity@alineo.test')),201);
+      assert.equal(reserved.invitation.emailDeliveryStatus,'limited');
+      assert.ok(reserved.inviteUrl);
+      assert.equal(fixtures.inbox.length,before);
+    } finally {
+      await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[publicReservations.map(row=>row.id)]);
+    }
+    const {rows:[ledger]}=await db.query("INSERT INTO companies(name) VALUES('Managed sender ledger fixture') RETURNING id");
+    const reserveFor=async (workspace,amount)=>(await db.query(`
+      INSERT INTO audit_logs(company_id,actor_id,action,reason)
+      SELECT $1,$2,'invitation_delivery_attempt','Managed sender fixture'
+      FROM generate_series(1,$3) RETURNING id`,[workspace,memberId,amount])).rows.map(({id})=>id);
+    async function removeReservations(ids){
+      await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[ids]);
+    }
+    try {
+      await restart(fresh.id);
+      const reservations=await reserveFor(ledger.id,270);
+      try {
+        const before=fixtures.inbox.length;
+        const oldest=await json(await send(admin,'/api/invitations',invitationData('oldest.public.capacity@alineo.test')),201);
+        assert.equal(oldest.invitation.emailDeliveryStatus,'limited');
+        const chosen=await json(await send(manager,'/api/invitations',invitationData('operator.reserved.capacity@alineo.test')),201);
+        assert.equal(chosen.invitation.emailDeliveryStatus,'sent');
+        assert.equal(fixtures.inbox.length,before+1);
+      } finally { await removeReservations(reservations); }
+
+      const {rows:[usage]}=await db.query(`SELECT count(*)::int AS attempts FROM audit_logs
+        WHERE action='invitation_delivery_attempt' AND created_at>now()-interval '24 hours'`);
+      assert.ok(usage.attempts<249);
+      const finalSlot=[...await reserveFor(fresh.id,50),...await reserveFor(ledger.id,249-usage.attempts)];
+      try {
+        const before=fixtures.inbox.length;
+        const outcomes=await Promise.all([
+          send(admin,'/api/invitations',invitationData('oldest.final.sender.slot@alineo.test')).then(response=>json(response,201)),
+          send(manager,'/api/invitations',invitationData('selected.final.sender.slot@alineo.test')).then(response=>json(response,201)),
+        ]);
+        assert.deepEqual(outcomes.map(({invitation})=>invitation.emailDeliveryStatus).sort(),['limited','sent']);
+        assert.equal(fixtures.inbox.length,before+1);
+        const reserved=await db.query(`SELECT entity_id FROM audit_logs
+          WHERE action='invitation_delivery_attempt' AND entity_id=ANY($1::text[])`,
+        [outcomes.map(({invitation})=>invitation.id)]);
+        const winner=outcomes.find(({invitation})=>invitation.emailDeliveryStatus==='sent');
+        assert.deepEqual(reserved.rows,[{entity_id:winner.invitation.id}]);
+      } finally { await removeReservations(finalSlot); }
+    } finally {
+      await restart();
+      await db.query('DELETE FROM companies WHERE id=$1',[ledger.id]);
+    }
+  }
   if (output) await writeFile(join(output,'matrix.json'),JSON.stringify(evidence,null,2));
   console.log('PASS actual SES send paths, role/opt-out, exact links, human-authored content, scheduled replay and email capture');
   return evidence;

@@ -17,6 +17,14 @@ class DeploymentExamplesTests(unittest.TestCase):
         requirements = {item['name']: item for item in metadata['environment']}
         self.assertEqual(metadata['contract_version'], 2)
         self.assertEqual(metadata['managed_services'], {'web': ['auth', 'email', 'scheduling']})
+        priority = requirements.pop('ALINEO_PRIORITY_INVITATION_WORKSPACES')
+        self.assertEqual(priority, {
+            'service': 'web',
+            'name': 'ALINEO_PRIORITY_INVITATION_WORKSPACES',
+            'required': False,
+            'source': 'user',
+            'provider': None,
+        })
         self.assertEqual(set(requirements), {'DATABASE_URL', 'ALINEO_APP_URL', 'ALINEO_SWEEP_KEY', 'ALINEO_SWEEP_FUNCTION_ARN'})
         self.assertEqual(metadata['migration'], 'nextjs-drizzle')
         self.assertEqual(metadata['ingress']['root_probe'], '/api/health')
