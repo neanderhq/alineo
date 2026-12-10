@@ -4,6 +4,7 @@ import { contextOr401, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { buildPeriodComparisons } from "@/server/okr-math";
 import { canEditKeyResult, canEditObjective, canManagePrivacy, canViewObjective, loadAccessIndex, viewerFromContext } from "@/server/org-access";
+import { canDiscloseWorkspaceEmail } from "@/server/workspace-email";
 import {
   auditLogs,
   companyMemberships,
@@ -237,7 +238,7 @@ export async function GET() {
     members: memberRows.map((member) => ({
       id: member.id,
       name: member.name,
-      email: context.role !== "member" || member.id === userId ? member.email : "",
+      email: canDiscloseWorkspaceEmail(context.role, userId, member.id) ? member.email : "",
       jobTitle: member.jobTitle,
       managerId: member.managerId,
       isActive: member.isActive,
