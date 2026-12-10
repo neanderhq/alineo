@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { resolve as resolveTypeScript } from "../scripts/import-meta-url.js";
@@ -18,7 +19,7 @@ export const getRequestContext = async () => context;
 export const hasRole = (role, roles) => roles.includes(role);
 
 const root = new URL("../", import.meta.url);
-const postRoute = new URL("app/api/objectives/[id]/archive/route.ts", root).href;
+const postRoute = fileURLToPath(new URL("app/api/objectives/[id]/archive/route.ts", root));
 const postDependencies = new Map([
   ["@/server/people", "recordAudit"],
   ["@/server/reminders", "clearStaleRequests"],
@@ -56,7 +57,8 @@ test("goal archiving requires privacy permission and includes the goal's key res
   process.env.ALINEO_APP_URL = origin;
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      const dependency = context.parentURL === postRoute && postDependencies.get(specifier);
+      const fromPost = context.parentURL?.startsWith("file:") && fileURLToPath(context.parentURL) === postRoute;
+      const dependency = fromPost && postDependencies.get(specifier);
       if (dependency) {
         const source = `export { ${dependency} } from ${JSON.stringify(import.meta.url)};`;
         return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
