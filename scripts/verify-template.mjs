@@ -57,12 +57,13 @@ async function main(){
       await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});
     }
   }
-  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12)){
+  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12),priorityWorkspace=''){
     const runtimeUrl=new URL(connection);
     if(!standalone&&process.platform==='darwin') runtimeUrl.hostname='host.docker.internal';
     const environment={
       ...(standalone ? fixtures.environment : fixtures.containerEnvironment),
       DATABASE_URL:runtimeUrl.href, ALINEO_APP_URL:address,
+      ALINEO_PRIORITY_INVITATION_WORKSPACES:priorityWorkspace,
     };
     const port=new URL(address).port||80;
     if(standalone){
@@ -153,7 +154,7 @@ async function main(){
     });
     await verifyEmailQuality({
       browser, origin:origin.origin, db, fixtures, admin, member, manager:roles.get('manager'), stranger,
-      restart:async()=>{await stop(name);await start(url,origin.origin,name);},
+      restart:async(priorityWorkspace)=>{await stop(name);await start(url,origin.origin,name,priorityWorkspace);},
     });
     console.log('PASS Alineo built runtime: '+(standalone?'standalone test process':'production image')+'; native provider fixtures, seeded/restart persistence, archive, notifications and recovery.');
   }finally{
