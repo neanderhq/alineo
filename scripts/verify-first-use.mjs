@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createFixtureIdentity, fixtureAuth, fixtureEmailCode, verifyFixtureEmail } from './native-fixtures.mjs';
+import { createFixtureIdentity, expireFixtureInvitationCooldown, fixtureAuth, fixtureEmailCode, verifyFixtureEmail } from './native-fixtures.mjs';
 import { handler as runScheduledCallback } from '../lambda/reminder-sweep.mjs';
 
 const company='Prairie Signal', owner='Avery Finch', contributor='Robin Vale';
@@ -126,8 +126,13 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     const failedInvite=await read(await post(admin,origin,'/api/invitations',{email:'fallback.launch@alineo.test',name:'Delivery Fixture',role:'member'}),201);
     assert.equal(failedInvite.invitation.emailDeliveryStatus,'failed');
     fixtures.failures.email=false;
-    const resend=await post(admin,origin,'/api/invitations/'+failedInvite.invitation.id+'/resend',{});
-    assert.ok([200,201].includes(resend.status()),await resend.text());
+    const resendPath='/api/invitations/'+failedInvite.invitation.id+'/resend';
+    const limited=await read(await post(admin,origin,resendPath,{}));
+    assert.equal(limited.invitation.emailDeliveryStatus,'limited');
+    assert.equal(limited.inviteUrl,failedInvite.inviteUrl);
+    await expireFixtureInvitationCooldown(db,failedInvite.invitation.id);
+    const resend=await read(await post(admin,origin,resendPath,{}));
+    assert.equal(resend.invitation.emailDeliveryStatus,'sent');
     const recoveredMail=fixtures.inbox.find(item=>item.Destination.ToAddresses.includes('fallback.launch@alineo.test'));
     assert.ok(recoveredMail);
     const recoveryLink=recoveredMail.Content.Simple.Body.Text.Data.match(/http[^\s]+\/invite\?token=[^\s]+/)?.[0];
@@ -142,7 +147,8 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
       await db.query("UPDATE invitations SET expires_at=now()-interval '1 day' WHERE id=$1",[failedInvite.invitation.id]);
       assert.equal((await post(invitee,origin,'/api/invitations/accept',{token:rejectedToken})).status(),410);
       assert.equal((await invitee.request.get(origin+'/api/workspace')).status(),401);
-      assert.ok((await post(admin,origin,'/api/invitations/'+failedInvite.invitation.id+'/resend',{})).ok());
+      await expireFixtureInvitationCooldown(db,failedInvite.invitation.id);
+      assert.equal((await read(await post(admin,origin,resendPath,{}))).invitation.emailDeliveryStatus,'sent');
       const freshMail=fixtures.inbox.findLast(item=>item.Destination.ToAddresses.includes(fallbackEmail));
       const freshLink=freshMail.Content.Simple.Body.Text.Data.match(/http[^\s]+\/invite\?token=[^\s]+/)?.[0];
       const freshToken=new URL(freshLink).searchParams.get('token');

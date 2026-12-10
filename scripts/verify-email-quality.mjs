@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { expireFixtureInvitationCooldown } from './native-fixtures.mjs';
 
 const companyId = 'a11e0000-0000-4000-8000-000000000001';
 const cycleId = 'b11e0000-0000-4000-8000-000000000001';
@@ -12,9 +13,9 @@ const longTitle = 'W'.repeat(220) + ' <tag> 東京 & café';
 const mainOrigin = origin => new URL('/dashboard/goals', origin).href;
 
 async function json(response, status) {
-  const body = await response.json();
-  assert.equal(response.status(), status, JSON.stringify(body));
-  return body;
+  const body = await response.text();
+  assert.equal(response.status(), status, body);
+  return JSON.parse(body);
 }
 
 export async function verifyEmailQuality({ browser, origin, db, fixtures, admin, member, manager, stranger, restart }) {
@@ -90,6 +91,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     return { created, saved };
   }
   const initial = await invite('invitation', 'launch.invite@alineo.test', 'Alineo Demo');
+  await expireFixtureInvitationCooldown(db, initial.created.id);
   const resend = await send(admin, '/api/invitations/' + initial.created.id + '/resend', {});
   await json(resend, 200);
   const renewed = (await db.query('SELECT token, expires_at FROM invitations WHERE id=$1', [initial.created.id])).rows[0];
