@@ -148,6 +148,9 @@ async function main(){
     const backup=await json(await admin.get('/api/exports/backup'));assert.equal(backup.company.id,COMPANY);
     recoveryDatabase='alineo_recovery_'+randomUUID().replaceAll('-','');await db.query(`CREATE DATABASE "${recoveryDatabase}"`);const recoveryUrl=new URL(url);recoveryUrl.pathname='/'+recoveryDatabase;const recoveryOrigin=new URL(origin);recoveryOrigin.port=String(Number(origin.port||80)+1);
     await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run,password});
+    await run(process.execPath,['--experimental-transform-types','--test','tests/invitation-membership.test.mjs'],{
+      env:{...process.env,ALINEO_INVITATION_TEST_DATABASE_URL:url,ALINEO_INVITATION_RESTORE_DATABASE_URL:recoveryUrl.href},
+    });
     await verifyEmailQuality({
       browser, origin:origin.origin, db, fixtures, admin, member, manager:roles.get('manager'), stranger,
       restart:async()=>{await stop(name);await start(url,origin.origin,name);},
