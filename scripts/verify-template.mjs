@@ -156,6 +156,9 @@ async function main(){
         await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start:startRecovery,run,password});
       } finally { if(recoveryRuntime)await stop(recoveryRuntime); }
     });
+    await run(process.execPath,['--experimental-transform-types','--test','tests/invitation-membership.test.mjs'],{
+      env:{...process.env,ALINEO_INVITATION_TEST_DATABASE_URL:url,ALINEO_INVITATION_RESTORE_DATABASE_URL:recoveryUrl.href},
+    });
     await verifyEmailQuality({
       browser, origin:origin.origin, db, fixtures, admin, member, manager:roles.get('manager'), stranger,
       restart:async()=>{await stop(name);await start(url,origin.origin,name);},

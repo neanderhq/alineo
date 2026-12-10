@@ -4,8 +4,10 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import pg from 'pg';
 import { createFixtureIdentity, enrollFixturePassword } from './native-fixtures.mjs';
+import { createInvitationToken } from '../server/invitation-token.ts';
 pg.types.setTypeParser(1082, value => value);
 const collections = { users:'user',companyMemberships:'company_memberships',teamMemberships:'team_memberships',teams:'teams',cycles:'okr_cycles',objectives:'objectives',keyResults:'key_results',checkIns:'kr_check_ins',comments:'goal_comments',auditLogs:'audit_logs',objectiveAccess:'objective_access',keyResultEditors:'key_result_editors',invitations:'invitations',notifications:'notifications' };
 const tables = ['companies','user','account','session','verification','company_memberships','team_memberships','teams','okr_cycles','objectives','key_results','kr_check_ins','goal_comments','audit_logs','objective_access','key_result_editors','invitations','notifications'];
@@ -99,6 +101,72 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const stillWorks=await signIn(admin.email,password);await stillWorks.dispose();
     // Compare only the restored company; the independent control account remains outside it.
     await compareDomain();
+
+    const inactive=roleUsers.get('inactive');
+    const revision=randomUUID();
+    const invitationBackup=structuredClone(backup);
+    invitationBackup.companyMemberships.find(m=>m.userId===inactive.userId).invitationRevision=revision;
+    const invites=['expired','accepted','revoked','pending'].map(status=>({
+      id:randomUUID(),companyId:backup.company.id,email:inactive.email,name:inactive.name,
+      role:'admin',token:createInvitationToken(revision),invitedBy:admin.userId,status,
+      expiresAt:new Date(Date.now()+(status==='expired'?-60_000:60_000)).toISOString(),
+      acceptedBy:status==='accepted'?inactive.userId:null,
+      acceptedAt:status==='accepted'?new Date().toISOString():null,
+    }));
+    for (const invite of invites) {
+      await db.query(`
+        INSERT INTO invitations(id,company_id,email,name,role,token,invited_by,status,expires_at,accepted_by,accepted_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      `,[invite.id,invite.companyId,invite.email,invite.name,invite.role,invite.token,invite.invitedBy,
+        invite.status,invite.expiresAt,invite.acceptedBy,invite.acceptedAt]);
+      if(invite.status!=='expired') invitationBackup.invitations.push({
+        ...invite,status:'pending',acceptedBy:null,acceptedAt:null,
+      });
+    }
+    await db.query('UPDATE company_memberships SET invitation_revision=$1 WHERE company_id=$2 AND user_id=$3',
+      [revision,backup.company.id,inactive.userId]);
+    const invitationFixture=join(directory,'invitation-rewind-backup.json');
+    await writeFile(invitationFixture,JSON.stringify(invitationBackup),{mode:0o600});
+    async function membershipWaiters(required) {
+      for(let attempt=0;attempt<100;attempt++){
+        await db.query('SELECT pg_stat_clear_snapshot()');
+        const {rows:[row]}=await db.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%company_memberships%for update%'`);
+        if(row.waiting>=required)return true;
+        await pause(50);
+      }
+      return false;
+    }
+    await db.query('BEGIN');
+    let waitForRestore, resend;
+    try {
+      await db.query('UPDATE company_memberships SET invitation_revision=$1 WHERE company_id=$2 AND user_id=$3',
+        [randomUUID(),backup.company.id,inactive.userId]);
+      waitForRestore=restore(invitationFixture);
+      check(await membershipWaiters(1),'Recovery waits for the pending membership edit');
+      resend=control.post('/api/invitations/'+invites[0].id+'/resend',{data:{},timeout:15000});
+      check(await membershipWaiters(2),'Resend waits for membership before it locks the invitation');
+      await db.query('COMMIT');
+    } finally {
+      await db.query('ROLLBACK');
+      await waitForRestore;
+    }
+    check((await resend).status()===410,'A concurrent resend cannot renew the revoked link');
+    const restoredAdmin=await signIn(admin.email,password);
+    const recipient=await signIn(inactive.email,password);
+    try {
+      check((await restoredAdmin.post('/api/invitations/'+invites[0].id+'/resend',{data:{}})).status()===410,
+        'An expired invitation outside the restored backup cannot be resent');
+      for(const invite of invites.slice(1)){
+        check((await recipient.post('/api/invitations/accept',{data:{token:invite.token}})).status()===410,
+          'An invitation invalidated after the backup cannot restore access');
+        const saved=(await db.query('SELECT status,accepted_by FROM invitations WHERE id=$1',[invite.id])).rows[0];
+        assert.deepEqual(saved,{status:invite.status==='pending'?'revoked':invite.status,accepted_by:invite.acceptedBy});
+      }
+      check((await recipient.get('/api/workspace')).status()===403,'The restored recipient is still inactive');
+    } finally {
+      await Promise.all([restoredAdmin.dispose(),recipient.dispose()]);
+    }
     for(const c of [...sessions.values(),other,control,wrong])await c.dispose();
     console.log(`PASS: ${assertions} synthetic recovery assertions plus field/ID comparisons; native identity relinking, app session revocation, unrelated-session preservation, SQL rollback and 0600 handover.`);
   } finally {await db.end();}
