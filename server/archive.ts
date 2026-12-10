@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { getDb } from "./db";
 import { assertCycleNotClosed, lockCycleForMutation } from "./okr-mutations";
-import { canEditKeyResult, canEditObjective, loadAccessIndex, viewerFromContext, type ObjectiveAccessFacts } from "./org-access";
+import { canEditKeyResult, canManagePrivacy, loadAccessIndex, viewerFromContext, type ObjectiveAccessFacts } from "./org-access";
 import type { RequestContext } from "./request-context";
 import { keyResults, objectives } from "./schema";
 import { InputError } from "./objectives";
@@ -31,11 +31,13 @@ export async function loadArchivableObjective(transaction: Transaction, context:
   if (!objective) throw new InputError("Goal not found.", 404);
   const facts = await loadAccessIndex(transaction, context.companyId, [objective.id]).then((index) => index.factsFor(objective));
   const viewer = viewerFromContext(context);
-  if (!canEditObjective(objective, viewer, facts)) throw new InputError("You cannot archive or restore this goal.", 403);
+  if (!canManagePrivacy(objective, viewer, facts)) throw new InputError("You cannot archive or restore this goal.", 403);
   const cycle = await lockCycleForMutation(transaction, context.companyId, objective.cycleId);
   assertCycleNotClosed(cycle.status, "goals");
   return objective;
 }
+
+export { loadArchivableObjective as loadEditableObjective };
 
 export async function loadArchivableKeyResult(transaction: Transaction, context: RequestContext, keyResultId: string) {
   const [keyResult] = await transaction.select().from(keyResults)

@@ -138,6 +138,7 @@ async function assertMutationResponse(
   const access = {
     canEditKeyResult: () => true,
     canEditObjective: () => true,
+    canManagePrivacy: () => true,
     viewerFromContext: () => ({}),
     loadAccessIndex: async () => {
       const facts = await loadAccessFacts();
@@ -300,6 +301,7 @@ for (const change of ["close", "archive"]) {
       "org-access": {
         canEditKeyResult: () => true,
         canEditObjective: () => true,
+        canManagePrivacy: () => true,
         loadAccessIndex: async () => ({ factsFor: () => ({}) }),
         viewerFromContext: () => ({}),
       },
