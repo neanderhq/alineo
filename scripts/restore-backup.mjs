@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
+import { invitationRevisionBinding } from "../server/invitation-token.ts";
 
 const filePathArg = process.argv[2];
 if (!filePathArg) throw new Error("Pass an explicit backup JSON path; no workspace snapshot is bundled.");
@@ -237,6 +238,32 @@ try {
         if (!hasAdmin) hasAdmin = true;
       }
     }
+  }
+
+  const invitations = (backup.invitations || []).filter(inv => inv.id && inv.companyId && inv.email && inv.token);
+  const restoredBindings = [...membershipMap.values()]
+    .filter(member => member.companyId && member.invitationRevision && !member.isActive)
+    .map(member => ({
+      company_id: member.companyId, user_id: member.userId, revision: member.invitationRevision,
+      binding: invitationRevisionBinding(member.invitationRevision),
+    }));
+  if (restoredBindings.length) {
+    // A revision rewind must not revive an invitation outside this backup.
+    const snapshotTokens = invitations.map(inv => ({ id: inv.id, company_id: inv.companyId, token: inv.token }));
+    await client.query(`
+      UPDATE invitations invitation SET status='revoked'
+      FROM jsonb_to_recordset($1::jsonb) AS target(company_id uuid, user_id text, revision uuid, binding text)
+      JOIN "user" recipient ON recipient.id=target.user_id
+      LEFT JOIN company_memberships current ON current.company_id=target.company_id AND current.user_id=target.user_id
+      WHERE invitation.company_id=target.company_id AND invitation.email=lower(recipient.email)
+        AND invitation.status='pending' AND invitation.expires_at>now()
+        AND split_part(invitation.token,'.',2)=target.binding
+        AND (current.invitation_revision IS DISTINCT FROM target.revision OR current.is_active)
+        AND NOT EXISTS (
+          SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS saved(id uuid, company_id uuid, token text)
+          WHERE saved.company_id=invitation.company_id AND saved.id=invitation.id AND saved.token=invitation.token
+        )
+    `,[JSON.stringify(restoredBindings),JSON.stringify(snapshotTokens)]);
   }
 
   // 3. Restore Company Memberships (Pass 1 - Unlinked hierarchy to satisfy foreign keys)
@@ -636,10 +663,8 @@ try {
   console.log(`✓ Restored ${commentsRestored} Goal Comments`);
 
   // 14. Restore Invitations
-  const invitations = backup.invitations || [];
   let invitationsRestored = 0;
   for (const inv of invitations) {
-    if (!inv.id || !inv.companyId || !inv.email || !inv.token) continue;
 
     let teamId = inv.teamId || null;
     if (teamId) {
@@ -675,7 +700,8 @@ try {
          accepted_by = EXCLUDED.accepted_by,
          accepted_at = EXCLUDED.accepted_at,
          email_delivery_status = EXCLUDED.email_delivery_status,
-         email_error = EXCLUDED.email_error`,
+         email_error = EXCLUDED.email_error
+       WHERE invitations.company_id = EXCLUDED.company_id AND invitations.token = EXCLUDED.token`,
       [
         inv.id, inv.companyId, inv.email, inv.name || "", inv.role || "member",
         teamId, managerId, inv.jobTitle || "", inv.token, inv.status || "pending",

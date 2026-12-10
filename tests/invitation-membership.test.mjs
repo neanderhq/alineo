@@ -105,14 +105,28 @@ test('member changes retire older invites and a valid invite survives a portable
 
   const fresh = await createInvite(recipient.email, 'member');
   const snapshot = await (await exportBackup()).json();
+  const absent = await createInvite(resender.email, 'admin');
+  assert.ok(!snapshot.invitations.some(invitation => invitation.id === absent.id));
+  await change(resendMember, { role: 'manager', isActive: false });
   const scratch = await mkdtemp(join(tmpdir(), 'alineo-invite-restore-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const file = join(scratch, 'backup.json');
   await writeFile(file, JSON.stringify(snapshot), { mode: 0o600 });
   const restore = fileURLToPath(new URL('../scripts/restore-backup.mjs', import.meta.url));
-  await promisify(execFile)(process.execPath, [restore, file], {
-    cwd: scratch, env: { ...process.env, DATABASE_URL: restoreUrl },
+  const restoreInto = url => promisify(execFile)(process.execPath, [restore, file], {
+    cwd: scratch, env: { ...process.env, DATABASE_URL: url },
   });
+  await restoreInto(sourceUrl);
+  const originalRecipient = recipient;
+  recipient = resender;
+  try {
+    const blocked = await useInvite(absent.token);
+    assert.equal(blocked.status, 410, await blocked.text());
+    assert.deepEqual((await source.query('SELECT role,is_active FROM company_memberships WHERE id=$1',
+      [resendMember])).rows, [{ role: 'member', is_active: false }]);
+  } finally { recipient = originalRecipient; }
+
+  await restoreInto(restoreUrl);
   database = drizzle(restored);
   const accepted = await useInvite(fresh.token);
   assert.equal(accepted.status, 200, await accepted.text());

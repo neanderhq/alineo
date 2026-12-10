@@ -16,6 +16,7 @@ export const getRequestContext = async () => ({
 });
 export const hasRole = (role, allowed) => allowed.includes(role);
 export class IdentityError extends Error {}
+export const isLoopbackFixture = () => false;
 export const sendInvitationEmail = () => assert.fail('This test does not send invitations');
 
 async function withEmployeeImports(run, { expectedPlanReads = 2, firstPlanLocksFirst = false } = {}) {
