@@ -120,7 +120,13 @@ async function main(){
     assert.equal((await anonymous.post('/api/auth/sign-in/email',{data:{email:'admin@alineo.test',password:'Demo1234!'}})).status(),401,'Legacy passwords cannot authorize managed sessions');
     const stranger=await apiClient(),outsiderPassword=randomBytes(24).toString('base64url');
     const outsiderEmail=`independent-${randomUUID()}@alineo.test`;
-    await createFixtureIdentity(outsiderEmail,outsiderPassword,'Independent Template User');
+    const provisionalPassword=randomBytes(24).toString('base64url');
+    await createFixtureIdentity(outsiderEmail,provisionalPassword,'Independent Template User');
+    const unenrolled=await stranger.post('/api/auth/sign-in/email',{data:{email:outsiderEmail,password:provisionalPassword}});
+    assert.equal(unenrolled.status(),403);
+    assert.equal(unenrolled.headers()['set-cookie'],undefined);
+    assert.equal((await db.query('SELECT id FROM "user" WHERE email=$1',[outsiderEmail])).rowCount,0);
+    await enrollFixturePassword(origin.origin,outsiderEmail,outsiderPassword);
     await json(await stranger.post('/api/auth/sign-in/email',{data:{email:outsiderEmail,password:outsiderPassword}}));
     await json(await stranger.post('/api/workspaces',{data:{name:'Independent Template Workspace',first:true}}));
     const own=await json(await stranger.get('/api/workspace'));assert.notEqual(own.company.id,COMPANY);assert.equal(own.company.role,'admin');assert.ok(!own.cycles.flatMap(c=>c.objectives).some(o=>o.id===ROOT));

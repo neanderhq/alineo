@@ -75,6 +75,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const other=await client(), otherPassword=randomBytes(24).toString('base64url');
     const otherEmail=`unrelated-${randomUUID()}@alineo.test`;
     await createFixtureIdentity(otherEmail,otherPassword,'Unrelated Recovery Control');
+    await enrollFixturePassword(origin,otherEmail,otherPassword);
     const signin=await other.post('/api/auth/sign-in/email',{data:{email:otherEmail,password:otherPassword}});
     check(signin.status()===200,'Independent unrelated account control');
     const otherId=(await signin.json()).user.id;

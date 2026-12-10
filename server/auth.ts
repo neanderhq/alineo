@@ -46,7 +46,7 @@ export async function openSession(identity: DecodedIdToken) {
     if (bound && bound.email.toLowerCase() !== email) throw new IdentityError("EMAIL_CHANGED", 409);
     const [existing] = bound ? [bound] : await tx.select().from(user).where(sql`lower(${user.email}) = ${email}`).limit(1);
     if (existing?.managedUid && existing.managedUid !== identity.uid) throw new IdentityError("IDENTITY_CONFLICT", 409);
-    if (existing && !existing.managedUid) {
+    if (!existing?.managedUid) {
       const [proof] = await tx.delete(verification).where(and(eq(verification.id, enrollmentId(identity.uid, email)),
         gt(verification.expiresAt, new Date()))).returning({ id: verification.id });
       if (!proof) throw new IdentityError("MAILBOX_PASSWORD_REQUIRED", 403);

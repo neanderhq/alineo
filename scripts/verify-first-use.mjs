@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createFixtureIdentity, enableFixtureSchedule, expireFixtureInvitationCooldown, fixtureAuth, fixtureEmailCode } from './native-fixtures.mjs';
+import { createFixtureIdentity, enableFixtureSchedule, enrollFixturePassword, expireFixtureInvitationCooldown, fixtureAuth, fixtureEmailCode } from './native-fixtures.mjs';
 import { handler as runScheduledCallback } from '../lambda/reminder-sweep.mjs';
 
 const company='Prairie Signal', owner='Avery Finch', contributor='Robin Vale';
@@ -166,6 +166,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     const rejectedToken=new URL(recoveryLink).searchParams.get('token');
     const fallbackEmail='fallback.launch@alineo.test';
     await createFixtureIdentity(fallbackEmail,password,'Delivery Fixture');
+    await enrollFixturePassword(origin,fallbackEmail,password);
     const reader=await browser.newContext();
     try {
       const invitee=await reader.newPage();
