@@ -197,6 +197,7 @@ export {
   canManagePrivacy,
   canViewObjective,
   loadObjectiveAccessFacts,
+  viewerFromChart,
   viewerFromContext,
   visibleParentLink,
   type ObjectiveAccessFacts,

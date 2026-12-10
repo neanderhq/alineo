@@ -17,7 +17,7 @@ import {
   loadObjectiveAccessFacts,
   parseKeyResultInput,
   replaceKeyResultEditors,
-  viewerFromContext,
+  viewerFromChart,
 } from "@/server/objectives";
 import { recordAudit } from "@/server/people";
 
@@ -38,7 +38,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const actorId = context.session.user.id;
   const actorName = context.session.user.name || "Someone";
-  const viewer = viewerFromContext(context);
   try {
     const input = parseKeyResultInput(body);
     const archiving = body.archived === true;
@@ -73,6 +72,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         objective = currentObjective;
       }
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objective.id, objective.ownerId);
+      const viewer = viewerFromChart(facts.chart, actorId);
+      if (!viewer) throw new InputError("Workspace membership is no longer active.", 403);
       if (!canViewObjective(objective, viewer, facts)) throw new InputError("Key result not found in this workspace.", 404);
       const cycleState = archiving || input.current !== undefined
         ? await lockCycleForMutation(transaction, context.companyId, objective.cycleId)

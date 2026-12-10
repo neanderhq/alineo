@@ -177,6 +177,7 @@ async function assertMutationResponse(
       InputError,
       isIsoDate: (value) => /^\d{4}-\d{2}-\d{2}$/.test(value),
       loadObjectiveAccessFacts: loadAccessFacts,
+      viewerFromChart: () => ({}),
       parseObjectiveInput: () => ({}),
       parseKeyResultInput: ({ current }) => current === undefined ? {} : { current },
       replaceKeyResultEditors: async () => {},

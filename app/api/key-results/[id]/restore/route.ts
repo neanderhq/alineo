@@ -3,7 +3,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { refreshObjectiveProgress } from "@/server/okr-mutations";
-import { canAssignKeyResultUsers, canEditKeyResult, canViewObjective, loadObjectiveAccessFacts, viewerFromContext } from "@/server/org-access";
+import { canAssignKeyResultUsers, canEditKeyResult, canViewObjective, loadObjectiveAccessFacts, viewerFromChart } from "@/server/org-access";
 import { recordAudit } from "@/server/people";
 import { keyResultEditors, keyResults, objectives } from "@/server/schema";
 
@@ -24,7 +24,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     if (!row) return errorResponse("Archived key result not found.", 404);
     const { keyResult, objective } = row;
     const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objective.id, objective.ownerId);
-    const viewer = viewerFromContext(context);
+    const viewer = viewerFromChart(facts.chart, context.session.user.id);
+    if (!viewer) return errorResponse("Workspace membership is no longer active.", 403);
     if (!canViewObjective(objective, viewer, facts)) return errorResponse("Archived key result not found.", 404);
     if (!canEditKeyResult(objective, keyResult, viewer, facts, [])) {
       return errorResponse("You cannot archive or restore this key result.", 403);

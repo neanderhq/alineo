@@ -15,7 +15,7 @@ import {
   loadObjectiveAccessFacts,
   parseKeyResultInput,
   replaceKeyResultEditors,
-  viewerFromContext,
+  viewerFromChart,
 } from "@/server/objectives";
 import { recordAudit } from "@/server/people";
 
@@ -50,8 +50,9 @@ export async function POST(request: Request) {
         .for("no key update", { of: objectives })
         .limit(1);
       if (!row) throw new InputError("Goal not found in this workspace.", 404);
-      const viewer = viewerFromContext(context);
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objectiveId, row.objective.ownerId);
+      const viewer = viewerFromChart(facts.chart, actorId);
+      if (!viewer) throw new InputError("Workspace membership is no longer active.", 403);
       if (!canViewObjective(row.objective, viewer, facts)) throw new InputError("Goal not found in this workspace.", 404);
       if (row.cycleStatus === "closed") throw new InputError("This cycle is closed; key results cannot be added.", 403);
       // Unowned legacy goals stay open to any member who can see them.
