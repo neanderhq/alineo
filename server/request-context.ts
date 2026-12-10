@@ -1,8 +1,9 @@
 import { headers } from "next/headers";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getSession } from "./auth";
 import { getDb } from "./db";
-import { companies, companyMemberships, teamMemberships, teams } from "./schema";
+import { loadActiveTeamMemberships } from "./org-access";
+import { companies, companyMemberships } from "./schema";
 
 export async function getRequestContext() {
   const session = await getSession(await headers());
@@ -38,14 +39,7 @@ export async function getRequestContext() {
 
   const membership = (requestedCompanyId && activeMemberships.find((m) => m.companyId === requestedCompanyId)) || activeMemberships[0];
 
-  const teamRows = await database.select({ teamId: teamMemberships.teamId })
-    .from(teamMemberships)
-    .innerJoin(teams, eq(teams.id, teamMemberships.teamId))
-    .where(and(
-      eq(teamMemberships.companyId, membership.companyId),
-      eq(teamMemberships.userId, session.user.id),
-      isNull(teams.archivedAt),
-    ));
+  const teamRows = await loadActiveTeamMemberships(database, membership.companyId, session.user.id);
 
   return {
     session,
