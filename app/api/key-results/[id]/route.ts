@@ -1,4 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { setTimeout as delay } from "node:timers/promises";
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse, isUuid, readJson } from "@/server/api-utils";
 import { getDb } from "@/server/db";
@@ -19,6 +20,8 @@ import {
   viewerFromContext,
 } from "@/server/objectives";
 import { recordAudit } from "@/server/people";
+
+const assignmentBusy = Symbol("goal assignment is busy");
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const context = await contextOr401(request);
@@ -43,7 +46,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!archiving && !changedKeys.length) return errorResponse("Provide a change to save.", 400);
     const checkInOnly = !archiving && changedKeys.every((key) => key === "current");
 
-    const result = await getDb().transaction(async (transaction) => {
+    const update = () => getDb().transaction(async (transaction) => {
       let notified: string[] = [];
       const [row] = await transaction.select({ keyResult: keyResults, objective: objectives, cycleStatus: okrCycles.status, cycleStartDate: okrCycles.startDate, cycleEndDate: okrCycles.endDate })
         .from(keyResults)
@@ -62,11 +65,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       let { objective } = row;
       const changesAssignments = input.ownerId !== undefined || input.editorIds !== undefined;
       if (changesAssignments) {
-        // Read the goal again under the privacy lock in case a concurrent update changed its audience.
+        // Archival locks the goal first. Release the key result before retrying if the goal is locked.
         const [currentObjective] = await transaction.select().from(objectives).where(and(
           eq(objectives.id, objective.id), eq(objectives.companyId, context.companyId), isNull(objectives.archivedAt),
-        )).for("no key update", { of: objectives }).limit(1);
-        if (!currentObjective) throw new InputError("Key result not found in this workspace.", 404);
+        )).for("no key update", { of: objectives, skipLocked: true }).limit(1);
+        if (!currentObjective) return assignmentBusy;
         objective = currentObjective;
       }
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objective.id, objective.ownerId);
@@ -205,6 +208,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       return { keyResult: updated, notified };
     });
+    let result = await update();
+    for (const wait of [20, 40, 80, 160, 320]) {
+      if (result !== assignmentBusy) break;
+      await delay(wait);
+      result = await update();
+    }
+    if (result === assignmentBusy) return errorResponse("The goal is being updated. Try again shortly.", 409);
     if (isResponse(result)) return result;
     await deliverNotificationEmails(result.notified);
     return NextResponse.json({ keyResult: result.keyResult });

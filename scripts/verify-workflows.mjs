@@ -52,6 +52,18 @@ async function createResult(actor, objectiveId, title, extra = {}) {
   }), 201)).keyResult;
 }
 
+async function waitForRowLock(db) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    await db.query('SELECT pg_stat_clear_snapshot()');
+    const { rows: [row] } = await db.query(`
+      SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+        AND wait_event_type='Lock' AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
+    if (row.waiting) return true;
+    await delay(20);
+  }
+  return false;
+}
+
 async function verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId }) {
   for (const method of ['post', 'patch']) {
     const goal = await createGoal(admin, cycleId, 'Assignment privacy ' + method, {
@@ -70,18 +82,14 @@ async function verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId }
       await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE', [goal.id]);
       await db.query('DELETE FROM objective_access WHERE objective_id=$1 AND user_id=$2', [goal.id, managerId]);
       pending = member[method](path, { data });
-      let waiting = false;
-      for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
-        await db.query('SELECT pg_stat_clear_snapshot()');
-        const { rows: [row] } = await db.query(`
-          SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-            AND wait_event_type='Lock' AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
-        waiting = row.waiting;
-        if (!waiting) await delay(20);
+      if (method === 'post') {
+        assert.equal(await waitForRowLock(db), true, 'Creation must wait for the goal privacy change');
+      } else {
+        await delay(100);
+        await db.query('SELECT id FROM key_results WHERE id=$1 FOR UPDATE NOWAIT', [result.id]);
       }
       await db.query('COMMIT');
       const response = await pending;
-      assert.equal(waiting, true, method + ' must wait for the goal privacy change');
       assert.match((await json(response, 403)).error, /grant access/);
     } finally {
       await db.query('ROLLBACK');
@@ -93,6 +101,27 @@ async function verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId }
       WHERE r.objective_id=$1 GROUP BY r.id`, [goal.id]);
     assert.deepEqual(rows, [{ id: result.id, owner_id: adminId, version: result.version, editors: 0 }]);
   }
+
+  const goal = await createGoal(admin, cycleId, 'Concurrent goal archive', { editorIds: [memberId] });
+  const result = await createResult(admin, goal.id, 'Result with concurrent assignment');
+  const updatedGoal = (await db.query('SELECT version FROM objectives WHERE id=$1',[goal.id])).rows[0];
+  let archive, assignment;
+  await db.query('BEGIN');
+  try {
+    await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE',[goal.id]);
+    archive = admin.patch('/api/objectives/'+goal.id,{data:{version:updatedGoal.version,archived:true}});
+    assert.equal(await waitForRowLock(db),true,'Archival must reach the goal before the concurrent assignment');
+    assignment = member.patch('/api/key-results/'+result.id,{data:{version:result.version,ownerId:managerId}});
+    await delay(100);
+  } finally {
+    await db.query('COMMIT');
+  }
+  const [archived, assigned] = await Promise.all([archive,assignment]);
+  assert.equal(archived.status(),200,await archived.text());
+  assert.ok([200,404].includes(assigned.status()),await assigned.text());
+  const {rows:[saved]} = await db.query('SELECT archived_at,owner_id FROM key_results WHERE id=$1',[result.id]);
+  assert.ok(saved.archived_at);
+  assert.equal(saved.owner_id,assigned.status()===200?managerId:adminId);
 }
 
 const historyPath = id => '/api/key-results/' + id + '/check-ins';

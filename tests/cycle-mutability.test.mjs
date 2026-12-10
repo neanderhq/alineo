@@ -24,7 +24,7 @@ async function loadModule(path, modules) {
     && new URL(url).searchParams.get("cycleFixture") === id;
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      if (!isFixture(context.parentURL)) return next(specifier, context);
+      if (!isFixture(context.parentURL) || specifier === "node:timers/promises") return next(specifier, context);
       const name = specifier.replace(/^(?:@\/server\/|\.\/)/, "");
       assert.ok(Object.hasOwn(modules, name), `Unexpected import ${specifier}`);
       const bindings = Object.keys(modules[name]).map((key) => `export const ${key} = dependency.${key};`);
