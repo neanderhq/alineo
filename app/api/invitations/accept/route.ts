@@ -1,12 +1,12 @@
 import { sameOrigin } from "@/server/request-origin";
 import { headers } from "next/headers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { errorResponse, normalizeEmail, readJson } from "@/server/api-utils";
 import { cookieOptions, getSession } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { acceptInvitation } from "@/server/people";
-import { invitations } from "@/server/schema";
+import { companyMemberships, invitations } from "@/server/schema";
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return errorResponse("Request origin was not accepted.", 403);
@@ -26,9 +26,11 @@ export async function POST(request: Request) {
       return { error: `This invitation was sent to ${invitation.email}. Sign in with that email to accept it.`, status: 403 };
     }
     if (invitation.status === "accepted") {
-      return invitation.acceptedBy === session.user.id
-        ? { companyId: invitation.companyId }
-        : { error: "This invitation has already been used.", status: 409 };
+      if (invitation.acceptedBy !== session.user.id) return { error: "This invitation has already been used.", status: 409 };
+      const [membership] = await transaction.select({ isActive: companyMemberships.isActive }).from(companyMemberships)
+        .where(and(eq(companyMemberships.companyId, invitation.companyId), eq(companyMemberships.userId, session.user.id))).limit(1);
+      return membership?.isActive ? { companyId: invitation.companyId }
+        : { error: "This invitation is no longer valid. Ask your admin for a new one.", status: 410 };
     }
     if (invitation.status === "revoked") return { error: "This invitation was revoked. Ask your admin for a new one.", status: 410 };
     if (invitation.status === "expired" || invitation.expiresAt <= new Date()) {

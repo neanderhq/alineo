@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse, isUuid } from "@/server/api-utils";
 import { getDb } from "@/server/db";
@@ -16,12 +16,12 @@ export async function POST(request: Request, ctx: RouteContext<"/api/invitations
 
   // A fresh token invalidates the previous link; the 7-day window restarts.
   const renewed = await getDb().transaction(async (transaction) => {
-    const [current] = await transaction.select({ email: invitations.email, token: invitations.token }).from(invitations).where(and(
+    const [current] = await transaction.select({ email: invitations.email, token: invitations.token, status: invitations.status }).from(invitations).where(and(
       eq(invitations.id, id),
       eq(invitations.companyId, context.companyId),
-      inArray(invitations.status, ["pending", "expired"]),
     )).for("update");
-    if (!current) return null;
+    if (current?.status === "revoked") return "revoked" as const;
+    if (!current || (current.status !== "pending" && current.status !== "expired")) return null;
 
     const membership = await lockInvitationMembership(transaction, context.companyId, eq(sql`lower(${user.email})`, current.email));
     if (!canAcceptInvitation(current.token, membership)) {

@@ -256,7 +256,7 @@ try {
       JOIN "user" recipient ON recipient.id=target.user_id
       LEFT JOIN company_memberships current ON current.company_id=target.company_id AND current.user_id=target.user_id
       WHERE invitation.company_id=target.company_id AND invitation.email=lower(recipient.email)
-        AND invitation.status='pending' AND invitation.expires_at>now()
+        AND invitation.status IN ('pending','expired')
         AND split_part(invitation.token,'.',2)=target.binding
         AND (current.invitation_revision IS DISTINCT FROM target.revision OR current.is_active)
         AND NOT EXISTS (
@@ -701,7 +701,8 @@ try {
          accepted_at = EXCLUDED.accepted_at,
          email_delivery_status = EXCLUDED.email_delivery_status,
          email_error = EXCLUDED.email_error
-       WHERE invitations.company_id = EXCLUDED.company_id AND invitations.token = EXCLUDED.token`,
+       WHERE invitations.company_id = EXCLUDED.company_id AND invitations.token = EXCLUDED.token
+         AND NOT (invitations.status IN ('accepted','revoked') AND EXCLUDED.status IN ('pending','expired'))`,
       [
         inv.id, inv.companyId, inv.email, inv.name || "", inv.role || "member",
         teamId, managerId, inv.jobTitle || "", inv.token, inv.status || "pending",
