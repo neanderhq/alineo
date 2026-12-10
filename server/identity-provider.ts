@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { sendEmail, hasManagedEmail } from "./email";
 import { renderEmail } from "./email-template";
 import { managedPasswordResetCode } from "./account-links";
+import { getDb } from "./db";
 
 export class IdentityError extends Error {
   constructor(readonly code: string, readonly status: number) {
@@ -64,12 +67,40 @@ export async function identityRequest(operation: "signUp" | "signInWithPassword"
   return payload as { idToken?: string; email?: string; requestType?: string };
 }
 
+const passwordMailBudget = "alineo.password-mail";
+const passwordMailSenderLimit = 24;
+
+async function reservePasswordMail(uid: string) {
+  const recipientKey = `${passwordMailBudget}:${createHash("sha256").update(uid).digest("hex")}`;
+  return getDb().transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${passwordMailBudget},0))`);
+    const { rows } = await tx.execute<{ id: string; value: string }>(sql`
+      SELECT id,value FROM verification WHERE id IN (${recipientKey},${passwordMailBudget}) AND expires_at>now()
+    `);
+    if (rows.some(row => row.id === recipientKey)) return false;
+    const used = Number(rows.find(row => row.id === passwordMailBudget)?.value ?? 0);
+    if (used >= passwordMailSenderLimit) return false;
+    await tx.execute(sql`DELETE FROM verification WHERE id IN (
+      SELECT id FROM verification WHERE identifier=${passwordMailBudget} AND expires_at<=now() LIMIT 24
+    )`);
+    await tx.execute(sql`
+      INSERT INTO verification(id,identifier,value,expires_at)
+      VALUES (${recipientKey},${passwordMailBudget},'reserved',now()+interval '1 minute'),
+             (${passwordMailBudget},${passwordMailBudget},${String(used+1)},now()+interval '15 minutes')
+      ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_at=now(),
+        expires_at=CASE WHEN verification.id=${passwordMailBudget} AND verification.expires_at>now()
+          THEN verification.expires_at ELSE excluded.expires_at END
+    `);
+    return true;
+  });
+}
+
 export async function sendPasswordReset(email: string) {
   if (!hasManagedEmail()) throw new IdentityError("AUTH_UNAVAILABLE", 503);
   try {
     const auth = tenantAuth();
     const recipient = await auth.getUserByEmail(email);
-    if (recipient.disabled) return;
+    if (recipient.disabled || !await reservePasswordMail(recipient.uid)) return;
     const local = usesLocalAuthFixture();
     const code = local
       ? new URL(await auth.generatePasswordResetLink(email)).searchParams.get("oobCode")

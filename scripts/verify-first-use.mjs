@@ -304,7 +304,22 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     } finally { if (previous===undefined) delete process.env.ALINEO_SWEEP_URL; else process.env.ALINEO_SWEEP_URL=previous; }
 
     // Native recovery exercises the provider inbox and old-password denial.
-    await read(await post(member,origin,'/api/recovery-link',{email:memberEmail}));
+    const memberUid=(await fixtureAuth().getUserByEmail(memberEmail)).uid;
+    const memberMailKey='alineo.password-mail:'+createHash('sha256').update(memberUid).digest('hex');
+    await db.query("UPDATE verification SET expires_at=now()-interval '1 second' WHERE id=$1",[memberMailKey]);
+    const recoveryMail=()=>fixtures.inbox.filter(mail=>mail.Destination.ToAddresses.includes(memberEmail)
+      && mail.Content.Simple.Subject.Data==='Choose your Alineo password').length;
+    const beforeRecovery=recoveryMail();
+    const recovery=await read(await post(member,origin,'/api/recovery-link',{email:memberEmail}));
+    const repeated=await Promise.all([
+      post(member,origin,'/api/recovery-link',{email:memberEmail}),
+      post(member,origin,'/api/auth/request-password-reset',{email:memberEmail}),
+      post(member,origin,'/api/auth/sign-up/email',{email:memberEmail,name:'Member fixture'}),
+    ]);
+    assert.deepEqual(await read(repeated[0]),recovery);
+    await read(repeated[1]);
+    await read(repeated[2],202);
+    assert.equal(recoveryMail(),beforeRecovery+1);
     const code=await fixtureEmailCode(memberEmail,'PASSWORD_RESET');
     const newPassword='Alineo-isolated-recovered-only!';
     const secondDevice=await browser.newContext();

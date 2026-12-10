@@ -51,11 +51,12 @@ export async function POST(request: Request) {
       if (account.disabled) throw new IdentityError("INVALID_OOB_CODE", 400);
       const changed = await identityRequest("resetPassword", { oobCode: code, newPassword: next });
       const current = await tenantAuth().getUser(account.uid);
+      const currentEmail = normalizeEmail(current.email ?? "");
+      const confirmedEmail = normalizeEmail(preview.email);
       if (current.disabled || !changed.email ||
-          normalizeEmail(changed.email) !== normalizeEmail(preview.email) ||
-          normalizeEmail(current.email ?? "") !== normalizeEmail(preview.email)) throw new IdentityError("INVALID_OOB_CODE", 400);
+          normalizeEmail(changed.email) !== confirmedEmail || currentEmail !== confirmedEmail) throw new IdentityError("INVALID_OOB_CODE", 400);
       if (!current.emailVerified) await tenantAuth().updateUser(account.uid, { emailVerified: true });
-      await recordMailboxPasswordEnrollment(account.uid, normalizeEmail(preview.email));
+      await recordMailboxPasswordEnrollment(current.uid, currentEmail);
       return reply("Your password was changed. Sign in again.", 200);
     }
     if (!isEmail(email) || email.length > 254) return reply("Enter a valid work email.", 400);
