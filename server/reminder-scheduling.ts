@@ -2,10 +2,18 @@ import { createHash, createHmac } from "node:crypto";
 import { CreateScheduleCommand, SchedulerClient, UpdateScheduleCommand } from "@aws-sdk/client-scheduler";
 import { fixtureAwsEndpoint } from "./provider-fixture";
 
-export function sweepToken() {
+function deploymentToken(scope: "reminders" | "reminder-schedule") {
   const key = process.env.ALINEO_SWEEP_KEY;
   if (!key || !process.env.ALINEO_APP_URL) return null;
-  return createHmac("sha256", key).update(`alineo:reminders:${new URL(process.env.ALINEO_APP_URL).origin}`).digest("hex");
+  return createHmac("sha256", key).update(`alineo:${scope}:${new URL(process.env.ALINEO_APP_URL).origin}`).digest("hex");
+}
+
+export function sweepToken() {
+  return deploymentToken("reminders");
+}
+
+export function scheduleToken() {
+  return deploymentToken("reminder-schedule");
 }
 
 export async function enableManagedSweep(runInitialSweep = false) {

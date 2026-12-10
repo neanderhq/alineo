@@ -6,9 +6,11 @@ import { setTimeout as pause } from 'node:timers/promises';
 const origin = new URL(process.env.NEANDER_CERTIFICATION_ORIGIN);
 const inbox = process.env.NEANDER_CERTIFICATION_INBOX;
 const mailToken = process.env.NEANDER_CERTIFICATION_MAIL_TOKEN;
+const scheduleToken = process.env.NEANDER_CERTIFICATION_ALINEO_SCHEDULE_TOKEN;
 assert.equal(origin.href, `${origin.origin}/`);
 assert.equal(origin.protocol, 'https:');
 assert.ok(inbox && mailToken, 'Require the disposable staging inbox');
+assert.match(scheduleToken ?? '', /^[a-f0-9]{64}$/, 'Require the staging scheduling token');
 
 let cookie;
 async function app(path, { status = 200, method = 'GET', body, headers = {}, anonymous = false } = {}) {
@@ -122,8 +124,10 @@ try {
     return notifications.find(item => item.type === 'overdue_update' && item.linkPath === path);
   };
   assert.equal(await notification(), undefined);
+  const enable = { enableDaily: true, runInitialSweep: true };
+  await app('/api/reminders/sweep', { status: 403, method: 'POST', body: enable });
   const enabled = await (await app('/api/reminders/sweep', {
-    method: 'POST', body: { enableDaily: true, runInitialSweep: true },
+    method: 'POST', body: enable, anonymous: true, headers: { Authorization: `Bearer ${scheduleToken}` },
   })).json();
   assert.equal(enabled.status, 'enabled');
   messageId = await waitForMail(new RegExp(title), path, 300_000);

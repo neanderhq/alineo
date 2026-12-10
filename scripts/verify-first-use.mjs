@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createFixtureIdentity, expireFixtureInvitationCooldown, fixtureAuth, fixtureEmailCode } from './native-fixtures.mjs';
+import { createFixtureIdentity, enableFixtureSchedule, expireFixtureInvitationCooldown, fixtureAuth, fixtureEmailCode } from './native-fixtures.mjs';
 import { handler as runScheduledCallback } from '../lambda/reminder-sweep.mjs';
 
 const company='Prairie Signal', owner='Avery Finch', contributor='Robin Vale';
@@ -275,15 +275,22 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     const report=await read(await admin.request.get(origin+'/api/reports?cycleId='+cycle.id));
     assert.ok(report.goals.some(item=>item.id===goal.id && item.progress===40));
 
+    assert.equal((await post(admin,origin,'/api/reminders/sweep',{enableDaily:true})).status(),403);
     fixtures.failures.schedule=true;
-    assert.equal((await post(admin,origin,'/api/reminders/sweep',{enableDaily:true})).status(),502);
+    assert.equal((await enableFixtureSchedule(origin)).status,502);
     fixtures.failures.schedule=false;
-    assert.equal((await read(await post(admin,origin,'/api/reminders/sweep',{enableDaily:true}))).status,'enabled');
-    assert.equal((await read(await post(admin,origin,'/api/reminders/sweep',{enableDaily:true}))).status,'enabled');
+    for (const repeated of [false,true]) {
+      const configured=await enableFixtureSchedule(origin);
+      assert.equal(configured.status,200,await configured.clone().text());
+      assert.equal((await configured.json()).status,'enabled');
+      assert.equal(fixtures.schedules.size,1,`fixture repeated: ${repeated}`);
+    }
     assert.equal(fixtures.schedules.size,1);
     const schedule=[...fixtures.schedules.values()][0];
     assert.equal(schedule.ScheduleExpression,'cron(0 9 * * ? *)');
-    assert.equal((await read(await post(admin,origin,'/api/reminders/sweep',{enableDaily:true,runInitialSweep:true}))).status,'enabled');
+    const initial=await enableFixtureSchedule(origin,{runInitialSweep:true});
+    assert.equal(initial.status,200,await initial.clone().text());
+    assert.equal((await initial.json()).status,'enabled');
     assert.equal(fixtures.schedules.size,2);
     const first=[...fixtures.schedules.values()].find(item=>item.ScheduleExpression.startsWith('at('));
     assert.ok(first);

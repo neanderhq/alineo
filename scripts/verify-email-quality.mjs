@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createFixtureIdentity, expireFixtureInvitationCooldown } from './native-fixtures.mjs';
+import { createFixtureIdentity, enableFixtureSchedule, expireFixtureInvitationCooldown } from './native-fixtures.mjs';
 
 const companyId = 'a11e0000-0000-4000-8000-000000000001';
 const cycleId = 'b11e0000-0000-4000-8000-000000000001';
@@ -15,7 +16,7 @@ const mainOrigin = origin => new URL('/dashboard/goals', origin).href;
 
 async function json(response, status) {
   const body = await response.text();
-  assert.equal(response.status(), status, body);
+  assert.equal(response.status(), status, `${new URL(response.url()).pathname}: ${body}`);
   return JSON.parse(body);
 }
 
@@ -148,9 +149,23 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
   await db.query('UPDATE objectives SET due_date=$1 WHERE id=$2', [later.toISOString().slice(0,10), objective.id]);
   await db.query("UPDATE key_results SET due_date=$1,last_check_in_at=now()-interval '40 days' WHERE id=$2", [earlier.toISOString().slice(0,10), keyResult.id]);
   const start = fixtures.inbox.length;
+  const fingerprint=createHash('sha256').update(new URL(origin).origin).digest('hex').slice(0,20);
+  const schedulePath='/schedules/alineo-cadence-'+fingerprint;
+  const existingSchedules=fixtures.schedules.size;
+  assert.ok(!fixtures.schedules.has(schedulePath),'A fresh publication has no daily schedule before operator activation');
   assert.equal((await send(member, '/api/reminders/sweep', {})).status(), 403);
-  await json(await send(admin, '/api/reminders/sweep', { enableDaily:true }), 200);
-  const schedule = [...fixtures.schedules.values()].at(-1);
+  assert.equal((await send(admin, '/api/reminders/sweep', { enableDaily:true })).status(),403);
+  assert.equal(fixtures.schedules.size,existingSchedules);
+  const setupSchedule=await enableFixtureSchedule(origin);
+  assert.equal(setupSchedule.status,200,await setupSchedule.clone().text());
+  assert.equal((await setupSchedule.json()).status,'enabled');
+  const schedule=fixtures.schedules.get(schedulePath);
+  assert.ok(schedule);
+  assert.equal(schedule.ScheduleExpression,'cron(0 9 * * ? *)');
+  assert.equal(schedule.ScheduleExpressionTimezone,'UTC');
+  assert.equal(schedule.State,'ENABLED');
+  assert.equal((await enableFixtureSchedule(origin)).status,200);
+  assert.equal(fixtures.schedules.size,existingSchedules+1,'Operator retries update the same schedule');
   const { token } = JSON.parse(schedule.Target.Input);
   const sweep = () => admin.post('/api/reminders/sweep', { headers:{ authorization:'Bearer '+token } });
   await json(await sweep(), 200);
