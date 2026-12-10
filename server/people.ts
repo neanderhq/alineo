@@ -155,9 +155,6 @@ export async function deliverInvitation(
   const database = getDb();
   const managed = hasManagedEmail();
   const prepared = await database.transaction(async (tx) => {
-    // One configured sender is shared by every workspace in this database.
-    if (managed) await tx.execute(sql`select pg_advisory_xact_lock(781361075, 1)`);
-
     const target = and(eq(invitations.id, id), eq(invitations.companyId, companyId));
     const [recipient] = resend
       ? await tx.select({ email: invitations.email }).from(invitations).where(target).limit(1) : [];
@@ -178,6 +175,8 @@ export async function deliverInvitation(
 
     let limited = false;
     if (managed) {
+      // Wait for workspace rows before reserving capacity on the shared sender.
+      await tx.execute(sql`select pg_advisory_xact_lock(781361075, 1)`);
       const recipient = invitation.email.trim().toLowerCase();
       const priorityWorkspaces = (process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES ?? "").toLowerCase().split(",")
         .map(value => value.trim()).filter(value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value));

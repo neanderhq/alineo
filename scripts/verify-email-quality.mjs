@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createFixtureIdentity, expireFixtureInvitationCooldown } from './native-fixtures.mjs';
 
 const companyId = 'a11e0000-0000-4000-8000-000000000001';
@@ -187,6 +188,30 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     assert.equal(repeatInvite.invitation.emailDeliveryStatus, 'limited');
     assert.ok(repeatInvite.inviteUrl);
     assert.equal(fixtures.inbox.length, deliveredBeforeSwitch);
+    let pendingResend;
+    await db.query('BEGIN');
+    try {
+      await db.query('SELECT id FROM invitations WHERE id=$1 FOR UPDATE',[repeatInvite.invitation.id]);
+      pendingResend = stranger.post('/api/invitations/'+repeatInvite.invitation.id+'/resend',{timeout:15000});
+      let waiting = false;
+      for (let attempt=0; attempt<100 && !waiting; attempt++) {
+        await db.query('SELECT pg_stat_clear_snapshot()');
+        const { rows: [lock] } = await db.query(`SELECT EXISTS(
+          SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
+            AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
+        waiting = lock.waiting;
+        if (!waiting) await delay(20);
+      }
+      assert.ok(waiting,'The resend is waiting for its workspace invitation');
+      const independent = await json(await admin.post('/api/invitations',{
+        data:invitationData('while-another-workspace-waits@alineo.test'),timeout:3000,
+      }),201);
+      assert.equal(independent.invitation.emailDeliveryStatus,'sent');
+    } finally {
+      await db.query('ROLLBACK');
+      await pendingResend;
+    }
+    assert.equal((await json(await pendingResend,200)).invitation.emailDeliveryStatus,'limited');
     const {rows: [{user_id: inviter}]} = await db.query(
       'SELECT user_id FROM company_memberships WHERE company_id=$1 AND role=$2',
       [additional.id, 'admin'],
