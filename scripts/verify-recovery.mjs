@@ -4,6 +4,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import pg from 'pg';
 import { createFixtureIdentity } from './native-fixtures.mjs';
 import { createInvitationToken } from '../server/invitation-token.ts';
@@ -118,10 +119,29 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       });
     }
     await db.query('UPDATE company_memberships SET invitation_revision=$1 WHERE company_id=$2 AND user_id=$3',
-      [randomUUID(),backup.company.id,inactive.userId]);
+      [revision,backup.company.id,inactive.userId]);
     const invitationFixture=join(directory,'invitation-rewind-backup.json');
     await writeFile(invitationFixture,JSON.stringify(invitationBackup),{mode:0o600});
-    await restore(invitationFixture);
+    await db.query('BEGIN');
+    let waitForRestore;
+    try {
+      await db.query('UPDATE company_memberships SET invitation_revision=$1 WHERE company_id=$2 AND user_id=$3',
+        [randomUUID(),backup.company.id,inactive.userId]);
+      waitForRestore=restore(invitationFixture);
+      let waiting=false;
+      for(let attempt=0;attempt<100&&!waiting;attempt++){
+        await db.query('SELECT pg_stat_clear_snapshot()');
+        const {rows:[row]}=await db.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+          WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
+        waiting=row.waiting;
+        if(!waiting)await pause(50);
+      }
+      check(waiting,'Recovery waits for the pending membership edit');
+      await db.query('COMMIT');
+    } finally {
+      await db.query('ROLLBACK');
+      await waitForRestore;
+    }
     const restoredAdmin=await signIn(admin.email,password);
     const recipient=await signIn(inactive.email,password);
     try {

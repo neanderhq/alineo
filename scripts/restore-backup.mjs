@@ -120,6 +120,14 @@ try {
     addUserId(notif.actorId);
   }
 
+  const membershipCompanies = [...new Set([backup.company?.id,...rawMemberships.map(member=>member.companyId)].filter(Boolean))];
+  if (membershipCompanies.length && referencedUserIds.size) {
+    // Take this lock before changing user records, matching the membership editor's order.
+    await client.query(`SELECT id FROM company_memberships
+      WHERE company_id=ANY($1::uuid[]) AND user_id=ANY($2::text[])
+      ORDER BY id FOR UPDATE`,[membershipCompanies,[...referencedUserIds]]);
+  }
+
   // 2. Restore Users & Auth Credentials (Ensuring every referenced user exists)
   // Revoke all existing sessions for affected users within this transaction so stale sessions are rejected
   let totalSessionsRevoked = 0;
