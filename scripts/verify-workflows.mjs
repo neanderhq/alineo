@@ -440,5 +440,24 @@ export async function verifyWorkflows({ browser, origin, admin, manager, member,
   assert.ok((await csv('/api/exports/okrs', all)).includes(siblingGoal.title));
 
   await verifyBrowser({ browser, origin, manager, member, cycle, first, binary });
+
+  const { team: assigned } = await json(await admin.post('/api/teams', { data: { name: 'Assigned privacy fixture' } }), 201);
+  const { team: destination } = await json(await admin.post('/api/teams', { data: { name: 'Destination privacy fixture' } }), 201);
+  const teamGoal = await createGoal(admin, cycle.id, 'Edit a team goal', {
+    level: 'team', visibility: 'team', teamId: assigned.id, editorIds: [memberId],
+  });
+  const teamGoalPath = '/api/objectives/' + teamGoal.id;
+  const edited = (await json(await member.patch(teamGoalPath, {
+    data: { version: teamGoal.version, teamId: assigned.id.toUpperCase(), description: 'Updated by the named editor' },
+  }))).objective;
+  assert.equal(edited.teamId, assigned.id);
+  assert.equal(edited.description, 'Updated by the named editor');
+  assert.equal((await member.patch(teamGoalPath, {
+    data: { version: edited.version, teamId: destination.id, description: 'Forbidden change' },
+  })).status(), 403);
+  const unchanged = (await db.query('SELECT team_id,description,version FROM objectives WHERE id=$1', [teamGoal.id])).rows[0];
+  assert.deepEqual(unchanged, { team_id: assigned.id, description: edited.description, version: edited.version });
+  console.log('PASS: ordinary goal edits accept the current team UUID in either letter case.');
+
   console.log('PASS: selected OKR workflows; direct-report queue and in-app deduplication; private report views and scoped CSV; atomic, replay-safe batch check-ins; measured desktop/mobile and keyboard recovery.');
 }
