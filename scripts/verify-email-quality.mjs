@@ -197,7 +197,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
       const testPassword='Fixture-only-cap-manual-invite';
       await createFixtureIdentity(target,testPassword,'Capped import fixture');
       const importing=await browser.newContext({storageState:await stranger.storageState(),viewport:{width:390,height:844}});
-      const invitee=await browser.newContext();
+      const invitee=await browser.newContext({baseURL:origin,extraHTTPHeaders:{Origin:origin}});
       try {
         const page=await importing.newPage();
         await page.goto(origin+'/dashboard/team');
