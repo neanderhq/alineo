@@ -19,6 +19,11 @@ const doubles = moduleUrl(`
   export const refreshObjectiveProgress = () => fixture.unexpectedEffect('goal progress');
   export const recomputeKeyResultFromCheckIns = () => fixture.unexpectedEffect('key result progress');
   export const todayWithinCycle = () => fixture.unexpectedEffect('check-in');
+  export const assertCycleAllowsCheckIn = () => fixture.unexpectedEffect('check-in cycle check');
+  export const assertCycleNotClosed = status => {
+    if (status !== 'open') fixture.unexpectedEffect('editing outside the open fixture cycle');
+  };
+  export const lockCycleForMutation = () => fixture.unexpectedEffect('cycle mutation lock');
 `);
 
 // Keep the route handlers, input parsing and access checks on their real modules.

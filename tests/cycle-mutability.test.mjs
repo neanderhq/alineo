@@ -166,6 +166,7 @@ async function assertMutationResponse(
     "org-access": access,
     objectives: {
       ...access,
+      canAssignKeyResultUsers: () => true,
       assertActiveMembers: async () => {},
       assertActiveTeam: async () => {},
       assertConsistentGoal: () => {},
