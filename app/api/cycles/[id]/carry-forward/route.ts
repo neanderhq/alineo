@@ -4,6 +4,7 @@ import { contextOr401, errorResponse, isResponse, isUuid, readJson } from "@/ser
 import { getDb } from "@/server/db";
 import { calculateProgress } from "@/server/okr-math";
 import { refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
+import { canViewObjective, loadAccessIndex, viewerFromContext } from "@/server/org-access";
 import { recordAudit } from "@/server/people";
 import { hasRole } from "@/server/request-context";
 import { keyResultEditors, keyResults, krCheckIns, objectiveAccess, objectives, okrCycles } from "@/server/schema";
@@ -55,7 +56,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         inArray(objectives.id, selectedIds),
         isNull(objectives.archivedAt),
       ));
-      if (goals.length !== selectedIds.length) return errorResponse("Some selected goals are not in this cycle.", 400);
+      const viewer = viewerFromContext(context);
+      const accessIndex = await loadAccessIndex(transaction, context.companyId, selectedIds);
+      if (goals.length !== selectedIds.length || goals.some((goal) => !canViewObjective(goal, viewer, accessIndex.factsFor(goal)))) {
+        return errorResponse("Some selected goals are not in this cycle.", 400);
+      }
       const finished = goals.filter((goal) => !isUnfinished(goal));
       if (finished.length) {
         return errorResponse(`Only unfinished goals can be carried forward ("${finished[0].title}" is complete).`, 400);
