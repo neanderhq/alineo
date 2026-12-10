@@ -1,27 +1,49 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { runInThisContext } from "node:vm";
-import ts from "typescript";
+import { fileURLToPath } from "node:url";
 
 function source(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-function loadModule(path, modules) {
-  const { outputText } = ts.transpileModule(source(path), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+const fixtures = new Map();
+let fixtureId = 0;
+export const fixtureDependency = (id, name) => fixtures.get(id)[name];
+
+async function loadModule(path, modules) {
+  const id = String(++fixtureId);
+  fixtures.set(id, modules);
+  const file = new URL(`../${path}`, import.meta.url);
+  file.searchParams.set("cycleFixture", id);
+  const localPath = fileURLToPath(file);
+  const isFixture = (url) => url?.startsWith("file:") && fileURLToPath(url) === localPath
+    && new URL(url).searchParams.get("cycleFixture") === id;
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (!isFixture(context.parentURL)) return next(specifier, context);
+      const name = specifier.replace(/^(?:@\/server\/|\.\/)/, "");
+      assert.ok(Object.hasOwn(modules, name), `Unexpected import ${specifier}`);
+      const bindings = Object.keys(modules[name]).map((key) => `export const ${key} = dependency.${key};`);
+      const stub = `import { fixtureDependency } from ${JSON.stringify(import.meta.url)};
+        const dependency = fixtureDependency(${JSON.stringify(id)}, ${JSON.stringify(name)});
+        ${bindings.join("\n")}`;
+      return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };
+    },
+    load(url, context, next) {
+      if (!isFixture(url)) return next(url, context);
+      return { format: "module", source: stripTypeScriptTypes(source(path), { mode: "transform" }), shortCircuit: true };
+    },
   });
-  const exports = {};
-  const load = runInThisContext(`(function (require, exports) {\n${outputText}\n})`, { filename: path });
-  load((specifier) => {
-    const name = specifier.replace(/^(?:@\/server\/|\.\/)/, "");
-    assert.ok(Object.hasOwn(modules, name), `Unexpected import ${specifier}`);
-    return modules[name];
-  }, exports);
-  return exports;
+  try {
+    return await import(file.href);
+  } finally {
+    hooks.deregister();
+    fixtures.delete(id);
+  }
 }
 
 async function assertMutationResponse(
@@ -40,7 +62,7 @@ async function assertMutationResponse(
   };
   const schema = {
     objectives: {}, keyResults: {}, keyResultEditors: {}, okrCycles: {}, krCheckIns: {},
-    confidenceLevel: { enumValues: ["on_track"] },
+    confidenceLevel: { enumValues: ["on_track"] }, user: {},
   };
   const cycleLocks = [];
   const ledgerInserts = [];
@@ -123,7 +145,7 @@ async function assertMutationResponse(
     },
   };
   const modules = {
-    "drizzle-orm": { and() {}, eq() {}, isNull() {} },
+    "drizzle-orm": { and() {}, eq() {}, isNull() {}, isNotNull() {}, sql() {} },
     "next/server": { NextResponse: Response },
     "api-utils": {
       contextOr401: async () => context,
@@ -138,38 +160,45 @@ async function assertMutationResponse(
         return run(transaction);
       },
     }) },
-    notifications: { deliverNotificationEmails: async () => {}, resolveNotifications: async () => {} },
-    "okr-math": { calculateProgress: () => 0 },
+    notifications: { deliverNotificationEmails: async () => {}, resolveNotifications: async () => {}, notifyNewOwners: async () => [] },
+    "okr-math": await loadModule("server/okr-math.ts", {}),
     "org-access": access,
     objectives: {
       ...access,
+      assertActiveMembers: async () => {},
+      assertActiveTeam: async () => {},
+      assertConsistentGoal: () => {},
+      assertValidParent: async () => {},
       canManagePrivacy: () => true,
       canViewObjective: () => true,
       InputError,
+      isIsoDate: (value) => /^\d{4}-\d{2}-\d{2}$/.test(value),
       loadObjectiveAccessFacts: loadAccessFacts,
       parseObjectiveInput: () => ({}),
       parseKeyResultInput: ({ current }) => current === undefined ? {} : { current },
+      replaceKeyResultEditors: async () => {},
+      replaceObjectiveAccess: async () => {},
       visibleParentLink: async () => ({}),
     },
     people: { recordAudit: async () => {
       assert.equal(expectedError, undefined, "A rejected request must not insert an audit entry");
     } },
     reminders: { clearStaleRequests: async () => {} },
-    "request-context": {},
+    "request-context": { hasRole: () => true },
     schema,
   };
   modules["okr-mutations"] = {
-    ...loadModule("server/okr-mutations.ts", modules),
+    ...await loadModule("server/okr-mutations.ts", modules),
     recomputeKeyResultFromCheckIns: async () => ({ keyResult }),
     refreshObjectiveProgress: async () => {},
   };
-  modules.archive = loadModule("server/archive.ts", modules);
+  modules.archive = await loadModule("server/archive.ts", modules);
   if (action === "check-ins") {
-    modules["check-ins"] = loadModule("server/check-ins.ts", modules);
+    modules["check-ins"] = await loadModule("server/check-ins.ts", modules);
   }
 
   const path = `app/api/${entity}/[id]${action ? `/${action}` : ""}/route.ts`;
-  const route = loadModule(path, modules);
+  const route = await loadModule(path, modules);
   const request = new Request("https://example.test", { method, body: JSON.stringify(body) });
   const response = await route[method](request, { params: Promise.resolve({ id }) });
   assert.equal(transactionCount, 1);
@@ -265,17 +294,18 @@ for (const change of ["close", "archive"]) {
     const modules = {
       "drizzle-orm": orm,
       db: { getDb: () => db },
-      "okr-math": {},
-      schema: { okrCycles, objectives, keyResults },
+      "okr-math": await loadModule("server/okr-math.ts", {}),
+      schema: { okrCycles, objectives, keyResults, krCheckIns: {} },
       objectives: { InputError: Error },
       "org-access": {
+        canEditKeyResult: () => true,
         canEditObjective: () => true,
         loadAccessIndex: async () => ({ factsFor: () => ({}) }),
         viewerFromContext: () => ({}),
       },
     };
-    modules["okr-mutations"] = loadModule("server/okr-mutations.ts", modules);
-    const { loadArchivableObjective, archiveObjectiveAndKeyResults } = loadModule("server/archive.ts", modules);
+    modules["okr-mutations"] = await loadModule("server/okr-mutations.ts", modules);
+    const { loadArchivableObjective, archiveObjectiveAndKeyResults } = await loadModule("server/archive.ts", modules);
 
     try {
       await db.transaction(async (transaction) => {
