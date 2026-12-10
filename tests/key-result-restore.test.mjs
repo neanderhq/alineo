@@ -31,6 +31,7 @@ export const objectives = {
 export const objectiveAccess = Symbol('objective_access');
 export const companyMemberships = Symbol('company_memberships');
 export const teamMemberships = Symbol('team_memberships');
+export const teams = Symbol('teams');
 export const keyResultEditors = Symbol('key_result_editors');
 export const and = (...predicates) => (row) => predicates.every((predicate) => predicate(row));
 export const eq = (column, value) => (row) => column(row) === (typeof value === 'function' ? value(row) : value);
@@ -47,6 +48,10 @@ const transaction = {
           innerJoin(joinedTable, predicate) {
             if (table === keyResultEditors) {
               assert.equal(joinedTable, keyResults);
+              return this;
+            }
+            if (table === teamMemberships) {
+              assert.equal(joinedTable, teams);
               return this;
             }
             assert.equal(joinedTable, objectives);
