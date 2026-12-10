@@ -72,8 +72,8 @@ export async function lockInvitationMembership(transaction: Transaction, company
 }
 
 /** Joins the recipient if the invitation still matches their membership state. */
-export async function acceptInvitation(transaction: Transaction, invitation: typeof invitations.$inferSelect, userId: string) {
-  const membership = await lockInvitationMembership(transaction, invitation.companyId, eq(companyMemberships.userId, userId));
+export async function acceptInvitation(transaction: Transaction, invitation: typeof invitations.$inferSelect, userId: string,
+  membership: Awaited<ReturnType<typeof lockInvitationMembership>>) {
   if (!canAcceptInvitation(invitation.token, membership)) return false;
 
   const managers = await loadManagerMap(transaction, invitation.companyId);

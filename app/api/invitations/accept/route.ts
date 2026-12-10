@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { errorResponse, normalizeEmail, readJson } from "@/server/api-utils";
 import { cookieOptions, getSession } from "@/server/auth";
 import { getDb } from "@/server/db";
-import { acceptInvitation } from "@/server/people";
+import { acceptInvitation, lockInvitationMembership } from "@/server/people";
 import { companyMemberships, invitations } from "@/server/schema";
 
 export async function POST(request: Request) {
@@ -19,16 +19,18 @@ export async function POST(request: Request) {
 
   type Outcome = { error: string; status: number } | { error?: undefined; companyId: string };
   const outcome = await getDb().transaction(async (transaction): Promise<Outcome> => {
-    const [invitation] = await transaction.select().from(invitations)
-      .where(eq(invitations.token, token)).limit(1).for("update");
-    if (!invitation) return { error: "Invitation not found.", status: 404 };
-    if (normalizeEmail(session.user.email) !== invitation.email) {
-      return { error: `This invitation was sent to ${invitation.email}. Sign in with that email to accept it.`, status: 403 };
+    const [recipient]=await transaction.select({id:invitations.id,companyId:invitations.companyId,email:invitations.email})
+      .from(invitations).where(eq(invitations.token,token)).limit(1);
+    if (!recipient) return { error: "Invitation not found.", status: 404 };
+    if (normalizeEmail(session.user.email) !== recipient.email) {
+      return { error: `This invitation was sent to ${recipient.email}. Sign in with that email to accept it.`, status: 403 };
     }
+    const membership=await lockInvitationMembership(transaction,recipient.companyId,eq(companyMemberships.userId,session.user.id));
+    const [invitation] = await transaction.select().from(invitations).where(and(eq(invitations.id,recipient.id),
+      eq(invitations.token,token),eq(invitations.companyId,recipient.companyId),eq(invitations.email,recipient.email))).limit(1).for("update");
+    if (!invitation) return { error: "Invitation not found.", status: 404 };
     if (invitation.status === "accepted") {
       if (invitation.acceptedBy !== session.user.id) return { error: "This invitation has already been used.", status: 409 };
-      const [membership] = await transaction.select({ isActive: companyMemberships.isActive }).from(companyMemberships)
-        .where(and(eq(companyMemberships.companyId, invitation.companyId), eq(companyMemberships.userId, session.user.id))).limit(1);
       return membership?.isActive ? { companyId: invitation.companyId }
         : { error: "This invitation is no longer valid. Ask your admin for a new one.", status: 410 };
     }
@@ -39,7 +41,7 @@ export async function POST(request: Request) {
       }
       return { error: "This invitation has expired. Ask your admin to resend it.", status: 410 };
     }
-    if (!await acceptInvitation(transaction, invitation, session.user.id)) {
+    if (!await acceptInvitation(transaction, invitation, session.user.id, membership)) {
       await transaction.update(invitations).set({ status: "revoked" }).where(eq(invitations.id, invitation.id));
       return { error: "This invitation is no longer valid. Ask your admin for a new one.", status: 410 };
     }

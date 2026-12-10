@@ -122,26 +122,31 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       [revision,backup.company.id,inactive.userId]);
     const invitationFixture=join(directory,'invitation-rewind-backup.json');
     await writeFile(invitationFixture,JSON.stringify(invitationBackup),{mode:0o600});
+    async function membershipWaiters(required) {
+      for(let attempt=0;attempt<100;attempt++){
+        await db.query('SELECT pg_stat_clear_snapshot()');
+        const {rows:[row]}=await db.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%company_memberships%for update%'`);
+        if(row.waiting>=required)return true;
+        await pause(50);
+      }
+      return false;
+    }
     await db.query('BEGIN');
-    let waitForRestore;
+    let waitForRestore, resend;
     try {
       await db.query('UPDATE company_memberships SET invitation_revision=$1 WHERE company_id=$2 AND user_id=$3',
         [randomUUID(),backup.company.id,inactive.userId]);
       waitForRestore=restore(invitationFixture);
-      let waiting=false;
-      for(let attempt=0;attempt<100&&!waiting;attempt++){
-        await db.query('SELECT pg_stat_clear_snapshot()');
-        const {rows:[row]}=await db.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-          WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
-        waiting=row.waiting;
-        if(!waiting)await pause(50);
-      }
-      check(waiting,'Recovery waits for the pending membership edit');
+      check(await membershipWaiters(1),'Recovery waits for the pending membership edit');
+      resend=control.post('/api/invitations/'+invites[0].id+'/resend',{data:{},timeout:15000});
+      check(await membershipWaiters(2),'Resend waits for membership before it locks the invitation');
       await db.query('COMMIT');
     } finally {
       await db.query('ROLLBACK');
       await waitForRestore;
     }
+    check((await resend).status()===410,'A concurrent resend cannot renew the revoked link');
     const restoredAdmin=await signIn(admin.email,password);
     const recipient=await signIn(inactive.email,password);
     try {
