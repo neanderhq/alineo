@@ -6,15 +6,17 @@ import { deliverNotificationEmails, notifyNewOwners } from "@/server/notificatio
 import { keyResults, krCheckIns, objectives, okrCycles } from "@/server/schema";
 import { calculateProgress } from "@/server/okr-math";
 import { refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
+import { lockActiveGoalActor } from "@/server/org-access";
 import {
   assertActiveMembers,
+  canAssignKeyResultUsers,
   canEditObjective,
   canViewObjective,
   InputError,
   loadObjectiveAccessFacts,
   parseKeyResultInput,
   replaceKeyResultEditors,
-  viewerFromContext,
+  viewerFromChart,
 } from "@/server/objectives";
 import { recordAudit } from "@/server/people";
 
@@ -42,14 +44,19 @@ export async function POST(request: Request) {
     }
 
     const result = await getDb().transaction(async (transaction) => {
+      if (!await lockActiveGoalActor(transaction, context.companyId, actorId, true)) {
+        throw new InputError("Workspace membership is no longer active.", 403);
+      }
       const [row] = await transaction.select({ objective: objectives, cycleStatus: okrCycles.status, cycleStartDate: okrCycles.startDate, cycleEndDate: okrCycles.endDate })
         .from(objectives)
         .innerJoin(okrCycles, eq(okrCycles.id, objectives.cycleId))
         .where(and(eq(objectives.id, objectiveId), eq(objectives.companyId, context.companyId), isNull(objectives.archivedAt)))
+        .for("no key update", { of: objectives })
         .limit(1);
       if (!row) throw new InputError("Goal not found in this workspace.", 404);
-      const viewer = viewerFromContext(context);
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objectiveId, row.objective.ownerId);
+      const viewer = viewerFromChart(facts.chart, actorId);
+      if (!viewer) throw new InputError("Workspace membership is no longer active.", 403);
       if (!canViewObjective(row.objective, viewer, facts)) throw new InputError("Goal not found in this workspace.", 404);
       if (row.cycleStatus === "closed") throw new InputError("This cycle is closed; key results cannot be added.", 403);
       // Unowned legacy goals stay open to any member who can see them.
@@ -59,6 +66,9 @@ export async function POST(request: Request) {
       const ownerId = input.ownerId === undefined ? row.objective.ownerId : input.ownerId;
       if (ownerId) await assertActiveMembers(transaction, context.companyId, [ownerId], "The key result owner");
       await assertActiveMembers(transaction, context.companyId, input.editorIds ?? [], "Key result editors");
+      if (!canAssignKeyResultUsers(row.objective, viewer, facts, { ownerId, editorIds: input.editorIds })) {
+        throw new InputError("You do not have permission to grant access to this goal.", 403);
+      }
 
       const [created] = await transaction.insert(keyResults).values({
         companyId: context.companyId,

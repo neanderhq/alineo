@@ -75,7 +75,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/members/[i
       let action = "member_updated";
 
       if (typeof body.name === "string") {
-        const [account] = await transaction.select({ name: user.name }).from(user).where(eq(user.id, target.userId)).for("update");
+        const [account] = await transaction.select({ name: user.name }).from(user).where(eq(user.id, target.userId)).for("no key update");
         if (!account) throw new MemberUpdateError("Account not found.", 404);
         if (account.name !== body.name.trim()) {
           const [shared] = await transaction.select({ id: companyMemberships.id }).from(companyMemberships).where(and(
