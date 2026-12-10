@@ -4,7 +4,7 @@ import { isUuid } from "./api-utils";
 import { resolveNotifications } from "./notifications";
 import { canEditKeyResult, canViewObjective, InputError, isIsoDate, loadObjectiveAccessFacts, viewerFromContext } from "./objectives";
 import { calculateProgress } from "./okr-math";
-import { recomputeKeyResultFromCheckIns, todayWithinCycle } from "./okr-mutations";
+import { assertCycleAllowsCheckIn, lockCycleForMutation, recomputeKeyResultFromCheckIns, todayWithinCycle } from "./okr-mutations";
 import type { Transaction } from "./people";
 import type { RequestContext } from "./request-context";
 import { confidenceLevel, keyResultEditors, keyResults, krCheckIns, objectives, okrCycles } from "./schema";
@@ -75,8 +75,8 @@ export async function prepareCheckIn(
   lock = false,
 ) {
   const { keyResult, objective, cycle, facts } = await loadVisibleKeyResult(executor, context, id, lock);
-  if (cycle.status === "closed" || cycle.archivedAt) throw new InputError("This cycle is closed; check-ins are locked.", 403);
-  if (cycle.status !== "open") throw new InputError("Open the cycle before checking in on key results.", 403);
+  const cycleState = lock ? await lockCycleForMutation(executor, context.companyId, cycle.id) : cycle;
+  assertCycleAllowsCheckIn(cycleState);
   const editors = await executor.select({ userId: keyResultEditors.userId }).from(keyResultEditors)
     .where(eq(keyResultEditors.keyResultId, id));
   if (!canEditKeyResult(objective, keyResult, viewerFromContext(context), facts, editors.map(editor => editor.userId))) {

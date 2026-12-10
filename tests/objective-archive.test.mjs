@@ -90,12 +90,12 @@ test("goal archiving requires privacy permission and includes the goal's key res
   const { POST } = await import("../app/api/objectives/[id]/archive/route.ts");
   const { PATCH } = await import("../app/api/objectives/[id]/route.ts");
   const { loadArchivableObjective, loadEditableObjective } = await import("../server/archive.ts");
-  const { companyMemberships, keyResults, objectiveAccess, objectives } = await import("../server/schema.ts");
+  const { companyMemberships, keyResults, objectiveAccess, objectives, okrCycles } = await import("../server/schema.ts");
   const { canEditObjective, canManagePrivacy, loadObjectiveAccessFacts, viewerFromContext } = await import("../server/org-access.ts");
   assert.equal(loadEditableObjective, loadArchivableObjective);
   const goal = {
     id: "11111111-1111-4111-8111-111111111111",
-    companyId: context.companyId,
+    companyId: context.companyId, cycleId: "open-cycle",
     ownerId: owner.userId, createdBy: owner.userId, visibility: "restricted", version: 1, archivedAt: null,
   };
   const foreignGoal = { ...goal, id: "22222222-2222-4222-8222-222222222222", companyId: "other-company" };
@@ -110,6 +110,7 @@ test("goal archiving requires privacy permission and includes the goal's key res
   const initialUntouchedResults = untouchedResults.map((result) => ({ ...result }));
   const rows = new Map([
     [objectives, [goal, foreignGoal, unrelatedGoal]],
+    [okrCycles, [{ id: goal.cycleId, companyId: goal.companyId, status: "open", archivedAt: null }]],
     [keyResults, [...results, ...untouchedResults]],
     [companyMemberships, [editor, owner].map((member) => ({ ...member, companyId: goal.companyId }))],
     [objectiveAccess, [{ companyId: goal.companyId, objectiveId: goal.id, userId: editor.userId, permission: "editor" }]],
@@ -125,7 +126,13 @@ test("goal archiving requires privacy permission and includes the goal's key res
               selected = filterRows(selected, table, condition);
               return query;
             },
-            for: () => query,
+            for(mode, options) {
+              if (table === objectives && fields?.objective) {
+                assert.equal(mode, "no key update");
+                assert.equal(options.of, objectives);
+              }
+              return query;
+            },
             limit(count) {
               selected = selected.slice(0, count);
               return query;
