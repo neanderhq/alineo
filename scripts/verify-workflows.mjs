@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const api = {
   cycles: '/api/cycles',
@@ -49,6 +50,172 @@ async function createResult(actor, objectiveId, title, extra = {}) {
   return (await json(await actor.post('/api/key-results', {
     data: { objectiveId, title, metricType: 'numeric', direction: 'increasing', baseline: 0, target: 100, ...extra },
   }), 201)).keyResult;
+}
+
+async function waitForRowLock(db) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    await db.query('SELECT pg_stat_clear_snapshot()');
+    const { rows: [row] } = await db.query(`
+      SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+        AND wait_event_type='Lock' AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
+    if (row.waiting) return true;
+    await delay(20);
+  }
+  return false;
+}
+
+async function verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId }) {
+  for (const method of ['post', 'patch']) {
+    const goal = await createGoal(admin, cycleId, 'Assignment privacy ' + method, {
+      visibility: 'restricted', viewerIds: [managerId], editorIds: [memberId],
+    });
+    const result = await createResult(admin, goal.id, 'Existing result');
+    const path = '/api/key-results' + (method === 'patch' ? '/' + result.id : '');
+    const data = method === 'patch'
+      ? { version: result.version, ownerId: managerId, editorIds: [managerId] }
+      : { objectiveId: goal.id, title: 'New result', metricType: 'numeric', direction: 'increasing',
+          baseline: 0, target: 100, ownerId: managerId, editorIds: [managerId] };
+    let pending;
+    await db.query('BEGIN');
+    try {
+      // Keep the matching goal row locked until the removal of the independent grant commits.
+      await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE', [goal.id]);
+      await db.query('DELETE FROM objective_access WHERE objective_id=$1 AND user_id=$2', [goal.id, managerId]);
+      pending = member[method](path, { data });
+      if (method === 'post') {
+        assert.equal(await waitForRowLock(db), true, 'Creation must wait for the goal privacy change');
+      } else {
+        await delay(100);
+        await db.query('SELECT id FROM key_results WHERE id=$1 FOR UPDATE NOWAIT', [result.id]);
+      }
+      await db.query('COMMIT');
+      const response = await pending;
+      assert.match((await json(response, 403)).error, /grant access/);
+    } finally {
+      await db.query('ROLLBACK');
+      await pending;
+    }
+    const { rows } = await db.query(`
+      SELECT r.id,r.owner_id,r.version,count(e.user_id)::int AS editors
+      FROM key_results r LEFT JOIN key_result_editors e ON e.key_result_id=r.id
+      WHERE r.objective_id=$1 GROUP BY r.id`, [goal.id]);
+    assert.deepEqual(rows, [{ id: result.id, owner_id: adminId, version: result.version, editors: 0 }]);
+  }
+
+  const goal = await createGoal(admin, cycleId, 'Concurrent goal archive', { editorIds: [memberId] });
+  const result = await createResult(admin, goal.id, 'Result with concurrent assignment');
+  const updatedGoal = (await db.query('SELECT version FROM objectives WHERE id=$1',[goal.id])).rows[0];
+  let archive, assignment;
+  await db.query('BEGIN');
+  try {
+    await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE',[goal.id]);
+    archive = admin.patch('/api/objectives/'+goal.id,{data:{version:updatedGoal.version,archived:true}});
+    assert.equal(await waitForRowLock(db),true,'Archival must reach the goal before the concurrent assignment');
+    assignment = member.patch('/api/key-results/'+result.id,{data:{version:result.version,ownerId:managerId}});
+    await delay(100);
+  } finally {
+    await db.query('COMMIT');
+  }
+  const [archived, assigned] = await Promise.all([archive,assignment]);
+  assert.equal(archived.status(),200,await archived.text());
+  assert.ok([200,404].includes(assigned.status()),await assigned.text());
+  const {rows:[saved]} = await db.query('SELECT archived_at,owner_id FROM key_results WHERE id=$1',[result.id]);
+  assert.ok(saved.archived_at);
+  assert.equal(saved.owner_id,assigned.status()===200?managerId:adminId);
+}
+
+async function verifyAssignmentAfterTeamRevocation({db,admin,member,cycleId}) {
+  const {team}=await json(await admin.post('/api/teams',{data:{name:'Private assignment team',leadUserId:managerId}}),201);
+  const goal=await createGoal(admin,cycleId,'Team-scoped assignment',{visibility:'team',teamId:team.id,editorIds:[memberId]});
+  const result=await createResult(admin,goal.id,'Protected team result');
+  let pending;
+  await db.query('BEGIN');
+  try {
+    await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[team.id]);
+    await db.query('DELETE FROM team_memberships WHERE team_id=$1 AND user_id=$2',[team.id,managerId]);
+    pending=member.patch('/api/key-results/'+result.id,{data:{version:result.version,ownerId:managerId}});
+    assert.equal(await waitForRowLock(db),true,'Assignment waits for the team roster change');
+    await db.query('COMMIT');
+  } finally {
+    await db.query('ROLLBACK');
+  }
+  assert.match((await json(await pending,403)).error,/grant access/);
+  const {rows:[current]}=await db.query('SELECT owner_id,version FROM key_results WHERE id=$1',[result.id]);
+  assert.deepEqual(current,{owner_id:result.ownerId,version:result.version});
+}
+
+async function verifyResultCreationDuringMemberChange({ db, admin, cycleId }) {
+  const { company } = await json(await admin.get('/api/workspace'));
+  const userId = randomUUID();
+  const membershipId = randomUUID();
+  await db.query('INSERT INTO "user" (id,name,email) VALUES($1,$2,$3)',[userId,'Assignment fixture',userId+'@example.invalid']);
+  await db.query('INSERT INTO company_memberships(id,company_id,user_id) VALUES($1,$2,$3)',[membershipId,company.id,userId]);
+  const goal = await createGoal(admin,cycleId,'Goal reassignment fixture',{ownerId:userId});
+  let deactivation, creation;
+  await db.query('BEGIN');
+  try {
+    await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE',[goal.id]);
+    deactivation = admin.patch('/api/members/'+membershipId,{data:{
+      name:'Renamed assignment fixture',isActive:false,reassignToUserId:managerId,
+    }});
+    assert.equal(await waitForRowLock(db),true,'Deactivation must reach the locked goal');
+    await db.query('SELECT id FROM "user" WHERE id=$1 FOR KEY SHARE NOWAIT',[userId]);
+    creation = admin.post('/api/key-results',{data:{
+      objectiveId:goal.id,title:'Concurrent result',metricType:'numeric',direction:'increasing',baseline:0,target:100,
+    }});
+  } finally {
+    await db.query('COMMIT');
+  }
+  assert.equal((await deactivation).status(),200);
+  const result = (await json(await creation,201)).keyResult;
+  assert.equal(result.ownerId,managerId);
+  const {rows:[formerOwner]} = await db.query(`
+    SELECT m.is_active,u.name FROM company_memberships m JOIN "user" u ON u.id=m.user_id WHERE m.id=$1
+  `,[membershipId]);
+  assert.deepEqual(formerOwner,{is_active:false,name:'Renamed assignment fixture'});
+}
+
+async function verifyAssignmentsAfterActorChange({ db, admin, manager, cycleId }) {
+  const { company } = await json(await admin.get('/api/workspace'));
+  const access = async (role, active) => db.query(
+    'UPDATE company_memberships SET role=$3,is_active=$4 WHERE company_id=$1 AND user_id=$2',
+    [company.id,managerId,role,active],
+  );
+  try {
+    for (const action of ['create','assign','restore']) {
+      const goal = await createGoal(admin,cycleId,'Fresh actor '+action,{visibility:'restricted',editorIds:[managerId]});
+      const current = await createResult(admin,goal.id,'Original result');
+      if (action==='restore') {
+        const retained = await json(await admin.patch('/api/key-results/'+current.id,{
+          data:{version:current.version,editorIds:[memberId]},
+        }));
+        await json(await admin.patch('/api/key-results/'+current.id,{data:{version:retained.keyResult.version,archived:true}}));
+      }
+      const before = (await db.query('SELECT id,owner_id,archived_at,version FROM key_results WHERE objective_id=$1',[goal.id])).rows;
+      await access('admin',true);
+      let pending;
+      await db.query('BEGIN');
+      try {
+        await db.query('SELECT id FROM company_memberships WHERE company_id=$1 AND user_id=$2 FOR UPDATE',
+          [company.id,managerId]);
+        if (action==='create') pending=manager.post('/api/key-results',{data:{
+          objectiveId:goal.id,title:'Denied result',ownerId:memberId,metricType:'numeric',direction:'increasing',baseline:0,target:100,
+        }});
+        if (action==='assign') pending=manager.patch('/api/key-results/'+current.id,{data:{version:current.version,ownerId:memberId}});
+        if (action==='restore') pending=manager.post('/api/key-results/'+current.id+'/restore');
+        assert.equal(await waitForRowLock(db),true,action+' must wait for the membership change');
+        await access('manager',action!=='restore');
+      } finally {
+        await db.query('COMMIT');
+      }
+      const response=await pending;
+      assert.equal(response.status(),403,await response.text());
+      const after=(await db.query('SELECT id,owner_id,archived_at,version FROM key_results WHERE objective_id=$1',[goal.id])).rows;
+      assert.deepEqual(after,before);
+    }
+  } finally {
+    await access('manager',true);
+  }
 }
 
 const historyPath = id => '/api/key-results/' + id + '/check-ins';
@@ -458,6 +625,11 @@ export async function verifyWorkflows({ browser, origin, admin, manager, member,
   const unchanged = (await db.query('SELECT team_id,description,version FROM objectives WHERE id=$1', [teamGoal.id])).rows[0];
   assert.deepEqual(unchanged, { team_id: assigned.id, description: edited.description, version: edited.version });
   console.log('PASS: ordinary goal edits accept the current team UUID in either letter case.');
+  await verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId: cycle.id });
+  await verifyAssignmentAfterTeamRevocation({ db, admin, member, cycleId: cycle.id });
+  await verifyResultCreationDuringMemberChange({ db, admin, cycleId: cycle.id });
+  await verifyAssignmentsAfterActorChange({ db, admin, manager, cycleId: cycle.id });
+  console.log('PASS: a key result assignment waits for goal privacy changes and uses the committed access list.');
 
   console.log('PASS: selected OKR workflows; direct-report queue and in-app deduplication; private report views and scoped CSV; atomic, replay-safe batch check-ins; measured desktop/mobile and keyboard recovery.');
 }
