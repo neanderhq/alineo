@@ -24,7 +24,7 @@ async function loadModule(path, modules) {
     && new URL(url).searchParams.get("cycleFixture") === id;
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      if (!isFixture(context.parentURL)) return next(specifier, context);
+      if (!isFixture(context.parentURL) || specifier === "node:timers/promises") return next(specifier, context);
       const name = specifier.replace(/^(?:@\/server\/|\.\/)/, "");
       assert.ok(Object.hasOwn(modules, name), `Unexpected import ${specifier}`);
       const bindings = Object.keys(modules[name]).map((key) => `export const ${key} = dependency.${key};`);
@@ -140,6 +140,7 @@ async function assertMutationResponse(
     canEditObjective: () => true,
     canManagePrivacy: () => true,
     canUpdateObjectivePrivacy: () => true,
+    lockActiveGoalActor: async () => true,
     viewerFromContext: () => ({}),
     loadAccessIndex: async () => {
       const facts = await loadAccessFacts();
@@ -167,6 +168,7 @@ async function assertMutationResponse(
     "org-access": access,
     objectives: {
       ...access,
+      canAssignKeyResultUsers: () => true,
       assertActiveMembers: async () => {},
       assertActiveTeam: async () => {},
       assertConsistentGoal: () => {},
@@ -176,6 +178,7 @@ async function assertMutationResponse(
       InputError,
       isIsoDate: (value) => /^\d{4}-\d{2}-\d{2}$/.test(value),
       loadObjectiveAccessFacts: loadAccessFacts,
+      viewerFromChart: () => ({}),
       parseObjectiveInput: () => ({}),
       parseKeyResultInput: ({ current }) => current === undefined ? {} : { current },
       replaceKeyResultEditors: async () => {},

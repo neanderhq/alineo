@@ -1,4 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { setTimeout as delay } from "node:timers/promises";
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse, isUuid, readJson } from "@/server/api-utils";
 import { getDb } from "@/server/db";
@@ -6,8 +7,10 @@ import { deliverNotificationEmails, notifyNewOwners } from "@/server/notificatio
 import { keyResultEditors, keyResults, krCheckIns, objectives, okrCycles } from "@/server/schema";
 import { calculateProgress } from "@/server/okr-math";
 import { assertCycleAllowsCheckIn, assertCycleNotClosed, lockCycleForMutation, recomputeKeyResultFromCheckIns, refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
+import { lockActiveGoalActor } from "@/server/org-access";
 import {
   assertActiveMembers,
+  canAssignKeyResultUsers,
   canEditKeyResult,
   canEditObjective,
   canViewObjective,
@@ -15,9 +18,11 @@ import {
   loadObjectiveAccessFacts,
   parseKeyResultInput,
   replaceKeyResultEditors,
-  viewerFromContext,
+  viewerFromChart,
 } from "@/server/objectives";
 import { recordAudit } from "@/server/people";
+
+const assignmentBusy = Symbol("goal assignment is busy");
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const context = await contextOr401(request);
@@ -34,15 +39,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const actorId = context.session.user.id;
   const actorName = context.session.user.name || "Someone";
-  const viewer = viewerFromContext(context);
   try {
     const input = parseKeyResultInput(body);
     const archiving = body.archived === true;
     const changedKeys = Object.keys(input);
     if (!archiving && !changedKeys.length) return errorResponse("Provide a change to save.", 400);
     const checkInOnly = !archiving && changedKeys.every((key) => key === "current");
+    const changesAssignments = input.ownerId !== undefined || input.editorIds !== undefined;
 
-    const result = await getDb().transaction(async (transaction) => {
+    const update = () => getDb().transaction(async (transaction) => {
+      if (!await lockActiveGoalActor(transaction, context.companyId, actorId, changesAssignments)) {
+        throw new InputError("Workspace membership is no longer active.", 403);
+      }
       let notified: string[] = [];
       const [row] = await transaction.select({ keyResult: keyResults, objective: objectives, cycleStatus: okrCycles.status, cycleStartDate: okrCycles.startDate, cycleEndDate: okrCycles.endDate })
         .from(keyResults)
@@ -57,8 +65,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         .for("update", { of: keyResults })
         .limit(1);
       if (!row) throw new InputError("Key result not found in this workspace.", 404);
-      const { keyResult, objective } = row;
+      const { keyResult } = row;
+      let { objective } = row;
+      if (changesAssignments) {
+        // Archival locks the goal first. Release the key result before retrying if the goal is locked.
+        const [currentObjective] = await transaction.select().from(objectives).where(and(
+          eq(objectives.id, objective.id), eq(objectives.companyId, context.companyId), isNull(objectives.archivedAt),
+        )).for("no key update", { of: objectives, skipLocked: true }).limit(1);
+        if (!currentObjective) return assignmentBusy;
+        objective = currentObjective;
+      }
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objective.id, objective.ownerId);
+      const viewer = viewerFromChart(facts.chart, actorId);
+      if (!viewer) throw new InputError("Workspace membership is no longer active.", 403);
       if (!canViewObjective(objective, viewer, facts)) throw new InputError("Key result not found in this workspace.", 404);
       const cycleState = archiving || input.current !== undefined
         ? await lockCycleForMutation(transaction, context.companyId, objective.cycleId)
@@ -75,15 +94,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const krEditors = await transaction.select({ userId: keyResultEditors.userId }).from(keyResultEditors).where(eq(keyResultEditors.keyResultId, id));
+      const existingEditorIds = new Set(krEditors.map((editor) => editor.userId));
       const goalEditor = canEditObjective(objective, viewer, facts);
       const unowned = !objective.ownerId && !keyResult.ownerId;
       // Named key result editors may only check in; content edits need the owner, their managers or a goal editor.
-      const canCheckIn = canEditKeyResult(objective, keyResult, viewer, facts, krEditors.map((editor) => editor.userId));
+      const canCheckIn = canEditKeyResult(objective, keyResult, viewer, facts, existingEditorIds);
       const canEditContent = canEditKeyResult(objective, keyResult, viewer, facts, []);
       if (checkInOnly ? !canCheckIn : !canEditContent) {
         throw new InputError("You do not have permission to update this key result.", 403);
       }
-      if ((input.ownerId !== undefined || input.editorIds !== undefined) && !(goalEditor || unowned)) {
+      if (changesAssignments && !(goalEditor || unowned)) {
         throw new InputError("Only goal owners, editors, managers and admins can reassign key results.", 403);
       }
 
@@ -105,6 +125,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
       if (input.ownerId) await assertActiveMembers(transaction, context.companyId, [input.ownerId], "The key result owner");
       if (input.editorIds) await assertActiveMembers(transaction, context.companyId, input.editorIds, "Key result editors");
+      if (!canAssignKeyResultUsers(objective, viewer, facts, {
+        ownerId: input.ownerId === keyResult.ownerId ? undefined : input.ownerId,
+        editorIds: input.editorIds?.filter((editorId) => !existingEditorIds.has(editorId)),
+      })) {
+        throw new InputError("You do not have permission to grant access to this goal.", 403);
+      }
 
       const next = {
         baseline: input.baseline ?? Number(keyResult.baseline),
@@ -187,6 +213,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       return { keyResult: updated, notified };
     });
+    let result = await update();
+    for (const wait of [20, 40, 80, 160, 320]) {
+      if (result !== assignmentBusy) break;
+      await delay(wait);
+      result = await update();
+    }
+    if (result === assignmentBusy) return errorResponse("The goal is being updated. Try again shortly.", 409);
     if (isResponse(result)) return result;
     await deliverNotificationEmails(result.notified);
     return NextResponse.json({ keyResult: result.keyResult });
