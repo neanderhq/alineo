@@ -247,23 +247,25 @@ try {
       company_id: member.companyId, user_id: member.userId, revision: member.invitationRevision,
       binding: invitationRevisionBinding(member.invitationRevision),
     }));
+  const invalidatedBindings = new Set();
+  const bindingKey = (companyId, email, binding) => JSON.stringify([companyId, email.toLowerCase(), binding]);
   if (restoredBindings.length) {
-    // A revision rewind must not revive an invitation outside this backup.
-    const snapshotTokens = invitations.map(inv => ({ id: inv.id, company_id: inv.companyId, token: inv.token }));
-    await client.query(`
-      UPDATE invitations invitation SET status='revoked'
-      FROM jsonb_to_recordset($1::jsonb) AS target(company_id uuid, user_id text, revision uuid, binding text)
-      JOIN "user" recipient ON recipient.id=target.user_id
-      LEFT JOIN company_memberships current ON current.company_id=target.company_id AND current.user_id=target.user_id
-      WHERE invitation.company_id=target.company_id AND invitation.email=lower(recipient.email)
-        AND invitation.status IN ('pending','expired')
-        AND split_part(invitation.token,'.',2)=target.binding
-        AND (current.invitation_revision IS DISTINCT FROM target.revision OR current.is_active)
-        AND NOT EXISTS (
-          SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS saved(id uuid, company_id uuid, token text)
-          WHERE saved.company_id=invitation.company_id AND saved.id=invitation.id AND saved.token=invitation.token
-        )
-    `,[JSON.stringify(restoredBindings),JSON.stringify(snapshotTokens)]);
+    // In-place recovery preserves membership revocations that happened after this backup.
+    const { rows } = await client.query(`
+      WITH invalidated AS (
+        SELECT target.company_id, lower(recipient.email) AS email, target.binding
+        FROM jsonb_to_recordset($1::jsonb) AS target(company_id uuid, user_id text, revision uuid, binding text)
+        JOIN "user" recipient ON recipient.id=target.user_id
+        JOIN company_memberships current ON current.company_id=target.company_id AND current.user_id=target.user_id
+        WHERE current.invitation_revision IS DISTINCT FROM target.revision OR current.is_active
+      ), revoked AS (
+        UPDATE invitations invitation SET status='revoked' FROM invalidated
+        WHERE invitation.company_id=invalidated.company_id AND invitation.email=invalidated.email
+          AND invitation.status IN ('pending','expired')
+          AND split_part(invitation.token,'.',2)=invalidated.binding
+      ) SELECT company_id,email,binding FROM invalidated
+    `,[JSON.stringify(restoredBindings)]);
+    for (const row of rows) invalidatedBindings.add(bindingKey(row.company_id,row.email,row.binding));
   }
 
   // 3. Restore Company Memberships (Pass 1 - Unlinked hierarchy to satisfy foreign keys)
@@ -665,6 +667,10 @@ try {
   // 14. Restore Invitations
   let invitationsRestored = 0;
   for (const inv of invitations) {
+    const savedStatus = inv.status || "pending";
+    const invalidated = invalidatedBindings.has(bindingKey(inv.companyId,inv.email,inv.token.split(".")[1]));
+    const savedOpen = ["pending","expired"].includes(savedStatus);
+    const restoredStatus = invalidated && savedOpen ? "revoked" : savedStatus;
 
     let teamId = inv.teamId || null;
     if (teamId) {
@@ -702,12 +708,12 @@ try {
          email_delivery_status = EXCLUDED.email_delivery_status,
          email_error = EXCLUDED.email_error
        WHERE invitations.company_id = EXCLUDED.company_id AND invitations.token = EXCLUDED.token
-         AND NOT (invitations.status IN ('accepted','revoked') AND EXCLUDED.status IN ('pending','expired'))`,
+         AND NOT (invitations.status IN ('accepted','revoked') AND $18::boolean)`,
       [
         inv.id, inv.companyId, inv.email, inv.name || "", inv.role || "member",
-        teamId, managerId, inv.jobTitle || "", inv.token, inv.status || "pending",
+        teamId, managerId, inv.jobTitle || "", inv.token, restoredStatus,
         inv.invitedBy, acceptedBy, inv.expiresAt, inv.acceptedAt || null,
-        inv.emailDeliveryStatus || "pending", inv.emailError || null, inv.createdAt || null
+        inv.emailDeliveryStatus || "pending", inv.emailError || null, inv.createdAt || null, savedOpen
       ]
     );
     invitationsRestored++;

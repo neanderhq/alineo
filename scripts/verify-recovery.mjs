@@ -100,7 +100,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const revision=randomUUID();
     const invitationBackup=structuredClone(backup);
     invitationBackup.companyMemberships.find(m=>m.userId===inactive.userId).invitationRevision=revision;
-    const invites=['expired','accepted','revoked'].map(status=>({
+    const invites=['expired','accepted','revoked','pending'].map(status=>({
       id:randomUUID(),companyId:backup.company.id,email:inactive.email,name:inactive.name,
       role:'admin',token:createInvitationToken(revision),invitedBy:admin.userId,status,
       expiresAt:new Date(Date.now()+(status==='expired'?-60_000:60_000)).toISOString(),
@@ -129,9 +129,9 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
         'An expired invitation outside the restored backup cannot be resent');
       for(const invite of invites.slice(1)){
         check((await recipient.post('/api/invitations/accept',{data:{token:invite.token}})).status()===410,
-          'A terminal invitation cannot restore access after a rewind');
+          'An invitation invalidated after the backup cannot restore access');
         const saved=(await db.query('SELECT status,accepted_by FROM invitations WHERE id=$1',[invite.id])).rows[0];
-        assert.deepEqual(saved,{status:invite.status,accepted_by:invite.acceptedBy});
+        assert.deepEqual(saved,{status:invite.status==='pending'?'revoked':invite.status,accepted_by:invite.acceptedBy});
       }
       check((await recipient.get('/api/workspace')).status()===403,'The restored recipient is still inactive');
     } finally {
