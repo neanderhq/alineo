@@ -318,6 +318,9 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
       && mail.Content.Simple.Subject.Data==='Choose your Alineo password').length;
     assert.equal(passwordMailCount(acceptedEnrollment),1);
     assert.equal(passwordMailCount(limitedEnrollment),0);
+    await read(await post(member,origin,'/api/recovery-link',{email:limitedEnrollment}));
+    await read(await post(member,origin,'/api/auth/request-password-reset',{email:limitedEnrollment}));
+    assert.equal(passwordMailCount(limitedEnrollment),0,'Pending identities cannot use the recovery reserve');
     const memberUid=(await fixtureAuth().getUserByEmail(memberEmail)).uid;
     const memberMailKey='alineo.password-mail:'+createHash('sha256').update(memberUid).digest('hex');
     await db.query("UPDATE verification SET expires_at=now()-interval '1 second' WHERE id=$1",[memberMailKey]);

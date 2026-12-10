@@ -71,7 +71,7 @@ const passwordMailBudget = "alineo.password-mail";
 const passwordMailSenderLimit = 24;
 const passwordMailRecoveryReserve = 8;
 
-async function reservePasswordMail(uid: string, purpose: "enrollment" | "recovery") {
+async function reservePasswordMail(uid: string, email: string, purpose: "enrollment" | "recovery") {
   const recipientKey = `${passwordMailBudget}:${createHash("sha256").update(uid).digest("hex")}`;
   return getDb().transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${passwordMailBudget},0))`);
@@ -80,8 +80,13 @@ async function reservePasswordMail(uid: string, purpose: "enrollment" | "recover
     `);
     if (rows.some(row => row.id === recipientKey)) return false;
     const used = Number(rows.find(row => row.id === passwordMailBudget)?.value ?? 0);
-    const limit = purpose === "enrollment" ? passwordMailSenderLimit - passwordMailRecoveryReserve : passwordMailSenderLimit;
-    if (used >= limit) return false;
+    const limit = passwordMailSenderLimit - passwordMailRecoveryReserve;
+    if (used >= passwordMailSenderLimit) return false;
+    if (used >= limit) {
+      if (purpose !== "recovery") return false;
+      const bound = await tx.execute(sql`SELECT 1 FROM "user" WHERE managed_uid=${uid} AND lower(email)=${email} LIMIT 1`);
+      if (!bound.rows.length) return false;
+    }
     await tx.execute(sql`DELETE FROM verification WHERE id IN (
       SELECT id FROM verification WHERE identifier=${passwordMailBudget} AND expires_at<=now() LIMIT 24
     )`);
@@ -102,7 +107,7 @@ export async function sendPasswordReset(email: string, purpose: "enrollment" | "
   try {
     const auth = tenantAuth();
     const recipient = await auth.getUserByEmail(email);
-    if (recipient.disabled || !await reservePasswordMail(recipient.uid, purpose)) return;
+    if (recipient.disabled || !await reservePasswordMail(recipient.uid, email, purpose)) return;
     const local = usesLocalAuthFixture();
     const code = local
       ? new URL(await auth.generatePasswordResetLink(email)).searchParams.get("oobCode")
