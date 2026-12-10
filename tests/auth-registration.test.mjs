@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const existingEmail = 'existing@example.test';
 const origin = 'https://alineo.example.test';
@@ -43,9 +44,11 @@ test('registration returns the same verification response for unused addresses a
     else process.env.ALINEO_APP_URL = previousOrigin;
   });
   const route = new URL('../app/api/auth/[...all]/route.ts', import.meta.url);
+  const routePath = fileURLToPath(route);
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (context.parentURL === route.href && !specifier.startsWith('node:')) {
+      const fromRoute = context.parentURL?.startsWith('file:') && fileURLToPath(context.parentURL) === routePath;
+      if (fromRoute && !specifier.startsWith('node:')) {
         return { url: import.meta.url, shortCircuit: true };
       }
       return nextResolve(specifier, context);
