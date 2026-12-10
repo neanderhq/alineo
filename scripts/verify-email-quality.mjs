@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { enableFixtureSchedule } from './native-fixtures.mjs';
 
 const companyId = 'a11e0000-0000-4000-8000-000000000001';
 const cycleId = 'b11e0000-0000-4000-8000-000000000001';
@@ -12,9 +13,9 @@ const longTitle = 'W'.repeat(220) + ' <tag> 東京 & café';
 const mainOrigin = origin => new URL('/dashboard/goals', origin).href;
 
 async function json(response, status) {
-  const body = await response.json();
-  assert.equal(response.status(), status, JSON.stringify(body));
-  return body;
+  const body = await response.text();
+  assert.equal(response.status(), status, `${new URL(response.url()).pathname}: ${body}`);
+  return JSON.parse(body);
 }
 
 export async function verifyEmailQuality({ browser, origin, db, fixtures, admin, member, manager, stranger, restart }) {
@@ -146,7 +147,10 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
   await db.query("UPDATE key_results SET due_date=$1,last_check_in_at=now()-interval '40 days' WHERE id=$2", [earlier.toISOString().slice(0,10), keyResult.id]);
   const start = fixtures.inbox.length;
   assert.equal((await send(member, '/api/reminders/sweep', {})).status(), 403);
-  await json(await send(admin, '/api/reminders/sweep', { enableDaily:true }), 200);
+  assert.equal((await send(admin, '/api/reminders/sweep', { enableDaily:true })).status(),403);
+  const setupSchedule=await enableFixtureSchedule(origin);
+  assert.equal(setupSchedule.status,200,await setupSchedule.clone().text());
+  assert.equal((await setupSchedule.json()).status,'enabled');
   const schedule = [...fixtures.schedules.values()].at(-1);
   const { token } = JSON.parse(schedule.Target.Input);
   const sweep = () => admin.post('/api/reminders/sweep', { headers:{ authorization:'Bearer '+token } });
