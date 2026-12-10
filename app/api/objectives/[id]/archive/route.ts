@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
-import { archiveObjectiveAndKeyResults, loadEditableObjective } from "@/server/archive";
+import { archiveObjectiveAndKeyResults, loadArchivableObjective } from "@/server/archive";
 import { recordAudit } from "@/server/people";
 import { clearStaleRequests } from "@/server/reminders";
 
@@ -12,7 +12,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (isResponse(context)) return context;
   const { id } = await params;
   try {
-    const objective = await loadEditableObjective(context, id);
+    const objective = await loadArchivableObjective(context, id);
     await getDb().transaction(async (transaction) => {
       await archiveObjectiveAndKeyResults(transaction, objective.id);
       await recordAudit(transaction, {
