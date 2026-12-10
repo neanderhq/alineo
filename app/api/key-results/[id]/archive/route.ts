@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
-import { loadEditableKeyResult } from "@/server/archive";
+import { loadArchivableKeyResult } from "@/server/archive";
 import { refreshObjectiveProgress } from "@/server/okr-mutations";
 import { recordAudit } from "@/server/people";
 import { clearStaleRequests } from "@/server/reminders";
@@ -15,8 +15,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (isResponse(context)) return context;
   const { id } = await params;
   try {
-    const keyResult = await loadEditableKeyResult(context, id);
     await getDb().transaction(async (transaction) => {
+      const keyResult = await loadArchivableKeyResult(transaction, context, id);
       await transaction.update(keyResults).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(keyResults.id, keyResult.id));
       await refreshObjectiveProgress(transaction, keyResult.objectiveId, context.companyId);
       await recordAudit(transaction, {
