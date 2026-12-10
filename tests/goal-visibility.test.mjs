@@ -56,8 +56,8 @@ test("archived teams do not grant queue or mention eligibility", async () => {
 
   const companyId = "workspace";
   const otherCompanyId = "other-workspace";
-  const reviewer = { userId: "reviewer", role: "manager", managerId: null, isActive: true };
-  const owner = { userId: "owner", role: "member", managerId: reviewer.userId, isActive: true };
+  const reviewer = { queueMemberId: "reviewer-membership", userId: "reviewer", role: "manager", managerId: null, isActive: true };
+  const owner = { queueMemberId: "owner-membership", userId: "owner", role: "member", managerId: reviewer.userId, isActive: true };
   const goal = { id: "goal", teamId: "team", ownerId: null, createdBy: owner.userId, visibility: "team" };
   const result = { id: "result", ownerId: owner.userId, confidence: "on_track", createdAt: new Date(0) };
   const goalTeam = { id: goal.teamId, companyId, archivedAt: null };
@@ -86,7 +86,7 @@ test("archived teams do not grant queue or mention eligibility", async () => {
                   { ...reviewer, companyId: otherCompanyId, companyName: "Other workspace" },
                   { ...reviewer, companyId, companyName: "Workspace" },
                 ]
-              : fields.managerId ? [reviewer, owner] : [reviewer],
+              : fields.managerId || fields.queueMemberId ? [reviewer, owner] : [reviewer],
             key_results: fields.goal
               ? [{ result, goal, ownerId: result.ownerId, cadence: "weekly" }]
               : [{ objectiveId: goal.id, ownerId: result.ownerId }],
