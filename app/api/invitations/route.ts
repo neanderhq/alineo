@@ -8,6 +8,7 @@ import {
   expireStaleInvitations,
   invitationExpiry,
   isRole,
+  lockInvitationMembership,
   recordAudit,
 } from "@/server/people";
 import { hasRole } from "@/server/request-context";
@@ -80,17 +81,13 @@ export async function POST(request: Request) {
     if (!manager) return errorResponse("Manager must be an active workspace member.", 400);
   }
 
-  const [existingMember] = await database.select({ isActive: companyMemberships.isActive })
-    .from(companyMemberships)
-    .innerJoin(user, eq(user.id, companyMemberships.userId))
-    .where(and(eq(companyMemberships.companyId, context.companyId), eq(sql`lower(${user.email})`, email)))
-    .limit(1);
-  if (existingMember?.isActive) return errorResponse("This person is already an active member of the workspace.", 409);
-
   await expireStaleInvitations(context.companyId);
   const created = await database.transaction(async (transaction) => {
     // Serialise invites for the same address so two admins cannot create duplicate pending invitations.
     await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${`invite:${context.companyId}:${email}`}))`);
+    const membership = await lockInvitationMembership(transaction, context.companyId, eq(sql`lower(${user.email})`, email));
+    if (membership?.isActive) return { activeMember: true } as const;
+
     const [pending] = await transaction.select({ id: invitations.id }).from(invitations).where(and(
       eq(invitations.companyId, context.companyId),
       eq(invitations.email, email),
@@ -107,7 +104,7 @@ export async function POST(request: Request) {
       teamId,
       managerId,
       jobTitle,
-      token: createInvitationToken(),
+      token: createInvitationToken(membership?.revision),
       invitedBy: context.session.user.id,
       expiresAt: invitationExpiry(),
     }).returning();
@@ -123,6 +120,7 @@ export async function POST(request: Request) {
     return invitation;
   });
   if (!created) return errorResponse("This email already has a pending invitation. Resend it instead.", 409);
+  if ("activeMember" in created) return errorResponse("This person is already an active member of the workspace.", 409);
 
   const delivery = await deliverInvitation(request, created, context.companyName, context.session.user);
   if (!delivery) return errorResponse("Invitation is no longer available.", 409);

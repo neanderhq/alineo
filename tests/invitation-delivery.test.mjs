@@ -61,12 +61,19 @@ test('invitation entry points share the delivery budget and skip limited sends',
         sender_count: dailyAttempts.length,
       }] };
     },
-    select: () => ({ from: () => ({ where: condition => ({ for: () => {
-      const [id, companyId, token] = dialect.sqlToQuery(condition).params;
-      const row = invitations.get(id);
-      if (!row || row.companyId !== companyId || (token !== undefined && row.token !== token)) return [];
-      return [{ ...row }];
-    } }) }) }),
+    select: (fields) => ({ from: () => ({
+      innerJoin: () => ({ where: () => ({ limit: () => ({ for: () => [] }) }) }),
+      where: condition => {
+        const [id, companyId, expected] = dialect.sqlToQuery(condition).params;
+        const row = invitations.get(id);
+        const matching = row && row.companyId === companyId
+          && (expected === undefined || expected === row.token || expected === row.email);
+        return {
+          for: () => matching ? [{ ...row }] : [],
+          limit: () => matching && fields?.email ? [{ email: row.email }] : [],
+        };
+      },
+    }) }),
     insert: () => ({ values: entry => {
       assert.ok(lock.release);
       if (entry.action === 'invitation_delivery_attempt') {
@@ -111,7 +118,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
       if (context.parentURL === peopleUrl && fixture) {
         return nextResolve(`data:text/javascript,export const ${fixture}=globalThis.invitationDeliveryFixture.${fixture}`, context);
       }
-      if (context.parentURL?.includes('/server/') && (specifier === './schema' || specifier === './auth-schema')) {
+      if (context.parentURL?.includes('/server/') && (['./schema', './auth-schema', './invitation-token'].includes(specifier))) {
         return nextResolve(specifier + '.ts', context);
       }
       return nextResolve(specifier, context);
