@@ -42,7 +42,7 @@ x-neander:
       binding: public_origin
     - service: web
       name: NEANDER_AUTH_ACCOUNT_LINK_URL
-      required: false
+      required: true
       source: provisioned
       provider: IdentityPlatform
     - service: web

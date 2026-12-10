@@ -29,6 +29,10 @@ export function isLoopbackFixture() {
   }
 }
 
+export function usesLocalAuthFixture() {
+  return Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST && isLoopbackFixture());
+}
+
 export function tenantAuth() {
   const config = configuration();
   const app = getApps().find(app => app.name === "alineo") ?? initializeApp({
@@ -66,7 +70,7 @@ export async function sendPasswordReset(email: string) {
     const auth = tenantAuth();
     const recipient = await auth.getUserByEmail(email);
     if (recipient.disabled) return;
-    const local = Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST && isLoopbackFixture());
+    const local = usesLocalAuthFixture();
     const code = local
       ? new URL(await auth.generatePasswordResetLink(email)).searchParams.get("oobCode")
       : await managedPasswordResetCode(email);

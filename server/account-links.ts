@@ -20,10 +20,15 @@ function workloadHeaders(client: IdTokenClient) {
   return lookup.promise;
 }
 
-async function createTransport() {
+export function accountLinkEndpoint() {
   const endpoint = new URL(process.env.NEANDER_AUTH_ACCOUNT_LINK_URL ?? "");
   if (endpoint.protocol !== "https:" || endpoint.pathname !== "/cloud/auth/account-link" ||
       endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("Invalid account-link endpoint");
+  return endpoint;
+}
+
+async function createTransport() {
+  const endpoint = accountLinkEndpoint();
 
   let provider: Compute | Impersonated;
   if (process.env.K_SERVICE) {

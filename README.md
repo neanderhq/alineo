@@ -43,6 +43,10 @@ and [development](docs/development.md).
 managed PostgreSQL, Identity Platform, SES, Scheduler, the public origin, a generated callback key and a separately run
 Drizzle migration profile. The image runs as an unprivileged user and exposes the
 public, database-free `/api/health` endpoint. Builds do not need live credentials.
+Hosted startup requires the account-link URL provisioned by Neander Identity
+Platform. The link service selects the authentication tenant from the verified
+workload identity for the deployment. The published verification recipe checks
+that users receive links and can redeem them through Alineo.
 
 `.neander/template.yaml` owns library metadata, fictional seed commands and the
 committed gallery. Neander's private publisher verifies an exact GitHub commit,
