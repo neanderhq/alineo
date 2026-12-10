@@ -56,6 +56,14 @@ export function viewerFromChart(chart: OrgChart, userId: string): ViewerFacts | 
   return member?.isActive ? { userId, role: member.role, teamIds: member.teamIds } : null;
 }
 
+/** Acquire before goal locks so member updates and goal writes cannot authorize out of order. */
+export async function lockActiveGoalActor(transaction: Transaction, companyId: string, userId: string) {
+  const [member] = await transaction.select({ id: companyMemberships.id }).from(companyMemberships).where(and(
+    eq(companyMemberships.companyId, companyId), eq(companyMemberships.userId, userId), eq(companyMemberships.isActive, true),
+  )).for("share").limit(1);
+  return Boolean(member);
+}
+
 /** True when `managerId` sits anywhere above `userId` in the reporting chain. */
 export function managesInChain(chart: OrgChart, managerId: string, userId: string) {
   const seen = new Set<string>();

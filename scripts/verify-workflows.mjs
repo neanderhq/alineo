@@ -176,14 +176,14 @@ async function verifyAssignmentsAfterActorChange({ db, admin, manager, cycleId }
       let pending;
       await db.query('BEGIN');
       try {
-        await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE',[goal.id]);
+        await db.query('SELECT id FROM company_memberships WHERE company_id=$1 AND user_id=$2 FOR UPDATE',
+          [company.id,managerId]);
         if (action==='create') pending=manager.post('/api/key-results',{data:{
           objectiveId:goal.id,title:'Denied result',ownerId:memberId,metricType:'numeric',direction:'increasing',baseline:0,target:100,
         }});
         if (action==='assign') pending=manager.patch('/api/key-results/'+current.id,{data:{version:current.version,ownerId:memberId}});
         if (action==='restore') pending=manager.post('/api/key-results/'+current.id+'/restore');
-        if (action==='assign') await delay(100);
-        else assert.equal(await waitForRowLock(db),true,action+' must reach the pending goal lock');
+        assert.equal(await waitForRowLock(db),true,action+' must wait for the membership change');
         await access('manager',action!=='restore');
       } finally {
         await db.query('COMMIT');

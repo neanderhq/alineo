@@ -3,7 +3,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { refreshObjectiveProgress } from "@/server/okr-mutations";
-import { canAssignKeyResultUsers, canEditKeyResult, canViewObjective, loadObjectiveAccessFacts, viewerFromChart } from "@/server/org-access";
+import { canAssignKeyResultUsers, canEditKeyResult, canViewObjective, loadObjectiveAccessFacts, lockActiveGoalActor, viewerFromChart } from "@/server/org-access";
 import { recordAudit } from "@/server/people";
 import { keyResultEditors, keyResults, objectives } from "@/server/schema";
 
@@ -14,6 +14,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (isResponse(context)) return context;
   const { id } = await params;
   return getDb().transaction(async (transaction) => {
+    if (!await lockActiveGoalActor(transaction, context.companyId, context.session.user.id)) {
+      return errorResponse("Workspace membership is no longer active.", 403);
+    }
     const [row] = await transaction.select({ keyResult: keyResults, objective: objectives })
       .from(keyResults)
       .innerJoin(objectives, and(eq(objectives.id, keyResults.objectiveId), eq(objectives.companyId, context.companyId)))

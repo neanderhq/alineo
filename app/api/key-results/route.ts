@@ -6,6 +6,7 @@ import { deliverNotificationEmails, notifyNewOwners } from "@/server/notificatio
 import { keyResults, krCheckIns, objectives, okrCycles } from "@/server/schema";
 import { calculateProgress } from "@/server/okr-math";
 import { refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
+import { lockActiveGoalActor } from "@/server/org-access";
 import {
   assertActiveMembers,
   canAssignKeyResultUsers,
@@ -43,6 +44,9 @@ export async function POST(request: Request) {
     }
 
     const result = await getDb().transaction(async (transaction) => {
+      if (!await lockActiveGoalActor(transaction, context.companyId, actorId)) {
+        throw new InputError("Workspace membership is no longer active.", 403);
+      }
       const [row] = await transaction.select({ objective: objectives, cycleStatus: okrCycles.status, cycleStartDate: okrCycles.startDate, cycleEndDate: okrCycles.endDate })
         .from(objectives)
         .innerJoin(okrCycles, eq(okrCycles.id, objectives.cycleId))

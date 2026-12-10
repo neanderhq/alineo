@@ -13,7 +13,7 @@ const access = [
   { objectiveId: objective.id, userId: 'editor', permission: 'editor' },
 ];
 const members = ['owner', 'editor', 'viewer', 'member'].map((userId) => ({
-  userId, role: 'member', managerId: null, isActive: true,
+  id: userId, companyId, userId, role: 'member', managerId: null, isActive: true,
 }));
 let retainedEditors = [];
 let userId;
@@ -34,7 +34,12 @@ export const objectives = {
   archivedAt: (row) => row.objective.archivedAt,
 };
 export const objectiveAccess = Symbol('objective_access');
-export const companyMemberships = Symbol('company_memberships');
+export const companyMemberships = {
+  id: (row) => row.id,
+  companyId: (row) => row.companyId,
+  userId: (row) => row.userId,
+  isActive: (row) => row.isActive,
+};
 export const teamMemberships = Symbol('team_memberships');
 export const teams = Symbol('teams');
 export const keyResultEditors = { userId: Symbol('editor_id') };
@@ -66,6 +71,12 @@ const transaction = {
           where(predicate) {
             if (!fields.keyResult) {
               if (table === objectiveAccess) return access;
+              if (table === companyMemberships && fields.id) return {
+                for(lock) {
+                  assert.equal(lock, 'share');
+                  return { limit: (count) => members.filter(predicate).slice(0, count) };
+                },
+              };
               if (table === companyMemberships) return members;
               if (table === keyResultEditors && !fields.objectiveId) return retainedEditors;
               return [];

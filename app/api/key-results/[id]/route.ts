@@ -7,6 +7,7 @@ import { deliverNotificationEmails, notifyNewOwners } from "@/server/notificatio
 import { keyResultEditors, keyResults, krCheckIns, objectives, okrCycles } from "@/server/schema";
 import { calculateProgress } from "@/server/okr-math";
 import { assertCycleAllowsCheckIn, assertCycleNotClosed, lockCycleForMutation, recomputeKeyResultFromCheckIns, refreshObjectiveProgress, todayWithinCycle } from "@/server/okr-mutations";
+import { lockActiveGoalActor } from "@/server/org-access";
 import {
   assertActiveMembers,
   canAssignKeyResultUsers,
@@ -46,6 +47,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const checkInOnly = !archiving && changedKeys.every((key) => key === "current");
 
     const update = () => getDb().transaction(async (transaction) => {
+      if (!await lockActiveGoalActor(transaction, context.companyId, actorId)) {
+        throw new InputError("Workspace membership is no longer active.", 403);
+      }
       let notified: string[] = [];
       const [row] = await transaction.select({ keyResult: keyResults, objective: objectives, cycleStatus: okrCycles.status, cycleStartDate: okrCycles.startDate, cycleEndDate: okrCycles.endDate })
         .from(keyResults)
