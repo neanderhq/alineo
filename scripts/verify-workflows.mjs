@@ -124,6 +124,37 @@ async function verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId }
   assert.equal(saved.owner_id,assigned.status()===200?managerId:adminId);
 }
 
+async function verifyResultCreationDuringMemberChange({ db, admin, cycleId }) {
+  const { company } = await json(await admin.get('/api/workspace'));
+  const userId = randomUUID();
+  const membershipId = randomUUID();
+  await db.query('INSERT INTO "user" (id,name,email) VALUES($1,$2,$3)',[userId,'Assignment fixture',userId+'@example.invalid']);
+  await db.query('INSERT INTO company_memberships(id,company_id,user_id) VALUES($1,$2,$3)',[membershipId,company.id,userId]);
+  const goal = await createGoal(admin,cycleId,'Goal reassignment fixture',{ownerId:userId});
+  let deactivation, creation;
+  await db.query('BEGIN');
+  try {
+    await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE',[goal.id]);
+    deactivation = admin.patch('/api/members/'+membershipId,{data:{
+      name:'Renamed assignment fixture',isActive:false,reassignToUserId:managerId,
+    }});
+    assert.equal(await waitForRowLock(db),true,'Deactivation must reach the locked goal');
+    await db.query('SELECT id FROM "user" WHERE id=$1 FOR KEY SHARE NOWAIT',[userId]);
+    creation = admin.post('/api/key-results',{data:{
+      objectiveId:goal.id,title:'Concurrent result',metricType:'numeric',direction:'increasing',baseline:0,target:100,
+    }});
+  } finally {
+    await db.query('COMMIT');
+  }
+  assert.equal((await deactivation).status(),200);
+  const result = (await json(await creation,201)).keyResult;
+  assert.equal(result.ownerId,managerId);
+  const {rows:[formerOwner]} = await db.query(`
+    SELECT m.is_active,u.name FROM company_memberships m JOIN "user" u ON u.id=m.user_id WHERE m.id=$1
+  `,[membershipId]);
+  assert.deepEqual(formerOwner,{is_active:false,name:'Renamed assignment fixture'});
+}
+
 const historyPath = id => '/api/key-results/' + id + '/check-ins';
 const queuePath = cycle => api.queue + '?cycleId=' + cycle.id;
 const editView = view => api.views + '/' + view.id;
@@ -532,6 +563,7 @@ export async function verifyWorkflows({ browser, origin, admin, manager, member,
   assert.deepEqual(unchanged, { team_id: assigned.id, description: edited.description, version: edited.version });
   console.log('PASS: ordinary goal edits accept the current team UUID in either letter case.');
   await verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId: cycle.id });
+  await verifyResultCreationDuringMemberChange({ db, admin, cycleId: cycle.id });
   console.log('PASS: a key result assignment waits for goal privacy changes and uses the committed access list.');
 
   console.log('PASS: selected OKR workflows; direct-report queue and in-app deduplication; private report views and scoped CSV; atomic, replay-safe batch check-ins; measured desktop/mobile and keyboard recovery.');
