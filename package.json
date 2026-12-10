@@ -16,7 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local .neander/migrate.mjs",
     "db:seed": "node --env-file-if-exists=.env.local scripts/seed-template.mjs",
-    "test": "node --experimental-strip-types --experimental-transform-types --import ./scripts/register-loader.mjs scripts/okr-math.check.mts && node --experimental-strip-types --test tests/*.test.mjs",
+    "test": "node --experimental-strip-types --experimental-transform-types --import ./scripts/register-loader.mjs scripts/okr-math.check.mts && node --experimental-transform-types --test tests/*.test.mjs",
     "test:policy": "python3 scripts/check_repository.py",
     "verify": "pnpm run check && pnpm run test && pnpm run test:policy && pnpm run build",
     "test:production": "node scripts/verify-template.mjs",

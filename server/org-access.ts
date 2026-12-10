@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { getDb } from "./db";
 import type { Transaction } from "./people";
 import type { RequestContext } from "./request-context";
-import { companyMemberships, keyResultEditors, keyResults, objectiveAccess, objectives, teamMemberships } from "./schema";
+import { companyMemberships, keyResultEditors, keyResults, objectiveAccess, objectives, teamMemberships, teams } from "./schema";
 
 /**
  * Single source of truth for who may see and change goals. Every API that returns goal data
@@ -121,6 +121,17 @@ export function canRequestCheckIn(viewer: ViewerFacts, chart: OrgChart, userId: 
   return viewer.role === "admin" || managesInChain(chart, viewer.userId, userId);
 }
 
+export function loadActiveTeamMemberships(executor: Executor, companyId: string, userId?: string) {
+  return executor.select({ userId: teamMemberships.userId, teamId: teamMemberships.teamId })
+    .from(teamMemberships)
+    .innerJoin(teams, and(eq(teams.id, teamMemberships.teamId), eq(teams.companyId, teamMemberships.companyId)))
+    .where(and(
+      eq(teamMemberships.companyId, companyId),
+      userId === undefined ? undefined : eq(teamMemberships.userId, userId),
+      isNull(teams.archivedAt),
+    ));
+}
+
 export async function loadOrgChart(executor: Executor, companyId: string): Promise<OrgChart> {
   // Sequential on purpose: these may run inside a transaction, which shares one connection.
   const memberRows = await executor.select({
@@ -129,8 +140,7 @@ export async function loadOrgChart(executor: Executor, companyId: string): Promi
     managerId: companyMemberships.managerId,
     isActive: companyMemberships.isActive,
   }).from(companyMemberships).where(eq(companyMemberships.companyId, companyId));
-  const teamRows = await executor.select({ userId: teamMemberships.userId, teamId: teamMemberships.teamId }).from(teamMemberships)
-    .where(eq(teamMemberships.companyId, companyId));
+  const teamRows = await loadActiveTeamMemberships(executor, companyId);
   const chart: OrgChart = new Map(memberRows.map((row) => [row.userId, { ...row, teamIds: [] as string[] }]));
   for (const row of teamRows) chart.get(row.userId)?.teamIds.push(row.teamId);
   return chart;
