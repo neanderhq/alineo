@@ -238,6 +238,28 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     } finally {
       await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[reservations.map(row=>row.id)]);
     }
+    const {company: fresh}=await json(await manager.post('/api/workspaces',{
+      data:{name:'Unrelated self-service workspace'},
+    }),200);
+    const {rows: publicReservations}=await db.query(`
+      INSERT INTO audit_logs(company_id,actor_id,action,reason)
+      SELECT $1,$2,'invitation_delivery_attempt','Public sender capacity fixture'
+      FROM generate_series(1,270) RETURNING id
+    `,[original.id,inviter]);
+    try {
+      const before=fixtures.inbox.length;
+      const publicInvite=await json(await send(manager,'/api/invitations',invitationData('public.capacity@alineo.test')),201);
+      const {rows:[created]}=await db.query('SELECT company_id FROM invitations WHERE id=$1',[publicInvite.invitation.id]);
+      assert.equal(created.company_id,fresh.id);
+      assert.equal(publicInvite.invitation.emailDeliveryStatus,'limited');
+      assert.ok(publicInvite.inviteUrl);
+      assert.equal(fixtures.inbox.length,before);
+      const reserved=await json(await send(admin,'/api/invitations',invitationData('reserved.capacity@alineo.test')),201);
+      assert.equal(reserved.invitation.emailDeliveryStatus,'sent');
+      assert.deepEqual(fixtures.inbox.at(-1).Destination.ToAddresses,['reserved.capacity@alineo.test']);
+    } finally {
+      await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[publicReservations.map(row=>row.id)]);
+    }
   }
   if (output) await writeFile(join(output,'matrix.json'),JSON.stringify(evidence,null,2));
   console.log('PASS actual SES send paths, role/opt-out, exact links, human-authored content, scheduled replay and email capture');

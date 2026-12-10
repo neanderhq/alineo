@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { hasManagedEmail } from "./email";
 import { sendInvitationEmail } from "./mailer";
@@ -123,6 +123,7 @@ const DELIVERY_ATTEMPT = "invitation_delivery_attempt";
 const WORKSPACE_DAILY_LIMIT = 100;
 const INVITER_DAILY_LIMIT = 150;
 const SENDER_DAILY_LIMIT = 300;
+const RESERVED_SENDER_CAPACITY = 30;
 
 /** Reserves a managed delivery before sending and leaves a limited resend's link valid. */
 export async function deliverInvitation(
@@ -149,20 +150,28 @@ export async function deliverInvitation(
     let limited = false;
     if (managed) {
       const recipient = invitation.email.trim().toLowerCase();
-      const { rows: [usage] } = await tx.execute<{ recipient_recent: boolean; workspace_count: number; inviter_count: number; sender_count: number }>(sql`
+      const priorityWorkspaces = (process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES ?? "").toLowerCase().split(",")
+        .map(value => value.trim()).filter(value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value));
+      const priorityWorkspace = priorityWorkspaces.length ? inArray(auditLogs.companyId, priorityWorkspaces) : sql`false`;
+      const { rows: [usage] } = await tx.execute<{
+        recipient_recent: boolean; workspace_count: number; inviter_count: number; sender_count: number; public_count: number;
+      }>(sql`
         select
           coalesce(bool_or(${auditLogs.details}->>'recipient' = ${recipient}
             and ${auditLogs.companyId} = ${companyId}
             and ${auditLogs.createdAt} > statement_timestamp() - interval '1 minute'), false) as recipient_recent,
           (count(*) filter (where ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
           (count(*) filter (where ${auditLogs.actorId} = ${inviter.id}))::int as inviter_count,
-          count(*)::int as sender_count
+          count(*)::int as sender_count,
+          (count(*) filter (where not (${priorityWorkspace})))::int as public_count
         from ${auditLogs}
         where ${auditLogs.action} = ${DELIVERY_ATTEMPT}
           and ${auditLogs.createdAt} > statement_timestamp() - interval '24 hours'
       `);
+      const publicLimitReached = priorityWorkspaces.length > 0 && !priorityWorkspaces.includes(companyId) &&
+        usage.public_count >= SENDER_DAILY_LIMIT - RESERVED_SENDER_CAPACITY;
       limited = usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT ||
-        usage.inviter_count >= INVITER_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT;
+        usage.inviter_count >= INVITER_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT || publicLimitReached;
       if (!limited) {
         // Count attempts even when the provider fails or its acknowledgement is lost.
         await tx.insert(auditLogs).values({

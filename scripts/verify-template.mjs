@@ -63,6 +63,7 @@ async function main(){
     const environment={
       ...(standalone ? fixtures.environment : fixtures.containerEnvironment),
       DATABASE_URL:runtimeUrl.href, ALINEO_APP_URL:address,
+      ALINEO_PRIORITY_INVITATION_WORKSPACES:COMPANY,
     };
     const port=new URL(address).port||80;
     if(standalone){
