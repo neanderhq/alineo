@@ -13,12 +13,12 @@ let companyId;
 let actorId;
 export const getDb = () => database;
 export const getRequestContext = async () => ({
-  companyId, role: 'admin', isActive: true, session: { user: { id: actorId } },
+  companyId, role: 'admin', isActive: true, session: { user: { id: actorId, name: "Fixture admin" } },
 });
 export const hasRole = (role, allowed) => allowed.includes(role);
 export const sendInvitationEmail = () => assert.fail('The profile import must not send invitations');
 
-test('a profile import and an individual demotion share the membership lock order', {
+test('profile imports share the membership lock order with demotion and check-in requests', {
   skip: !databaseUrl,
   timeout: 10000,
 }, async (t) => {
@@ -46,6 +46,7 @@ test('a profile import and an individual demotion share the membership lock orde
   database = drizzle(pool);
   const { POST } = await import('../app/api/imports/employees/route.ts');
   const { PATCH } = await import('../app/api/members/[id]/route.ts');
+  const { POST: requestCheckIn } = await import('../app/api/check-in-queue/route.ts');
   companyId = randomUUID();
   actorId = randomUUID();
   const target = randomUUID();
@@ -55,7 +56,19 @@ test('a profile import and an individual demotion share the membership lock orde
   await pool.query('INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3),($4,$5,$6)',
     [actorId, 'Fixture admin', actorEmail, target, 'Second admin', `${target}@example.test`]);
   await pool.query(`INSERT INTO company_memberships (id,company_id,user_id,role)
-    VALUES ($1,$3,$4,'admin'),($2,$3,$5,'admin')`, [firstId, lastId, companyId, actorId, target]);
+    VALUES ($1,$3,$4,'admin'),($2,$3,$5,'admin')`, [firstId, lastId, companyId, target, actorId]);
+
+  const cycle = randomUUID();
+  const goal = randomUUID();
+  const result = randomUUID();
+  await pool.query(`INSERT INTO okr_cycles (id,company_id,name,start_date,end_date,status,created_by)
+    VALUES ($1,$2,'Fixture cycle',current_date-30,current_date+30,'open',$3)`,[cycle,companyId,actorId]);
+  await pool.query(`INSERT INTO objectives (id,company_id,cycle_id,title,created_by)
+    VALUES ($1,$2,$3,'Fixture goal',$4)`,[goal,companyId,cycle,actorId]);
+  await pool.query(`INSERT INTO key_results
+    (id,company_id,objective_id,title,metric_type,direction,baseline,target,current,owner_id,created_at)
+    VALUES ($1,$2,$3,'Fixture result','numeric','increasing',0,10,1,$4,now()-interval '30 days')`,
+    [result,companyId,goal,target]);
 
   const blocker = await pool.connect();
   const pending = [];
@@ -67,7 +80,7 @@ test('a profile import and an individual demotion share the membership lock orde
         await blocker.query('SELECT pg_stat_clear_snapshot()');
         const { rows:[{count}] } = await blocker.query(`
           SELECT count(*)::int AS count FROM pg_stat_activity
-          WHERE wait_event_type='Lock' AND query LIKE '%company_memberships%order by%for update'`);
+          WHERE wait_event_type='Lock' AND (query LIKE '%company_memberships%order by%for update' OR query LIKE '%company_memberships%for share%')`);
         if (count === expected) return;
         await delay(20);
       }
@@ -82,10 +95,10 @@ test('a profile import and an individual demotion share the membership lock orde
       body: `email,name,role,manager_email,team_name,job_title,status\n${actorEmail},,,,,Operations,`,
     })));
     await waitForLocks(1);
-    pending.push(PATCH(new Request(origin + '/api/members/' + lastId, {
+    pending.push(PATCH(new Request(origin + '/api/members/' + firstId, {
       method: 'PATCH', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ role: 'member' }),
-    }), { params: Promise.resolve({ id: lastId }) }));
+    }), { params: Promise.resolve({ id: firstId }) }));
     await waitForLocks(2);
     await blocker.query('COMMIT');
 
@@ -93,7 +106,30 @@ test('a profile import and an individual demotion share the membership lock orde
     assert.equal(imported.status, 200, await imported.clone().text());
     assert.equal(changed.status, 200, await changed.clone().text());
     assert.deepEqual((await pool.query('SELECT role,job_title FROM company_memberships WHERE company_id=$1 ORDER BY id',
-      [companyId])).rows, [{ role: 'admin', job_title: 'Operations' }, { role: 'member', job_title: '' }]);
+      [companyId])).rows, [{ role: 'member', job_title: '' }, { role: 'admin', job_title: 'Operations' }]);
+
+    await pool.query('UPDATE company_memberships SET manager_id=$1 WHERE id=$2', [actorId, firstId]);
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT id FROM company_memberships WHERE id=$1 FOR UPDATE', [firstId]);
+    const profileUpdate = POST(new Request(origin + '/api/imports/employees', {
+      method: 'POST', headers: { origin, 'content-type': 'text/csv' },
+      body: `email,name,role,manager_email,team_name,job_title,status\n${actorEmail},,,,,Finance,`,
+    }));
+    pending.push(profileUpdate);
+    await waitForLocks(1);
+    const checkIn = requestCheckIn(new Request(origin + '/api/check-in-queue', {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'request', cycleId: cycle, resultId: result }),
+    }));
+    pending.push(checkIn);
+    await waitForLocks(2);
+    await blocker.query('COMMIT');
+    const [profile, checkInResponse] = await Promise.all([profileUpdate, checkIn]);
+    assert.equal(profile.status, 200, await profile.clone().text());
+    assert.equal(checkInResponse.status, 200, await checkInResponse.clone().text());
+    assert.deepEqual(await checkInResponse.json(), { created: true });
+    assert.deepEqual((await pool.query('SELECT recipient_id,entity_id FROM notifications WHERE company_id=$1',
+      [companyId])).rows, [{ recipient_id: target, entity_id: result }]);
   } finally {
     await blocker.query('ROLLBACK');
     blocker.release();
