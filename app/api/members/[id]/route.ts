@@ -1,9 +1,9 @@
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse, isUuid, readJson } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { deliverNotificationEmails, notifyNewOwners } from "@/server/notifications";
-import { countActiveAdmins, createsReportingLoop, isRole, loadManagerMap, recordAudit } from "@/server/people";
+import { createsReportingLoop, isRole, loadManagerMap, recordAudit } from "@/server/people";
 import { hasRole } from "@/server/request-context";
 import { companyMemberships, keyResults, objectives, teamMemberships, teams, user } from "@/server/schema";
 
@@ -11,6 +11,11 @@ class MemberUpdateError extends Error {
   constructor(message: string, public readonly status: number) {
     super(message);
   }
+}
+
+function isSerializationConflict(error: unknown) {
+  const cause = error instanceof Error ? error.cause ?? error : error;
+  return Boolean(cause && typeof cause === "object" && "code" in cause && cause.code === "40001");
 }
 
 export async function PATCH(request: Request, ctx: RouteContext<"/api/members/[id]">) {
@@ -45,12 +50,19 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/members/[i
   const reason = typeof body.reason === "string" && body.reason.trim() ? body.reason.trim().slice(0, 500) : "Member updated by admin";
 
   try {
-    const result = await getDb().transaction(async (transaction) => {
-      const [target] = await transaction.select().from(companyMemberships).where(and(
-        eq(companyMemberships.id, id),
+    const updateMember = () => getDb().transaction(async (transaction) => {
+      const activeAdmin = and(eq(companyMemberships.role, "admin"), eq(companyMemberships.isActive, true));
+      // Match bulk import's membership lock order before checking the last admin.
+      const lockedMembers = await transaction.select().from(companyMemberships).where(and(
         eq(companyMemberships.companyId, context.companyId),
-      )).limit(1).for("update");
+        or(eq(companyMemberships.id, id), activeAdmin),
+      )).orderBy(asc(companyMemberships.id)).for("update");
+      const target = lockedMembers.find((member) => member.id === id.toLowerCase());
       if (!target) throw new MemberUpdateError("Member not found.", 404);
+      const activeAdmins = lockedMembers.filter((member) => member.role === "admin" && member.isActive);
+      if (!activeAdmins.some((member) => member.userId === actorId)) {
+        throw new MemberUpdateError("Only admins can update members.", 403);
+      }
 
       const memberships = await transaction.select({
         userId: companyMemberships.userId,
@@ -99,7 +111,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/members/[i
       }
 
       if (body.role !== undefined && body.role !== target.role) {
-        if (target.role === "admin" && target.isActive && await countActiveAdmins(transaction, context.companyId) <= 1) {
+        if (target.role === "admin" && target.isActive && activeAdmins.length <= 1) {
           throw new MemberUpdateError("Keep at least one active admin in the workspace.", 409);
         }
         updates.role = body.role as typeof target.role;
@@ -129,7 +141,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/members/[i
       let notified: string[] = [];
       if (body.isActive === false && target.isActive) {
         if (target.userId === actorId) throw new MemberUpdateError("You cannot deactivate yourself.", 409);
-        if (target.role === "admin" && await countActiveAdmins(transaction, context.companyId) <= 1) {
+        if (target.role === "admin" && activeAdmins.length <= 1) {
           throw new MemberUpdateError("Keep at least one active admin in the workspace.", 409);
         }
         const reassignTo = typeof body.reassignToUserId === "string" ? body.reassignToUserId : null;
@@ -203,10 +215,17 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/members/[i
       });
       return { member: updated, reassigned, notified };
     }, { isolationLevel: "serializable" });
+    const result = await updateMember().catch((error: unknown) => {
+      if (!isSerializationConflict(error)) throw error;
+      return updateMember();
+    });
     await deliverNotificationEmails(result.notified);
     return NextResponse.json({ member: result.member, reassigned: result.reassigned });
   } catch (error) {
     if (error instanceof MemberUpdateError) return errorResponse(error.message, error.status);
+    if (isSerializationConflict(error)) {
+      return errorResponse("Membership changed while saving. Review the current roles and try again.", 409);
+    }
     throw error;
   }
 }

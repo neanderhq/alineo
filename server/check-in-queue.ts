@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { checkInRequestKey, createNotifications } from "./notifications";
 import { InputError } from "./objectives";
@@ -15,11 +15,22 @@ const unavailable = "This result is no longer available in your queue.";
 export async function loadCheckInQueue(executor: Executor, context: RequestContext, cycleId: string, resultId?: string) {
   const reviewerId = context.session.user.id;
   const companyId = context.companyId;
+  const ownerId = sql<string>`coalesce(${keyResults.ownerId}, ${objectives.ownerId})`;
+  let lockedMembershipIds: string[] | undefined;
   if (resultId) {
-    const [reviewer] = await executor.select({ role: companyMemberships.role }).from(companyMemberships)
-      .where(and(eq(companyMemberships.companyId, companyId), eq(companyMemberships.userId, reviewerId), eq(companyMemberships.isActive, true)))
-      .for("share").limit(1);
+    const currentOwner = executor.select({ ownerId }).from(keyResults)
+      .innerJoin(objectives, and(eq(objectives.id, keyResults.objectiveId), eq(objectives.companyId, companyId)))
+      .where(and(eq(keyResults.id, resultId), eq(keyResults.companyId, companyId), eq(objectives.cycleId, cycleId)));
+    // Use the same membership order as employee imports before locking the goal rows.
+    const locked = await executor.select({
+      queueMemberId: companyMemberships.id, userId: companyMemberships.userId, role: companyMemberships.role,
+    }).from(companyMemberships)
+      .where(and(eq(companyMemberships.companyId, companyId), eq(companyMemberships.isActive, true),
+        or(eq(companyMemberships.userId, reviewerId), eq(companyMemberships.userId, sql`(${currentOwner})`))))
+      .orderBy(asc(companyMemberships.id)).for("share");
+    const reviewer = locked.find((member) => member.userId === reviewerId);
     if (!reviewer || reviewer.role === "member") throw new InputError(unavailable, 404);
+    lockedMembershipIds = locked.map((member) => member.queueMemberId);
   }
   const query = executor.select({
     result: keyResults, goal: objectives, ownerId: companyMemberships.userId,
@@ -29,7 +40,8 @@ export async function loadCheckInQueue(executor: Executor, context: RequestConte
     .innerJoin(okrCycles, and(eq(okrCycles.id, objectives.cycleId), eq(okrCycles.companyId, companyId)))
     .innerJoin(companyMemberships, and(
       eq(companyMemberships.companyId, companyId),
-      eq(companyMemberships.userId, sql<string>`coalesce(${keyResults.ownerId}, ${objectives.ownerId})`),
+      eq(companyMemberships.userId, ownerId),
+      lockedMembershipIds ? inArray(companyMemberships.id, lockedMembershipIds) : undefined,
       eq(companyMemberships.managerId, reviewerId),
       eq(companyMemberships.isActive, true),
     ))
@@ -41,7 +53,7 @@ export async function loadCheckInQueue(executor: Executor, context: RequestConte
       lt(keyResults.progress, "100"), resultId ? eq(keyResults.id, resultId) : undefined,
     )).orderBy(asc(user.name), asc(keyResults.title), asc(keyResults.id));
   // Action reads lock the rows that determine queue membership until the write commits.
-  const rows = resultId ? await query.for("share", { of: [keyResults, objectives, okrCycles, companyMemberships] }) : await query;
+  const rows = resultId ? await query.for("share", { of: [keyResults, objectives, okrCycles] }) : await query;
   if (!rows.length) return [];
   const access = await loadAccessIndex(executor, companyId, rows.map(({ goal }) => goal.id));
   const viewer = viewerFromChart(access.chart, reviewerId);
