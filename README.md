@@ -43,6 +43,24 @@ managed PostgreSQL, Identity Platform, SES, Scheduler, the public origin, a gene
 Drizzle migration profile. The image runs as an unprivileged user and exposes the
 public, database-free `/api/health` endpoint. Builds do not need live credentials.
 
+### Enable daily reminders after publishing
+
+Once the publication is ready and its managed Scheduler resources exist, the
+Neander deployment operator can enable the daily 09:00 UTC reminder sweep.
+Use a scheduling token derived for the exact published origin. The
+[Clone Lab certifier](https://github.com/neanderhq/clone-lab/blob/956bf123ab9ad053d4cba6b363d1521fa29f937b/tests/test_live_certifier.py)
+checks that the probe receives only this token and the deployment key stays
+with the certifier.
+
+```sh
+printf 'Authorization: Bearer %s\n' "$NEANDER_CERTIFICATION_ALINEO_SCHEDULE_TOKEN" |
+  curl --fail-with-body --header @- --json '{"enableDaily":true}' \
+    "${ALINEO_APP_URL%/}/api/reminders/sweep"
+```
+
+The response is `{"status":"enabled"}`. Repeating the request updates the same
+schedule. Workspace admins can still run a manual sweep for their workspace.
+
 `.neander/template.yaml` owns library metadata, fictional seed commands and the
 committed gallery. Neander's private publisher verifies an exact GitHub commit,
 scans the tested image, and registers immutable image digests and screenshots.
