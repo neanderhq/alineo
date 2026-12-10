@@ -295,6 +295,48 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     } finally {
       await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[publicReservations.map(row=>row.id)]);
     }
+    const {rows:[ledger]}=await db.query("INSERT INTO companies(name) VALUES('Managed sender ledger fixture') RETURNING id");
+    const reserveFor=async (workspace,amount)=>(await db.query(`
+      INSERT INTO audit_logs(company_id,actor_id,action,reason)
+      SELECT $1,$2,'invitation_delivery_attempt','Managed sender fixture'
+      FROM generate_series(1,$3) RETURNING id`,[workspace,memberId,amount])).rows.map(({id})=>id);
+    async function removeReservations(ids){
+      await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[ids]);
+    }
+    try {
+      await restart(fresh.id);
+      const reservations=await reserveFor(ledger.id,270);
+      try {
+        const before=fixtures.inbox.length;
+        const oldest=await json(await send(admin,'/api/invitations',invitationData('oldest.public.capacity@alineo.test')),201);
+        assert.equal(oldest.invitation.emailDeliveryStatus,'limited');
+        const chosen=await json(await send(manager,'/api/invitations',invitationData('operator.reserved.capacity@alineo.test')),201);
+        assert.equal(chosen.invitation.emailDeliveryStatus,'sent');
+        assert.equal(fixtures.inbox.length,before+1);
+      } finally { await removeReservations(reservations); }
+
+      const {rows:[usage]}=await db.query(`SELECT count(*)::int AS attempts FROM audit_logs
+        WHERE action='invitation_delivery_attempt' AND created_at>now()-interval '24 hours'`);
+      assert.ok(usage.attempts<249);
+      const finalSlot=[...await reserveFor(fresh.id,50),...await reserveFor(ledger.id,249-usage.attempts)];
+      try {
+        const before=fixtures.inbox.length;
+        const outcomes=await Promise.all([
+          send(admin,'/api/invitations',invitationData('oldest.final.sender.slot@alineo.test')).then(response=>json(response,201)),
+          send(manager,'/api/invitations',invitationData('selected.final.sender.slot@alineo.test')).then(response=>json(response,201)),
+        ]);
+        assert.deepEqual(outcomes.map(({invitation})=>invitation.emailDeliveryStatus).sort(),['limited','sent']);
+        assert.equal(fixtures.inbox.length,before+1);
+        const reserved=await db.query(`SELECT entity_id FROM audit_logs
+          WHERE action='invitation_delivery_attempt' AND entity_id=ANY($1::text[])`,
+        [outcomes.map(({invitation})=>invitation.id)]);
+        const winner=outcomes.find(({invitation})=>invitation.emailDeliveryStatus==='sent');
+        assert.deepEqual(reserved.rows,[{entity_id:winner.invitation.id}]);
+      } finally { await removeReservations(finalSlot); }
+    } finally {
+      await restart();
+      await db.query('DELETE FROM companies WHERE id=$1',[ledger.id]);
+    }
   }
   if (output) await writeFile(join(output,'matrix.json'),JSON.stringify(evidence,null,2));
   console.log('PASS actual SES send paths, role/opt-out, exact links, human-authored content, scheduled replay and email capture');
