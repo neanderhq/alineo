@@ -45,6 +45,10 @@ const transaction = {
         let join = () => true;
         return {
           innerJoin(joinedTable, predicate) {
+            if (table === keyResultEditors) {
+              assert.equal(joinedTable, keyResults);
+              return this;
+            }
             assert.equal(joinedTable, objectives);
             join = predicate;
             return this;
