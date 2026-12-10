@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, lt, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
 import { canAcceptInvitation } from "./invitation-token";
 import { sendInvitationEmail } from "./mailer";
@@ -76,8 +76,7 @@ export async function lockInvitationMembership(transaction: Transaction, company
   const [membership] = await transaction.select({
     id: companyMemberships.id,
     isActive: companyMemberships.isActive,
-    // PostgreSQL's row version changes even for updates within the same millisecond.
-    revision: sql<string>`concat(${companyMemberships.id}, ':', ${companyMemberships}.xmin, ':', extract(epoch from ${companyMemberships.updatedAt}))`,
+    revision: companyMemberships.invitationRevision,
   }).from(companyMemberships)
     .innerJoin(user, eq(user.id, companyMemberships.userId))
     .where(and(eq(companyMemberships.companyId, companyId), recipient))

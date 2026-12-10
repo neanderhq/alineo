@@ -57,6 +57,7 @@ export async function GET() {
       jobTitle: companyMemberships.jobTitle,
       isActive: companyMemberships.isActive,
       deactivatedAt: companyMemberships.deactivatedAt,
+      invitationRevision: companyMemberships.invitationRevision,
       createdAt: companyMemberships.createdAt,
       updatedAt: companyMemberships.updatedAt,
       name: user.name,

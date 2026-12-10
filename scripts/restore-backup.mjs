@@ -191,6 +191,7 @@ try {
         jobTitle: m.jobTitle || "",
         isActive: m.isActive !== undefined ? m.isActive : true,
         deactivatedAt: m.deactivatedAt || null,
+        invitationRevision: m.invitationRevision || null,
         createdAt: m.createdAt || null,
         updatedAt: m.updatedAt || null,
       });
@@ -209,6 +210,7 @@ try {
         jobTitle: s.jobTitle || existing.jobTitle || "",
         isActive: s.isActive !== undefined ? s.isActive : (existing.isActive !== undefined ? existing.isActive : true),
         deactivatedAt: s.deactivatedAt || existing.deactivatedAt || null,
+        invitationRevision: existing.invitationRevision || null,
         createdAt: s.createdAt || existing.createdAt || null,
         updatedAt: s.updatedAt || existing.updatedAt || null,
       });
@@ -280,6 +282,17 @@ try {
     }
   }
   console.log(`✓ Linked ${managerLinesLinked} Managerial Reporting Lines (Pass 2: hierarchy trees verified)`);
+
+  // The membership change trigger has run for any restored fields, including reporting lines.
+  // Restore the saved invitation binding after both passes so portable invitations keep their validity.
+  for (const m of membershipMap.values()) {
+    if (m.invitationRevision && m.companyId && m.userId) {
+      await client.query(
+        'UPDATE company_memberships SET invitation_revision=$1 WHERE company_id=$2 AND user_id=$3',
+        [m.invitationRevision, m.companyId, m.userId]
+      );
+    }
+  }
 
   // 5. Restore Teams
   const teams = backup.teams || [];
