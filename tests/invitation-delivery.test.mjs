@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { getTableName } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 test('invitation entry points share the delivery budget and skip limited sends', async () => {
@@ -21,6 +22,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
   const minute = 60_000;
   const day = 24 * 60 * minute;
   const initialTime = Date.now();
+  const priorityCompany = 'workspace-a';
   let now = initialTime;
   let sendResult;
   const locks = new Map();
@@ -50,7 +52,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
       assert.match(sql, /and ("[^"]+"\."[^"]+") > statement_timestamp\(\) - interval '1 minute'\), false\) as recipient_recent,[\s\S]+?\n\s+and \1 > statement_timestamp\(\) - interval '24 hours'\s*$/);
       assert.match(sql, /bool_or\([^\n]+\n\s+and \(([^\n]+) = \$2 or ([^\n]+) = \$3\)\n[\s\S]+?filter \(where \1 = \$4\)[\s\S]+?filter \(where \2 = \$5\)/);
       const [recipient, companyId, inviterId] = params;
-      assert.deepEqual(params.slice(2), ['fictional-admin', companyId, inviterId, 'invitation_delivery_attempt']);
+      assert.deepEqual(params.slice(2), ['fictional-admin', companyId, inviterId, priorityCompany, 'invitation_delivery_attempt']);
       const dailyAttempts = attempts.filter(attempt => attempt.createdAt > now - day);
       const workspaceAttempts = dailyAttempts.filter(attempt => attempt.companyId === companyId);
       return { rows: [{
@@ -59,9 +61,13 @@ test('invitation entry points share the delivery budget and skip limited sends',
         workspace_count: workspaceAttempts.length,
         inviter_count: dailyAttempts.filter(attempt => attempt.actorId === inviterId).length,
         sender_count: dailyAttempts.length,
+        public_count: dailyAttempts.filter(attempt => attempt.companyId !== priorityCompany).length,
       }] };
     },
-    select: (fields) => ({ from: () => ({
+    select: (fields) => ({ from: table => getTableName(table) === 'companies' ? {
+      where: () => [],
+      orderBy: () => ({ limit: () => [{ id: priorityCompany }] }),
+    } : ({
       innerJoin: () => ({ where: () => ({ limit: () => ({ for: () => [] }) }) }),
       where: condition => {
         const [id, companyId, expected] = dialect.sqlToQuery(condition).params;
@@ -134,7 +140,9 @@ test('invitation entry points share the delivery budget and skip limited sends',
       return invitation;
     };
     const deliver = (invitation, resend = false) => deliverInvitation(request, invitation, 'Fictional Workspace', inviter, resend);
-    for (let i = 0; i < 296; i++) attempts.push({ companyId: `workspace-${i % 3}`, createdAt: now });
+    for (let i = 0; i < 296; i++) {
+      attempts.push({ companyId: i < 27 ? priorityCompany : `workspace-${i % 3}`, createdAt: now });
+    }
 
     const created = addInvitation('create', 'workspace-a', 'Invitee@example.test');
     const resend = { id: created.id, companyId: created.companyId };
