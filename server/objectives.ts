@@ -85,7 +85,7 @@ export function parseObjectiveInput(body: Record<string, unknown>): ObjectiveInp
   if (body.level !== undefined) input.level = oneOf(GOAL_LEVELS, body.level, "goal level");
   if (body.status !== undefined) input.status = oneOf(GOAL_STATUSES, body.status, "goal status");
   if (body.visibility !== undefined) input.visibility = oneOf(GOAL_VISIBILITIES, body.visibility, "privacy setting");
-  if (body.teamId !== undefined) input.teamId = nullableId(body.teamId, "team");
+  if (body.teamId !== undefined) input.teamId = nullableId(body.teamId, "team")?.toLowerCase() ?? null;
   if (body.ownerId !== undefined) input.ownerId = nullableId(body.ownerId, "owner", false);
   if (body.parentObjectiveId !== undefined) input.parentObjectiveId = nullableId(body.parentObjectiveId, "parent goal");
   if (body.dueDate !== undefined) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const api = {
   cycles: '/api/cycles',
@@ -49,6 +50,49 @@ async function createResult(actor, objectiveId, title, extra = {}) {
   return (await json(await actor.post('/api/key-results', {
     data: { objectiveId, title, metricType: 'numeric', direction: 'increasing', baseline: 0, target: 100, ...extra },
   }), 201)).keyResult;
+}
+
+async function verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId }) {
+  for (const method of ['post', 'patch']) {
+    const goal = await createGoal(admin, cycleId, 'Assignment privacy ' + method, {
+      visibility: 'restricted', viewerIds: [managerId], editorIds: [memberId],
+    });
+    const result = await createResult(admin, goal.id, 'Existing result');
+    const path = '/api/key-results' + (method === 'patch' ? '/' + result.id : '');
+    const data = method === 'patch'
+      ? { version: result.version, ownerId: managerId, editorIds: [managerId] }
+      : { objectiveId: goal.id, title: 'New result', metricType: 'numeric', direction: 'increasing',
+          baseline: 0, target: 100, ownerId: managerId, editorIds: [managerId] };
+    let pending;
+    await db.query('BEGIN');
+    try {
+      // Keep the matching goal row locked until the removal of the independent grant commits.
+      await db.query('SELECT id FROM objectives WHERE id=$1 FOR UPDATE', [goal.id]);
+      await db.query('DELETE FROM objective_access WHERE objective_id=$1 AND user_id=$2', [goal.id, managerId]);
+      pending = member[method](path, { data });
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+        await db.query('SELECT pg_stat_clear_snapshot()');
+        const { rows: [row] } = await db.query(`
+          SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+            AND wait_event_type='Lock' AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
+        waiting = row.waiting;
+        if (!waiting) await delay(20);
+      }
+      await db.query('COMMIT');
+      const response = await pending;
+      assert.equal(waiting, true, method + ' must wait for the goal privacy change');
+      assert.match((await json(response, 403)).error, /grant access/);
+    } finally {
+      await db.query('ROLLBACK');
+      await pending;
+    }
+    const { rows } = await db.query(`
+      SELECT r.id,r.owner_id,r.version,count(e.user_id)::int AS editors
+      FROM key_results r LEFT JOIN key_result_editors e ON e.key_result_id=r.id
+      WHERE r.objective_id=$1 GROUP BY r.id`, [goal.id]);
+    assert.deepEqual(rows, [{ id: result.id, owner_id: adminId, version: result.version, editors: 0 }]);
+  }
 }
 
 const historyPath = id => '/api/key-results/' + id + '/check-ins';
@@ -440,5 +484,26 @@ export async function verifyWorkflows({ browser, origin, admin, manager, member,
   assert.ok((await csv('/api/exports/okrs', all)).includes(siblingGoal.title));
 
   await verifyBrowser({ browser, origin, manager, member, cycle, first, binary });
+
+  const { team: assigned } = await json(await admin.post('/api/teams', { data: { name: 'Assigned privacy fixture' } }), 201);
+  const { team: destination } = await json(await admin.post('/api/teams', { data: { name: 'Destination privacy fixture' } }), 201);
+  const teamGoal = await createGoal(admin, cycle.id, 'Edit a team goal', {
+    level: 'team', visibility: 'team', teamId: assigned.id, editorIds: [memberId],
+  });
+  const teamGoalPath = '/api/objectives/' + teamGoal.id;
+  const edited = (await json(await member.patch(teamGoalPath, {
+    data: { version: teamGoal.version, teamId: assigned.id.toUpperCase(), description: 'Updated by the named editor' },
+  }))).objective;
+  assert.equal(edited.teamId, assigned.id);
+  assert.equal(edited.description, 'Updated by the named editor');
+  assert.equal((await member.patch(teamGoalPath, {
+    data: { version: edited.version, teamId: destination.id, description: 'Forbidden change' },
+  })).status(), 403);
+  const unchanged = (await db.query('SELECT team_id,description,version FROM objectives WHERE id=$1', [teamGoal.id])).rows[0];
+  assert.deepEqual(unchanged, { team_id: assigned.id, description: edited.description, version: edited.version });
+  console.log('PASS: ordinary goal edits accept the current team UUID in either letter case.');
+  await verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId: cycle.id });
+  console.log('PASS: a key result assignment waits for goal privacy changes and uses the committed access list.');
+
   console.log('PASS: selected OKR workflows; direct-report queue and in-app deduplication; private report views and scoped CSV; atomic, replay-safe batch check-ins; measured desktop/mobile and keyboard recovery.');
 }

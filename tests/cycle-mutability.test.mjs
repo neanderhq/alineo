@@ -139,6 +139,7 @@ async function assertMutationResponse(
     canEditKeyResult: () => true,
     canEditObjective: () => true,
     canManagePrivacy: () => true,
+    canUpdateObjectivePrivacy: () => true,
     viewerFromContext: () => ({}),
     loadAccessIndex: async () => {
       const facts = await loadAccessFacts();

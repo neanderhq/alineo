@@ -74,7 +74,8 @@ function assignmentFixture(recipientId) {
       return {
         from(table) {
           let rows;
-          if (table === objectives || (table === keyResults && selection.keyResult)) rows = [row];
+          if (table === objectives) rows = [selection ? row : objective];
+          else if (table === keyResults && selection.keyResult) rows = [row];
           else if (table === companyMemberships) rows = selection.role ? members : [{ userId: recipientId }];
           else if (table === objectiveAccess) rows = [{ objectiveId: objective.id, userId: 'editor', permission: 'editor' }];
           else if (table === keyResults) rows = [{ objectiveId: objective.id, ownerId: 'assignee' }];

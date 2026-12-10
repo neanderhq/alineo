@@ -3,9 +3,9 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { refreshObjectiveProgress } from "@/server/okr-mutations";
-import { canEditKeyResult, canViewObjective, loadObjectiveAccessFacts, viewerFromContext } from "@/server/org-access";
+import { canAssignKeyResultUsers, canEditKeyResult, canViewObjective, loadObjectiveAccessFacts, viewerFromContext } from "@/server/org-access";
 import { recordAudit } from "@/server/people";
-import { keyResults, objectives } from "@/server/schema";
+import { keyResultEditors, keyResults, objectives } from "@/server/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +28,15 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     if (!canViewObjective(objective, viewer, facts)) return errorResponse("Archived key result not found.", 404);
     if (!canEditKeyResult(objective, keyResult, viewer, facts, [])) {
       return errorResponse("You cannot archive or restore this key result.", 403);
+    }
+
+    const editors = await transaction.select({ userId: keyResultEditors.userId }).from(keyResultEditors)
+      .where(and(eq(keyResultEditors.keyResultId, id), eq(keyResultEditors.companyId, context.companyId)));
+    if (!canAssignKeyResultUsers(objective, viewer, facts, {
+      ownerId: keyResult.ownerId,
+      editorIds: editors.map((editor) => editor.userId),
+    })) {
+      return errorResponse("You do not have permission to grant access to this goal.", 403);
     }
 
     await transaction.update(keyResults).set({ archivedAt: null, updatedAt: new Date() }).where(eq(keyResults.id, keyResult.id));

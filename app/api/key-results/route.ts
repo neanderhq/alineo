@@ -47,6 +47,7 @@ export async function POST(request: Request) {
         .from(objectives)
         .innerJoin(okrCycles, eq(okrCycles.id, objectives.cycleId))
         .where(and(eq(objectives.id, objectiveId), eq(objectives.companyId, context.companyId), isNull(objectives.archivedAt)))
+        .for("no key update", { of: objectives })
         .limit(1);
       if (!row) throw new InputError("Goal not found in this workspace.", 404);
       const viewer = viewerFromContext(context);

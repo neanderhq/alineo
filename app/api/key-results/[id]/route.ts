@@ -58,7 +58,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         .for("update", { of: keyResults })
         .limit(1);
       if (!row) throw new InputError("Key result not found in this workspace.", 404);
-      const { keyResult, objective } = row;
+      const { keyResult } = row;
+      let { objective } = row;
+      const changesAssignments = input.ownerId !== undefined || input.editorIds !== undefined;
+      if (changesAssignments) {
+        // Read the goal again under the privacy lock in case a concurrent update changed its audience.
+        const [currentObjective] = await transaction.select().from(objectives).where(and(
+          eq(objectives.id, objective.id), eq(objectives.companyId, context.companyId), isNull(objectives.archivedAt),
+        )).for("no key update", { of: objectives }).limit(1);
+        if (!currentObjective) throw new InputError("Key result not found in this workspace.", 404);
+        objective = currentObjective;
+      }
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, objective.id, objective.ownerId);
       if (!canViewObjective(objective, viewer, facts)) throw new InputError("Key result not found in this workspace.", 404);
       const cycleState = archiving || input.current !== undefined
@@ -85,7 +95,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (checkInOnly ? !canCheckIn : !canEditContent) {
         throw new InputError("You do not have permission to update this key result.", 403);
       }
-      if ((input.ownerId !== undefined || input.editorIds !== undefined) && !(goalEditor || unowned)) {
+      if (changesAssignments && !(goalEditor || unowned)) {
         throw new InputError("Only goal owners, editors, managers and admins can reassign key results.", 403);
       }
 
