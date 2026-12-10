@@ -43,6 +43,13 @@ managed PostgreSQL, Identity Platform, SES, Scheduler, the public origin, a gene
 Drizzle migration profile. The image runs as an unprivileged user and exposes the
 public, database-free `/api/health` endpoint. Builds do not need live credentials.
 
+In Neander’s deployment environment, set the optional
+`ALINEO_PRIORITY_INVITATION_WORKSPACES` input to a comma-separated list of
+workspace IDs before publishing. This reserves 30 of the shared sender’s
+300 daily invitation attempts for those workspaces. The reserved capacity stays
+unallocated until an operator configures an existing workspace. Admins can copy
+private invitation links when a delivery limit is reached.
+
 `.neander/template.yaml` owns library metadata, fictional seed commands and the
 committed gallery. Neander's private publisher verifies an exact GitHub commit,
 scans the tested image, and registers immutable image digests and screenshots.
