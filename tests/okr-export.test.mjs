@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 
+let goalQueryFixture;
+export async function loadFilteredGoals() {
+  return goalQueryFixture;
+}
+
 test('OKR CSV retains visible goal data and discloses owner emails according to workspace role', async () => {
   const email = 'member@example.test';
   const otherEmail = 'colleague@example.test';
@@ -20,6 +25,7 @@ test('OKR CSV retains visible goal data and discloses owner emails according to 
     { ...goal, id: 'own-goal', title: 'Plan the next quarter', ownerId: 'member', ownerEmail: email, keyResults: [], progress: '0' },
     { ...goal, id: 'colleague-goal', title: 'Review onboarding feedback', keyResults: [], progress: '0' },
   ];
+  goalQueryFixture = { goals, cycles: [{ id: 'cycle', name: 'Q2' }] };
   const apiUtils = `
     let role = 'member';
     export function setRole(value) { role = value; }
@@ -30,7 +36,6 @@ test('OKR CSV retains visible goal data and discloses owner emails according to 
   const stubs = new Map([
     ['drizzle-orm', 'export const eq = undefined;'],
     ['@/server/api-utils', apiUtils],
-    ['@/server/goal-query', `export const loadFilteredGoals = async () => (${JSON.stringify({ goals, cycles: [{ id: 'cycle', name: 'Q2' }] })});`],
     ['@/server/objectives', 'export class InputError extends Error {}'],
     ['@/server/report-views', 'export const reportRequestFilters = async () => ({ filters: { cycleId: "cycle" } });'],
     ['@/server/schema', 'export const okrCycles = undefined;'],
@@ -38,6 +43,7 @@ test('OKR CSV retains visible goal data and discloses owner emails according to 
   const csvUrl = new URL('../server/csv.ts', import.meta.url);
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
+      if (specifier === '@/server/goal-query') return nextResolve(import.meta.url, context);
       if (stubs.has(specifier)) {
         return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(stubs.get(specifier))}` };
       }
