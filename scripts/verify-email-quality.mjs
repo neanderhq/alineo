@@ -290,8 +290,9 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
       assert.ok(publicInvite.inviteUrl);
       assert.equal(fixtures.inbox.length,before);
       const reserved=await json(await send(admin,'/api/invitations',invitationData('reserved.capacity@alineo.test')),201);
-      assert.equal(reserved.invitation.emailDeliveryStatus,'sent');
-      assert.deepEqual(fixtures.inbox.at(-1).Destination.ToAddresses,['reserved.capacity@alineo.test']);
+      assert.equal(reserved.invitation.emailDeliveryStatus,'limited');
+      assert.ok(reserved.inviteUrl);
+      assert.equal(fixtures.inbox.length,before);
     } finally {
       await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[publicReservations.map(row=>row.id)]);
     }

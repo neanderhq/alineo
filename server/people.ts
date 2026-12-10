@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
 import { hasManagedEmail } from "./email";
 import { canAcceptInvitation, renewInvitationToken } from "./invitation-token";
@@ -180,12 +180,8 @@ export async function deliverInvitation(
       const recipient = invitation.email.trim().toLowerCase();
       const configuredPriority = (process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES ?? "").toLowerCase().split(",")
         .map(value => value.trim()).filter(value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value));
-      const existingPriority = configuredPriority.length ? await tx.select({ id: companies.id }).from(companies)
-        .where(inArray(companies.id, configuredPriority)) : [];
-      // Keep capacity for the first workspace on deployments without an override.
-      const priorityWorkspaces = (existingPriority.length ? existingPriority
-        : await tx.select({ id: companies.id }).from(companies).orderBy(asc(companies.createdAt), asc(companies.id)).limit(1))
-        .map(({ id }) => id);
+      const priorityWorkspaces = configuredPriority.length ? (await tx.select({ id: companies.id }).from(companies)
+        .where(inArray(companies.id, configuredPriority))).map(({ id }) => id) : [];
       const priorityWorkspace = inArray(auditLogs.companyId, priorityWorkspaces);
       const { rows: [usage] } = await tx.execute<{
         recipient_recent: boolean; workspace_count: number; inviter_count: number; sender_count: number; public_count: number;

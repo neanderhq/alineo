@@ -22,7 +22,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
   const minute = 60_000;
   const day = 24 * 60 * minute;
   const initialTime = Date.now();
-  const priorityCompany = 'workspace-a';
+  const priorityCompany = '00000000-0000-4000-8000-000000000001';
   let now = initialTime;
   let sendResult;
   const locks = new Map();
@@ -65,8 +65,10 @@ test('invitation entry points share the delivery budget and skip limited sends',
       }] };
     },
     select: (fields) => ({ from: table => getTableName(table) === 'companies' ? {
-      where: () => [],
-      orderBy: () => ({ limit: () => [{ id: priorityCompany }] }),
+      where: condition => {
+        assert.deepEqual(dialect.sqlToQuery(condition).params,[priorityCompany]);
+        return [{ id: priorityCompany }];
+      },
     } : ({
       innerJoin: () => ({ where: () => ({ limit: () => ({ for: () => [] }) }) }),
       where: condition => {
@@ -130,6 +132,8 @@ test('invitation entry points share the delivery budget and skip limited sends',
       return nextResolve(specifier, context);
     },
   });
+  const previousPriority = process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES;
+  process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES = priorityCompany;
   try {
     const { deliverInvitation } = await import(peopleUrl);
     const request = new Request('https://workspace.example.test');
@@ -144,7 +148,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
       attempts.push({ companyId: i < 27 ? priorityCompany : `workspace-${i % 3}`, createdAt: now });
     }
 
-    const created = addInvitation('create', 'workspace-a', 'Invitee@example.test');
+    const created = addInvitation('create', priorityCompany, 'Invitee@example.test');
     const resend = { id: created.id, companyId: created.companyId };
     const delivered = await deliver(created);
     assert.equal(delivered.status, 'sent');
@@ -185,7 +189,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
     assert.equal(attempts.length, 299);
 
     const contenders = [
-      addInvitation('concurrent-a', 'workspace-a', 'first@example.test'),
+      addInvitation('concurrent-a', priorityCompany, 'first@example.test'),
       addInvitation('concurrent-b', 'workspace-b', 'second@example.test'),
     ];
     const results = await Promise.all(contenders.map(invitation => deliver(invitation)));
@@ -217,7 +221,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
 
     attempts.length = 0;
     const failure = { status: 'failed', error: 'Simulated provider failure' };
-    const failed = addInvitation('failed', 'workspace-a', 'failed@example.test');
+    const failed = addInvitation('failed', priorityCompany, 'failed@example.test');
     const beforeFailure = messages.length;
     sendResult = () => failure;
     const failedDelivery = await deliver(failed);
@@ -228,7 +232,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
     assert.equal(attempts.length, 1);
     assert.deepEqual(messages.slice(beforeFailure), [failed.email]);
 
-    const renewed = addInvitation('renewed', 'workspace-a', 'renewed@example.test');
+    const renewed = addInvitation('renewed', priorityCompany, 'renewed@example.test');
     const older = { ...renewed };
     const started = Promise.withResolvers();
     const completion = Promise.withResolvers();
@@ -258,6 +262,8 @@ test('invitation entry points share the delivery budget and skip limited sends',
     assert.equal(attempts.length, beforeStaleAttempts);
     assert.equal(messages.length, beforeStaleRequest);
   } finally {
+    if (previousPriority === undefined) delete process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES;
+    else process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES = previousPriority;
     hooks.deregister();
     delete globalThis.invitationDeliveryFixture;
   }
