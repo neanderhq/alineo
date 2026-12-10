@@ -5,8 +5,12 @@ import { resolve } from '../scripts/import-meta-url.js';
 
 test('both recovery handlers share address and source limits and return generic responses', async t => {
   const identityProvider = new URL('../server/identity-provider.ts', import.meta.url).href;
+  const appSources = ['app', 'server', 'shared', 'lib'].map(dir => new URL(`../${dir}/`, import.meta.url).href);
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      if (!appSources.some(directory => context.parentURL?.startsWith(directory))) {
+        return next(specifier, context);
+      }
       if (specifier.startsWith('@/')) {
         specifier = new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href;
       }
