@@ -146,7 +146,11 @@ async function main(){
     const workspace=await json(await admin.get('/api/workspace')),goal=workspace.cycles.flatMap(c=>c.objectives).find(o=>o.id===ROOT),edited='Template edit '+randomUUID().slice(0,8);
     await json(await admin.patch('/api/objectives/'+ROOT,{data:{title:edited,version:goal.version}}));await run('pnpm',['db:seed']);await stop(name);await start(url,origin.origin,name);assert.equal((await json(await admin.get('/api/workspace'))).cycles.flatMap(c=>c.objectives).find(o=>o.id===ROOT).title,edited);
     await run(process.execPath,['--experimental-strip-types','--experimental-transform-types','--import','./scripts/register-loader.mjs','scripts/archive-restore.check.mts']);
-    for(const script of ['test-goal-restore-live.mjs','test-req2-live.mjs','test-req3-status.mjs'])await run(process.execPath,['scripts/'+script,origin.origin]);
+    for(const script of ['test-goal-restore-live.mjs','test-req2-live.mjs','test-req3-status.mjs']){
+      // These independent fixtures represent enrollment in separate quota windows.
+      await db.query("UPDATE verification SET expires_at=now() WHERE identifier='alineo.password-mail'");
+      await run(process.execPath,['scripts/'+script,origin.origin]);
+    }
     await verifyWorkflows({ browser, origin: origin.origin, admin, manager: roles.get('manager'), member, stranger, login, db, anonymous, inactive: roles.get('inactive') });
     await context.close();
 
