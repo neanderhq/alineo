@@ -49,19 +49,6 @@ export async function loadManagerMap(executor: Executor, companyId: string) {
   return new Map(rows.map((row) => [row.userId, row.managerId]));
 }
 
-/** Counts active admins, locking their rows so concurrent demotions cannot remove the last one. */
-export async function countActiveAdmins(transaction: Transaction, companyId: string) {
-  const rows = await transaction.select({ id: companyMemberships.id })
-    .from(companyMemberships)
-    .where(and(
-      eq(companyMemberships.companyId, companyId),
-      eq(companyMemberships.role, "admin"),
-      eq(companyMemberships.isActive, true),
-    ))
-    .for("update");
-  return rows.length;
-}
-
 export async function recordAudit(executor: Executor, entry: {
   companyId: string;
   cycleId?: string | null;
