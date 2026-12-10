@@ -182,7 +182,12 @@ export async function loadAccessIndex(executor: Executor, companyId: string, obj
   const editorRows = ids.length
     ? await executor.select({ objectiveId: keyResults.objectiveId, userId: keyResultEditors.userId }).from(keyResultEditors)
         .innerJoin(keyResults, eq(keyResults.id, keyResultEditors.keyResultId))
-        .where(and(eq(keyResults.companyId, companyId), inArray(keyResults.objectiveId, ids), isNull(keyResults.archivedAt)))
+        .where(and(
+          eq(keyResultEditors.companyId, companyId),
+          eq(keyResults.companyId, companyId),
+          inArray(keyResults.objectiveId, ids),
+          isNull(keyResults.archivedAt),
+        ))
     : [];
 
   const access = new Map<string, { userId: string; permission: "viewer" | "editor" }[]>();
