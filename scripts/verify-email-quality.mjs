@@ -174,9 +174,19 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
 
   if (stranger) {
     const { company: original } = await json(await stranger.get('/api/workspace'), 200);
+    const repeatRecipient = 'cross-workspace-cooldown@alineo.test';
+    const firstInvite = await json(await send(stranger, '/api/invitations', invitationData(repeatRecipient)), 201);
+    assert.equal(firstInvite.invitation.emailDeliveryStatus, 'sent');
+    const deliveredBeforeSwitch = fixtures.inbox.length;
     const { company: additional } = await json(await stranger.post('/api/workspaces', {
       data: { name: 'Fixture invitation workspace' },
     }), 200);
+    const repeatInvite = await json(await send(stranger, '/api/invitations', invitationData(repeatRecipient.toUpperCase())), 201);
+    const { rows: [repeated] } = await db.query('SELECT company_id FROM invitations WHERE id=$1', [repeatInvite.invitation.id]);
+    assert.equal(repeated.company_id, additional.id);
+    assert.equal(repeatInvite.invitation.emailDeliveryStatus, 'limited');
+    assert.ok(repeatInvite.inviteUrl);
+    assert.equal(fixtures.inbox.length, deliveredBeforeSwitch);
     const {rows: [{user_id: inviter}]} = await db.query(
       'SELECT user_id FROM company_memberships WHERE company_id=$1 AND role=$2',
       [additional.id, 'admin'],

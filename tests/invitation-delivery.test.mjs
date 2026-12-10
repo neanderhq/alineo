@@ -48,13 +48,14 @@ test('invitation entry points share the delivery budget and skip limited sends',
       }
       assert.ok(lock.release);
       assert.match(sql, /and ("[^"]+"\."[^"]+") > statement_timestamp\(\) - interval '1 minute'\), false\) as recipient_recent,[\s\S]+?\n\s+and \1 > statement_timestamp\(\) - interval '24 hours'\s*$/);
-      assert.match(sql, /bool_or\([^\n]+\n\s+and ([^\n]+) = \$2\n[\s\S]+?filter \(where \1 = \$3\)/);
-      const [recipient, companyId,, inviterId] = params;
-      assert.deepEqual(params.slice(2), [companyId, 'fictional-admin', 'invitation_delivery_attempt']);
+      assert.match(sql, /bool_or\([^\n]+\n\s+and \(([^\n]+) = \$2 or ([^\n]+) = \$3\)\n[\s\S]+?filter \(where \1 = \$4\)[\s\S]+?filter \(where \2 = \$5\)/);
+      const [recipient, companyId, inviterId] = params;
+      assert.deepEqual(params.slice(2), ['fictional-admin', companyId, inviterId, 'invitation_delivery_attempt']);
       const dailyAttempts = attempts.filter(attempt => attempt.createdAt > now - day);
       const workspaceAttempts = dailyAttempts.filter(attempt => attempt.companyId === companyId);
       return { rows: [{
-        recipient_recent: workspaceAttempts.some(attempt => attempt.recipient === recipient && attempt.createdAt > now - minute),
+        recipient_recent: dailyAttempts.some(attempt => attempt.recipient === recipient && attempt.createdAt > now - minute
+          && (attempt.companyId === companyId || attempt.actorId === inviterId)),
         workspace_count: workspaceAttempts.length,
         inviter_count: dailyAttempts.filter(attempt => attempt.actorId === inviterId).length,
         sender_count: dailyAttempts.length,
@@ -153,7 +154,11 @@ test('invitation entry points share the delivery budget and skip limited sends',
     assert.equal(expiredDelivery.invitationStatus, 'pending');
     assert.deepEqual(messages, [created.email]);
 
-    const imported = addInvitation('import', 'workspace-b', 'invitee@example.test');
+    const repeated = addInvitation('repeat', 'workspace-b', 'invitee@example.test');
+    const crossWorkspaceLimit = await deliver(repeated);
+    assert.equal(crossWorkspaceLimit.status, 'limited');
+    assert.ok(crossWorkspaceLimit.url);
+    const imported = addInvitation('import', 'workspace-b', 'different-invitee@example.test');
     assert.equal((await deliver(imported)).status, 'sent');
 
     now += minute - 1;

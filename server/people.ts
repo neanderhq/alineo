@@ -158,7 +158,7 @@ export async function deliverInvitation(
       }>(sql`
         select
           coalesce(bool_or(${auditLogs.details}->>'recipient' = ${recipient}
-            and ${auditLogs.companyId} = ${companyId}
+            and (${auditLogs.companyId} = ${companyId} or ${auditLogs.actorId} = ${inviter.id})
             and ${auditLogs.createdAt} > statement_timestamp() - interval '1 minute'), false) as recipient_recent,
           (count(*) filter (where ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
           (count(*) filter (where ${auditLogs.actorId} = ${inviter.id}))::int as inviter_count,
