@@ -14,7 +14,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (isResponse(context)) return context;
   const { id } = await params;
   return getDb().transaction(async (transaction) => {
-    if (!await lockActiveGoalActor(transaction, context.companyId, context.session.user.id)) {
+    if (!await lockActiveGoalActor(transaction, context.companyId, context.session.user.id, true)) {
       return errorResponse("Workspace membership is no longer active.", 403);
     }
     const [row] = await transaction.select({ keyResult: keyResults, objective: objectives })

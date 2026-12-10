@@ -49,7 +49,7 @@ register(moduleUrl(`
 const { useFixture } = await import(doubles);
 const { POST } = await import('../app/api/key-results/route.ts');
 const { PATCH } = await import('../app/api/key-results/[id]/route.ts');
-const { companyMemberships, keyResultEditors, keyResults, objectiveAccess, objectives, teamMemberships } =
+const { companyMemberships, keyResultEditors, keyResults, objectiveAccess, objectives, teamMemberships, teams } =
   await import('../server/schema');
 
 const objective = {
@@ -76,14 +76,15 @@ function assignmentFixture(recipientId) {
           let rows;
           if (table === objectives) rows = [selection ? row : objective];
           else if (table === keyResults && selection.keyResult) rows = [row];
+          else if (table === companyMemberships && selection.active) rows = members.map(member=>({...member,active:member.isActive}));
           else if (table === companyMemberships) rows = selection.role ? members : [{ userId: recipientId }];
           else if (table === objectiveAccess) rows = [{ objectiveId: objective.id, userId: 'editor', permission: 'editor' }];
           else if (table === keyResults) rows = [{ objectiveId: objective.id, ownerId: 'assignee' }];
-          else if (table === teamMemberships || table === keyResultEditors) rows = [];
+          else if (table === teamMemberships || table === keyResultEditors || table === teams) rows = [];
           else assert.fail('Unexpected table in assignment authorization');
 
           const query = Promise.resolve(rows);
-          for (const method of ['innerJoin', 'where', 'for', 'limit']) query[method] = () => query;
+          for (const method of ['innerJoin', 'where', 'orderBy', 'for', 'limit']) query[method] = () => query;
           return query;
         },
       };

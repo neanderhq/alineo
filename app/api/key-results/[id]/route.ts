@@ -45,9 +45,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const changedKeys = Object.keys(input);
     if (!archiving && !changedKeys.length) return errorResponse("Provide a change to save.", 400);
     const checkInOnly = !archiving && changedKeys.every((key) => key === "current");
+    const changesAssignments = input.ownerId !== undefined || input.editorIds !== undefined;
 
     const update = () => getDb().transaction(async (transaction) => {
-      if (!await lockActiveGoalActor(transaction, context.companyId, actorId)) {
+      if (!await lockActiveGoalActor(transaction, context.companyId, actorId, changesAssignments)) {
         throw new InputError("Workspace membership is no longer active.", 403);
       }
       let notified: string[] = [];
@@ -66,7 +67,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!row) throw new InputError("Key result not found in this workspace.", 404);
       const { keyResult } = row;
       let { objective } = row;
-      const changesAssignments = input.ownerId !== undefined || input.editorIds !== undefined;
       if (changesAssignments) {
         // Archival locks the goal first. Release the key result before retrying if the goal is locked.
         const [currentObjective] = await transaction.select().from(objectives).where(and(

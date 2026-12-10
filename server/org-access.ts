@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { getDb } from "./db";
 import type { ObjectiveInput } from "./objectives";
 import type { Transaction } from "./people";
@@ -57,7 +57,15 @@ export function viewerFromChart(chart: OrgChart, userId: string): ViewerFacts | 
 }
 
 /** Acquire before goal locks so member updates and goal writes cannot authorize out of order. */
-export async function lockActiveGoalActor(transaction: Transaction, companyId: string, userId: string) {
+export async function lockActiveGoalActor(transaction: Transaction, companyId: string, userId: string, assignment = false) {
+  if (assignment) {
+    // Member edits take membership locks before team locks. Team roster edits lock the team.
+    const members = await transaction.select({ userId: companyMemberships.userId, active: companyMemberships.isActive })
+      .from(companyMemberships).where(eq(companyMemberships.companyId, companyId)).orderBy(asc(companyMemberships.id)).for("share");
+    if (!members.some(member => member.userId === userId && member.active)) return false;
+    await transaction.select({ id: teams.id }).from(teams).where(eq(teams.companyId, companyId)).orderBy(asc(teams.id)).for("share");
+    return true;
+  }
   const [member] = await transaction.select({ id: companyMemberships.id }).from(companyMemberships).where(and(
     eq(companyMemberships.companyId, companyId), eq(companyMemberships.userId, userId), eq(companyMemberships.isActive, true),
   )).for("share").limit(1);

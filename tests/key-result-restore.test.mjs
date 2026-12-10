@@ -44,6 +44,7 @@ export const teamMemberships = Symbol('team_memberships');
 export const teams = Symbol('teams');
 export const keyResultEditors = { userId: Symbol('editor_id') };
 export const and = (...predicates) => (row) => predicates.every((predicate) => predicate(row));
+export const asc = (column) => column;
 export const eq = (column, value) => (row) => column(row) === (typeof value === 'function' ? value(row) : value);
 export const isNotNull = (column) => (row) => column(row) != null;
 export const isNull = (column) => (row) => column(row) == null;
@@ -71,6 +72,14 @@ const transaction = {
           where(predicate) {
             if (!fields.keyResult) {
               if (table === objectiveAccess) return access;
+              if (table === companyMemberships && fields.active) return {
+                orderBy() { return this; },
+                for(lock) {
+                  assert.equal(lock,'share');
+                  return members.filter(predicate).map(member=>({userId:member.userId,active:member.isActive}));
+                },
+              };
+              if (table === teams) return { orderBy() { return this; }, for() { return []; } };
               if (table === companyMemberships && fields.id) return {
                 for(lock) {
                   assert.equal(lock, 'share');

@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     }
 
     const result = await getDb().transaction(async (transaction) => {
-      if (!await lockActiveGoalActor(transaction, context.companyId, actorId)) {
+      if (!await lockActiveGoalActor(transaction, context.companyId, actorId, true)) {
         throw new InputError("Workspace membership is no longer active.", 403);
       }
       const [row] = await transaction.select({ objective: objectives, cycleStatus: okrCycles.status, cycleStartDate: okrCycles.startDate, cycleEndDate: okrCycles.endDate })

@@ -124,6 +124,26 @@ async function verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId }
   assert.equal(saved.owner_id,assigned.status()===200?managerId:adminId);
 }
 
+async function verifyAssignmentAfterTeamRevocation({db,admin,member,cycleId}) {
+  const {team}=await json(await admin.post('/api/teams',{data:{name:'Private assignment team',leadUserId:managerId}}),201);
+  const goal=await createGoal(admin,cycleId,'Team-scoped assignment',{visibility:'team',teamId:team.id,editorIds:[memberId]});
+  const result=await createResult(admin,goal.id,'Protected team result');
+  let pending;
+  await db.query('BEGIN');
+  try {
+    await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[team.id]);
+    await db.query('DELETE FROM team_memberships WHERE team_id=$1 AND user_id=$2',[team.id,managerId]);
+    pending=member.patch('/api/key-results/'+result.id,{data:{version:result.version,ownerId:managerId}});
+    assert.equal(await waitForRowLock(db),true,'Assignment waits for the team roster change');
+    await db.query('COMMIT');
+  } finally {
+    await db.query('ROLLBACK');
+  }
+  assert.match((await json(await pending,403)).error,/grant access/);
+  const {rows:[current]}=await db.query('SELECT owner_id,version FROM key_results WHERE id=$1',[result.id]);
+  assert.deepEqual(current,{owner_id:result.ownerId,version:result.version});
+}
+
 async function verifyResultCreationDuringMemberChange({ db, admin, cycleId }) {
   const { company } = await json(await admin.get('/api/workspace'));
   const userId = randomUUID();
@@ -606,6 +626,7 @@ export async function verifyWorkflows({ browser, origin, admin, manager, member,
   assert.deepEqual(unchanged, { team_id: assigned.id, description: edited.description, version: edited.version });
   console.log('PASS: ordinary goal edits accept the current team UUID in either letter case.');
   await verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId: cycle.id });
+  await verifyAssignmentAfterTeamRevocation({ db, admin, member, cycleId: cycle.id });
   await verifyResultCreationDuringMemberChange({ db, admin, cycleId: cycle.id });
   await verifyAssignmentsAfterActorChange({ db, admin, manager, cycleId: cycle.id });
   console.log('PASS: a key result assignment waits for goal privacy changes and uses the committed access list.');
