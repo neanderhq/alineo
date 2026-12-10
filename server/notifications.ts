@@ -111,11 +111,12 @@ async function recipientCanViewGoal(database: Executor, { companyId, recipientId
   if (entityType !== "objective" && entityType !== "key_result") return true;
   if (!entityId) return false;
 
-  let objectiveId = entityId;
+  const canonicalEntityId = entityId.toLowerCase();
+  let objectiveId = canonicalEntityId;
   if (entityType === "key_result") {
     const [result] = await database.select({ objectiveId: keyResults.objectiveId }).from(keyResults).where(and(
       eq(keyResults.companyId, companyId),
-      eq(sql`${keyResults.id}::text`, entityId),
+      eq(sql`${keyResults.id}::text`, canonicalEntityId),
       isNull(keyResults.archivedAt),
     )).limit(1);
     if (!result) return false;

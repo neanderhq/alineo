@@ -5,9 +5,9 @@ import { getTableName } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 const companyId = "00000000-0000-4000-8000-000000000001";
-const goalId = "00000000-0000-4000-8000-000000000002";
+const goalId = "00000000-0000-4000-8000-0000000000a2";
 const notificationId = "00000000-0000-4000-8000-000000000003";
-const keyResultId = "00000000-0000-4000-8000-000000000004";
+const keyResultId = "00000000-0000-4000-8000-0000000000b4";
 const otherCompanyId = "00000000-0000-4000-8000-000000000005";
 const unrelatedEntityId = "00000000-0000-4000-8000-000000000006";
 const recipientId = "recipient";
@@ -142,7 +142,7 @@ test("notification retries use the recipient's current goal access", async (t) =
     assert.equal((await retry()).status, 409);
     assert.equal(emailCalls.length, 0);
 
-    notification = { ...failed };
+    notification = { ...failed, entityId: goalId.toUpperCase() };
     access = [{ objectiveId: goalId, userId: recipientId, permission: "viewer" }];
     const delivered = await retry();
     assert.equal(delivered.status, 200);
@@ -177,7 +177,7 @@ test("notification retries use the recipient's current goal access", async (t) =
     const failedKeyResult = { ...failed, entityType: "key_result", entityId: keyResultId };
     const goalAccess = [{ objectiveId: goalId, userId: recipientId, permission: "viewer" }];
     const retryKeyResult = (overrides = {}) => {
-      notification = { ...failedKeyResult };
+      notification = { ...failedKeyResult, entityId: overrides.entityId ?? failedKeyResult.entityId };
       objective = { ...activeGoal, ...overrides.objective };
       keyResult = { ...activeKeyResult, ...overrides.keyResult };
       access = overrides.access ?? goalAccess;
@@ -186,7 +186,7 @@ test("notification retries use the recipient's current goal access", async (t) =
     };
 
     await t.test("a key result can be retried when the recipient can view its parent", async () => {
-      const response = await retryKeyResult();
+      const response = await retryKeyResult({ entityId: keyResultId.toUpperCase() });
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { emailStatus: "sent", emailError: null, emailAttempts: 2 });
       assert.equal(emailCalls.length, 1);
