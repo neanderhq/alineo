@@ -1,7 +1,7 @@
 // Only official Firebase emulation and a controlled AWS protocol inbox are used here.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -15,6 +15,14 @@ import { getAuth } from 'firebase-admin/auth';
 
 const require = createRequire(import.meta.url);
 const authAppName = 'alineo-native-fixture';
+
+export function enableFixtureSchedule(origin, { runInitialSweep = false } = {}) {
+  const url = new URL('/api/reminders/sweep', origin);
+  const scope = 'alineo:reminder-schedule:' + url.origin;
+  const token = createHmac('sha256', process.env.ALINEO_SWEEP_KEY).update(scope).digest('hex');
+  return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: JSON.stringify({ enableDaily: true, runInitialSweep }) });
+}
 
 async function unusedPort() {
   const server = reservePort().listen(0, '127.0.0.1');

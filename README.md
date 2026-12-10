@@ -50,6 +50,30 @@ workspace IDs before publishing. This reserves 30 of the shared sender’s
 unallocated until an operator configures an existing workspace. Admins can copy
 private invitation links when a delivery limit is reached.
 
+### Enable daily reminders after publishing
+
+Once the publication is ready and its managed Scheduler resources exist, the
+Neander deployment operator can enable the daily 09:00 UTC reminder sweep.
+Use a scheduling token derived for the exact published origin. The
+Clone Lab reads `.neander/certify-inputs.json` from the candidate commit and
+accepts `ALINEO_SWEEP_KEY` only for Alineo and only as a generated staging
+input. Its targeted test runs manifest validation and captures the Docker
+invocation for a fictional staging origin. It checks that the derived token
+matches that exact origin, that the root key is absent from the subprocess
+environment values, and that no root-key variable is passed to the container.
+The certifier forwards only the explicitly named probe variables with Docker's
+`--env` option. The pinned test passed using the shared SDK revision declared
+by Clone Lab's CI. [Pinned test](https://github.com/neanderhq/clone-lab/blob/956bf123ab9ad053d4cba6b363d1521fa29f937b/tests/test_live_certifier.py#L146-L169) · [Pinned runner](https://github.com/neanderhq/clone-lab/blob/956bf123ab9ad053d4cba6b363d1521fa29f937b/scripts/certify-staged-template.py#L114-L168)
+
+```sh
+printf 'Authorization: Bearer %s\n' "$NEANDER_CERTIFICATION_ALINEO_SCHEDULE_TOKEN" |
+  curl --fail-with-body --header @- --json '{"enableDaily":true}' \
+    "${ALINEO_APP_URL%/}/api/reminders/sweep"
+```
+
+The response is `{"status":"enabled"}`. Repeating the request updates the same
+schedule. Workspace admins can still run a manual sweep for their workspace.
+
 `.neander/template.yaml` owns library metadata, fictional seed commands and the
 committed gallery. Neander's private publisher verifies an exact GitHub commit,
 scans the tested image, and registers immutable image digests and screenshots.

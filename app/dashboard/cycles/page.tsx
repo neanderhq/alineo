@@ -363,9 +363,6 @@ export default function CyclesPage() {
               <Button variant="outline" disabled={busy} onClick={runReminders}>
                 <BellRing aria-hidden="true" /> Run reminders now
               </Button>
-              <Button variant="outline" disabled={busy} onClick={() => void send("/api/reminders/sweep", "POST", { enableDaily: true }, "Daily reminders enabled.")}>
-                Enable daily reminders
-              </Button>
               {lastSweep && (
                 <p className="text-sm text-muted-foreground" role="status">
                   Last run: {lastSweep.created} created · {lastSweep.resolved} cleared · {lastSweep.evaluated} goals and key results checked
