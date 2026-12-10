@@ -121,6 +121,7 @@ export async function acceptInvitation(transaction: Transaction, invitation: typ
 
 const DELIVERY_ATTEMPT = "invitation_delivery_attempt";
 const WORKSPACE_DAILY_LIMIT = 100;
+const INVITER_DAILY_LIMIT = 150;
 const SENDER_DAILY_LIMIT = 300;
 
 /** Reserves a managed delivery before sending and leaves a limited resend's link valid. */
@@ -147,18 +148,20 @@ export async function deliverInvitation(
 
     if (managed) {
       const recipient = invitation.email.trim().toLowerCase();
-      const { rows: [usage] } = await tx.execute<{ recipient_recent: boolean; workspace_count: number; sender_count: number }>(sql`
+      const { rows: [usage] } = await tx.execute<{ recipient_recent: boolean; workspace_count: number; inviter_count: number; sender_count: number }>(sql`
         select
           coalesce(bool_or(${auditLogs.details}->>'recipient' = ${recipient}
             and ${auditLogs.companyId} = ${companyId}
             and ${auditLogs.createdAt} > statement_timestamp() - interval '1 minute'), false) as recipient_recent,
           (count(*) filter (where ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
+          (count(*) filter (where ${auditLogs.actorId} = ${inviter.id}))::int as inviter_count,
           count(*)::int as sender_count
         from ${auditLogs}
         where ${auditLogs.action} = ${DELIVERY_ATTEMPT}
           and ${auditLogs.createdAt} > statement_timestamp() - interval '24 hours'
       `);
-      if (usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT) {
+      if (usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT ||
+          usage.inviter_count >= INVITER_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT) {
         return { invitation, limited: true };
       }
 

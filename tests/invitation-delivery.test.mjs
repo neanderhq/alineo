@@ -49,13 +49,14 @@ test('invitation entry points share the delivery budget and skip limited sends',
       assert.ok(lock.release);
       assert.match(sql, /and ("[^"]+"\."[^"]+") > statement_timestamp\(\) - interval '1 minute'\), false\) as recipient_recent,[\s\S]+?\n\s+and \1 > statement_timestamp\(\) - interval '24 hours'\s*$/);
       assert.match(sql, /bool_or\([^\n]+\n\s+and ([^\n]+) = \$2\n[\s\S]+?filter \(where \1 = \$3\)/);
-      const [recipient, companyId] = params;
-      assert.deepEqual(params.slice(2), [companyId, 'invitation_delivery_attempt']);
+      const [recipient, companyId,, inviterId] = params;
+      assert.deepEqual(params.slice(2), [companyId, 'fictional-admin', 'invitation_delivery_attempt']);
       const dailyAttempts = attempts.filter(attempt => attempt.createdAt > now - day);
       const workspaceAttempts = dailyAttempts.filter(attempt => attempt.companyId === companyId);
       return { rows: [{
         recipient_recent: workspaceAttempts.some(attempt => attempt.recipient === recipient && attempt.createdAt > now - minute),
         workspace_count: workspaceAttempts.length,
+        inviter_count: dailyAttempts.filter(attempt => attempt.actorId === inviterId).length,
         sender_count: dailyAttempts.length,
       }] };
     },
@@ -68,7 +69,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
     insert: () => ({ values: entry => {
       assert.ok(lock.release);
       if (entry.action === 'invitation_delivery_attempt') {
-        pending.push({ companyId: entry.companyId, recipient: entry.details.recipient, createdAt: now });
+        pending.push({ companyId: entry.companyId, actorId: entry.actorId, recipient: entry.details.recipient, createdAt: now });
       }
     } }),
     update,
@@ -168,7 +169,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
     const results = await Promise.all(contenders.map(invitation => deliver(invitation)));
     assert.deepEqual(results.map(result => result.status).sort(), ['limited', 'sent']);
     const [winner] = contenders.filter((_, index) => results[index].status === 'sent');
-    assert.deepEqual(attempts.slice(299), [{ companyId: winner.companyId, recipient: winner.email, createdAt: now }]);
+    assert.deepEqual(attempts.slice(299), [{ companyId: winner.companyId, actorId: inviter.id, recipient: winner.email, createdAt: now }]);
     assert.deepEqual(messages, [created.email, imported.email, created.email, winner.email]);
 
     const later = addInvitation('later', 'workspace-c', 'other@example.test');
@@ -200,7 +201,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
     const failedDelivery = await deliver(failed);
     assert.equal(failedDelivery.status, 'failed');
     assert.equal(new URL(failedDelivery.url).searchParams.get('token'), failed.token);
-    assert.deepEqual(attempts, [{ companyId: failed.companyId, recipient: failed.email, createdAt: now }]);
+    assert.deepEqual(attempts, [{ companyId: failed.companyId, actorId: inviter.id, recipient: failed.email, createdAt: now }]);
     assert.equal((await deliver({ id: failed.id, companyId: failed.companyId }, true)).status, 'limited');
     assert.equal(attempts.length, 1);
     assert.deepEqual(messages.slice(beforeFailure), [failed.email]);

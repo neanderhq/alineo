@@ -171,6 +171,35 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
 
   const previous = await verifyEmailRetry({ fixtures, db, admin, member, manager, stranger, objectiveId:objective.id, restart });
   await check('failed-notification-retry', previous, memberEmail, 'Known rejection.', goalUrl);
+
+  if (stranger) {
+    const { company: original } = await json(await stranger.get('/api/workspace'), 200);
+    const { company: additional } = await json(await stranger.post('/api/workspaces', {
+      data: { name: 'Fixture invitation workspace' },
+    }), 200);
+    const {rows: [{user_id: inviter}]} = await db.query(
+      'SELECT user_id FROM company_memberships WHERE company_id=$1 AND role=$2',
+      [additional.id, 'admin'],
+    );
+    const {rows: reservations} = await db.query(`
+      INSERT INTO audit_logs (company_id,actor_id,action,reason)
+      SELECT workspace,$3,'invitation_delivery_attempt','Isolated invite budget fixture'
+      FROM unnest(ARRAY[$1::uuid,$2::uuid]) workspace CROSS JOIN generate_series(1,75)
+      RETURNING id
+    `,[original.id,additional.id,inviter]);
+    try {
+      const before = fixtures.inbox.length;
+      const capped = await json(await send(stranger,'/api/invitations',invitationData('capped.sender@alineo.test')),201);
+      assert.equal(capped.invitation.emailDeliveryStatus,'limited');
+      assert.ok(capped.inviteUrl);
+      assert.equal(fixtures.inbox.length,before);
+      const independent = await json(await send(admin,'/api/invitations',invitationData('independent.sender@alineo.test')),201);
+      assert.equal(independent.invitation.emailDeliveryStatus,'sent');
+      assert.deepEqual(fixtures.inbox.at(-1).Destination.ToAddresses,['independent.sender@alineo.test']);
+    } finally {
+      await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[reservations.map(row=>row.id)]);
+    }
+  }
   if (output) await writeFile(join(output,'matrix.json'),JSON.stringify(evidence,null,2));
   console.log('PASS actual SES send paths, role/opt-out, exact links, human-authored content, scheduled replay and email capture');
   return evidence;
