@@ -58,7 +58,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         .from(objectives)
         .innerJoin(okrCycles, eq(okrCycles.id, objectives.cycleId))
         .where(and(eq(objectives.id, id), eq(objectives.companyId, context.companyId), isNull(objectives.archivedAt)))
-        .for("update", { of: objectives })
+        .for(archiving ? "no key update" : "update", { of: objectives })
         .limit(1);
       if (!current) throw new InputError("Goal not found.", 404);
       const objective = current.objective;

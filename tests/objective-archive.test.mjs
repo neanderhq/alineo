@@ -126,7 +126,13 @@ test("goal archiving requires privacy permission and includes the goal's key res
               selected = filterRows(selected, table, condition);
               return query;
             },
-            for: () => query,
+            for(mode, options) {
+              if (table === objectives && fields?.objective) {
+                assert.equal(mode, "no key update");
+                assert.equal(options.of, objectives);
+              }
+              return query;
+            },
             limit(count) {
               selected = selected.slice(0, count);
               return query;
