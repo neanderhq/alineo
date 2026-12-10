@@ -6,6 +6,7 @@ import { okrCycles } from "@/server/schema";
 
 import { InputError } from "@/server/objectives";
 import { reportRequestFilters } from "@/server/report-views";
+import { canDiscloseWorkspaceEmail } from "@/server/workspace-email";
 
 export const dynamic = "force-dynamic";
 
@@ -36,14 +37,16 @@ export async function GET(request: Request) {
   for (const goal of data.goals) {
     const cycle = data.cycles.find((candidate) => candidate.id === goal.cycleId);
     const parent = goal.parentObjectiveId ? objectiveById.get(goal.parentObjectiveId) : undefined;
+    const ownerEmail = canDiscloseWorkspaceEmail(context.role, context.session.user.id, goal.ownerId) ? goal.ownerEmail : null;
     if (!goal.keyResults.length) {
-      rows.push([cycle?.name ?? "", goal.title, goal.description, goal.level, goal.teamName ?? "", goal.ownerEmail ?? "",
-        goal.dueDate ?? "", goal.visibility, parent?.title ?? "", "", "", "", "", "", "", "", goal.progress ?? ""]);
+      rows.push([cycle?.name ?? "", goal.title, goal.description, goal.level, goal.teamName ?? "", ownerEmail,
+        goal.dueDate ?? "", goal.visibility, parent?.title ?? "", "", "", "", "", "", "", "", "", goal.progress ?? ""]);
     }
     for (const result of goal.keyResults) {
-      rows.push([cycle?.name ?? "", goal.title, goal.description, goal.level, goal.teamName ?? "", goal.ownerEmail ?? "",
+      const resultOwnerEmail = canDiscloseWorkspaceEmail(context.role, context.session.user.id, result.ownerId) ? result.ownerEmail : null;
+      rows.push([cycle?.name ?? "", goal.title, goal.description, goal.level, goal.teamName ?? "", ownerEmail,
         goal.dueDate ?? "", goal.visibility, parent?.title ?? "", result.title, result.metricType, result.direction,
-        result.baseline, result.target, result.current, result.unit, result.ownerEmail ?? "", result.progress]);
+        result.baseline, result.target, result.current, result.unit, resultOwnerEmail, result.progress]);
     }
   }
   const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
