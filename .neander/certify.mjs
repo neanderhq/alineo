@@ -62,7 +62,7 @@ assert.equal(ready.headers.has('set-cookie'), false);
 
 const credentials = { email: inbox, password: `Alineo-${randomUUID()}` };
 await app('/api/auth/sign-up/email', {
-  status: 202, method: 'POST', body: { ...credentials, name: 'Fictional Alineo reviewer' },
+  status: 202, method: 'POST', body: { email: inbox, name: 'Fictional Alineo reviewer' },
 });
 
 const deadline = Date.now() + 150_000;
@@ -70,14 +70,14 @@ let action;
 const inspected = new Set();
 while (!action && Date.now() < deadline) {
   for (const listed of (await mailbox('/messages'))['hydra:member']) {
-    if (inspected.has(listed.id) || !/verify/i.test(listed.subject)) continue;
+    if (inspected.has(listed.id) || !/password/i.test(listed.subject)) continue;
     const message = await mailbox(`/messages/${encodeURIComponent(listed.id)}`);
     inspected.add(listed.id);
     if (!message.to.some(item => item.address === inbox)) continue;
     for (const raw of message.text?.match(/https:\/\/[^\s<>]+/g) || []) {
       const link = new URL(raw);
       if (!link.hostname.endsWith('.firebaseapp.com') || link.pathname !== '/__/auth/action') continue;
-      if (link.searchParams.get('mode') !== 'verifyEmail' || link.searchParams.get('continueUrl') !== origin.href) continue;
+      if (link.searchParams.get('mode') !== 'resetPassword' || link.searchParams.get('continueUrl') !== origin.href) continue;
       action = link.searchParams;
       break;
     }
@@ -85,15 +85,10 @@ while (!action && Date.now() < deadline) {
   }
   if (!action) await pause(3_000);
 }
-assert.ok(action?.get('oobCode') && action.get('apiKey'), 'Managed identity delivers a verification link for this app');
-const verification = new URL('https://identitytoolkit.googleapis.com/v1/accounts:update');
-verification.searchParams.set('key', action.get('apiKey'));
-const response = await fetch(verification, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ oobCode: action.get('oobCode'), tenantId: action.get('tenantId') ?? undefined }),
-  redirect: 'error', signal: AbortSignal.timeout(20_000),
+assert.ok(action?.get('oobCode'), 'Managed identity delivers a password enrollment link for this app');
+await app('/api/auth/reset-password', {
+  method: 'POST', body: { token: action.get('oobCode'), newPassword: credentials.password },
 });
-assert.equal(response.status, 200, 'Managed identity accepts the mailbox verification');
 cookie = session(await app('/api/auth/sign-in/email', { method: 'POST', body: credentials }));
 
 let companyId;

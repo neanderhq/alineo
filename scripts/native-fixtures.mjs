@@ -56,15 +56,6 @@ export async function fixtureEmailCode(email, requestType) {
   return match;
 }
 
-export async function verifyFixtureEmail(email) {
-  const { tenantId, host } = currentFixtureTenant();
-  const { oobCode } = await fixtureEmailCode(email, 'VERIFY_EMAIL');
-  const response = await fetch(`http://${host}/identitytoolkit.googleapis.com/v1/accounts:update?key=alineo-test`, {
-    method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({oobCode, tenantId}),
-  });
-  assert.ok(response.ok, await response.text());
-}
-
 async function startAWS() {
   const inbox = [];
   const schedules = new Map();

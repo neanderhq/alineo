@@ -25,7 +25,8 @@ MIT-licensed app is independent of Betterworks and is not affiliated with it.
 - Admin CSV imports, cycle carry-forward and archive/restore.
 - Admin JSON backup export and an explicit operator restore tool.
 
-A company starts on the public homepage. Verify your work email, name the
+A company starts on the public homepage. Use the link sent to your work email
+to choose a password, then sign in and name the
 workspace and invite a contributor. The first administrator owns the workspace
 and its open quarter. Additional people enter through role-bound invitations.
 

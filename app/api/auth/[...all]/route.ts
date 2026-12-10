@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { closeSession, cookieOptions, getSession, openSession, publicUser, sessionCookieName } from "@/server/auth";
 import { checkIdentity, identityRequest, IdentityError, sendPasswordReset } from "@/server/identity-provider";
@@ -9,7 +10,7 @@ function reply(message: string, status: number) {
   return NextResponse.json({ message }, { status });
 }
 
-const verifyMessage = "Check your email to verify your account, then sign in.";
+const enrollmentMessage = "If this email can be used, we’ll send a link to choose your password.";
 const signInFailure = "Could not sign in with those details.";
 const recoveryMessage = "If an account matches that email, you’ll receive a password reset email.";
 const path = (request: Request) => new URL(request.url).pathname.replace("/api/auth/", "");
@@ -53,36 +54,32 @@ export async function POST(request: Request) {
       return reply(recoveryMessage, 200);
     }
     if (!["sign-up/email", "sign-in/email"].includes(action)) return reply("Not found.", 404);
-    if (password.length < 8 || password.length > 128) return reply("Enter a password of 8–128 characters.", 400);
 
-    const creating = action === "sign-up/email";
-    let signed;
-    if (creating) {
+    if (action === "sign-up/email") {
       const name = typeof body.name === "string" ? body.name.trim() : "";
       if (!name || name.length > 120) return reply("Enter your name in 120 characters or fewer.", 400);
       try {
-        signed = await identityRequest("signUp", { email, password, returnSecureToken: true });
+        // The mailbox owner chooses the usable password after receiving the link.
+        const pending = await identityRequest("signUp", {
+          email, password: `Alineo!1-${randomBytes(32).toString("base64url")}`, returnSecureToken: true,
+        });
+        if (!pending.idToken) return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);
+        await identityRequest("update", { idToken: pending.idToken, displayName: name });
       } catch (error) {
         if (!(error instanceof IdentityError) || error.code !== "EMAIL_EXISTS") throw error;
-        // Resending after a failed or interrupted signup still requires the password.
-        signed = await identityRequest("signInWithPassword", { email, password, returnSecureToken: true });
       }
-    } else {
-      signed = await identityRequest("signInWithPassword", { email, password, returnSecureToken: true });
+      await sendPasswordReset(email);
+      return reply(enrollmentMessage, 202);
     }
+
+    if (password.length < 8 || password.length > 128) return reply("Enter a password of 8–128 characters.", 400);
+    const signed = await identityRequest("signInWithPassword", { email, password, returnSecureToken: true });
     if (!signed.idToken) return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);
     let { identity, revokedAt } = await checkIdentity(signed.idToken);
     if (identity.auth_time * 1000 < revokedAt) {
       return reply("Your session has expired. Sign in again.", 401);
     }
-    if (!identity.email_verified) {
-      if (!creating) return reply(signInFailure, 401);
-      const updated = await identityRequest("update", { idToken: signed.idToken, displayName: body.name.trim(), returnSecureToken: true });
-      await identityRequest("sendOobCode", {
-        requestType: "VERIFY_EMAIL", idToken: updated.idToken ?? signed.idToken, continueUrl: new URL("/", process.env.ALINEO_APP_URL).href,
-      });
-      return reply(verifyMessage, 202);
-    }
+    if (!identity.email_verified) return reply(signInFailure, 401);
     // Identity Platform records both authentication and revocation in whole seconds.
     // Reauthenticate across that boundary before issuing a session with a fresh password.
     if (identity.auth_time * 1000 === revokedAt) {
@@ -102,7 +99,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = error instanceof IdentityError ? error.code : (error as { code?: string }).code;
     if (["INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND", "USER_DISABLED", "auth/user-disabled"].includes(code ?? "")) {
-      if (action === "sign-up/email") return reply(verifyMessage, 202);
+      if (action === "sign-up/email") return reply(enrollmentMessage, 202);
       return reply(signInFailure, 401);
     }
     if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE"].includes(code ?? "")) return reply("This reset link is invalid or expired. Request a new one.", 400);

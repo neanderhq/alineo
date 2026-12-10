@@ -17,7 +17,8 @@ export const getSession = () => null;
 export const publicUser = (user) => user;
 export const cookieOptions = () => ({});
 export const sessionCookieName = 'session';
-export const sendPasswordReset = () => {};
+const resets = [];
+export const sendPasswordReset = email => { resets.push(email); };
 export class IdentityError extends Error {
   constructor(code) {
     super(code);
@@ -25,7 +26,9 @@ export class IdentityError extends Error {
   }
 }
 
-export function identityRequest(operation, { email }) {
+const registrations = [];
+export function identityRequest(operation, { email, password }) {
+  if (operation === 'signUp') registrations.push({ email, password });
   if (operation === 'signUp' && email === existingEmail) throw new IdentityError('EMAIL_EXISTS');
   if (operation === 'signInWithPassword' && email !== pendingEmail) throw new IdentityError('INVALID_LOGIN_CREDENTIALS');
   return { idToken: 'fixture-token' };
@@ -37,7 +40,7 @@ export function openSession() {
   sessionsOpened += 1;
 }
 
-test('registration returns the same verification response for unused addresses and rejected passwords', async (t) => {
+test('registration starts mailbox password enrollment for new and existing addresses', async (t) => {
   const previousOrigin = process.env.ALINEO_APP_URL;
   process.env.ALINEO_APP_URL = origin;
   t.after(() => {
@@ -62,10 +65,11 @@ test('registration returns the same verification response for unused addresses a
     hooks.deregister();
   }
 
+  const submittedPassword = randomUUID();
   async function register(email) {
     const response = await post(new Request(`${origin}/api/auth/sign-up/email`, {
       method: 'POST',
-      body: JSON.stringify({ name: 'Example User', email, password: randomUUID() }),
+      body: JSON.stringify({ name: 'Example User', email, password: submittedPassword }),
     }));
     return { status: response.status, body: await response.text(), cookie: response.headers.get('set-cookie') };
   }
@@ -74,6 +78,8 @@ test('registration returns the same verification response for unused addresses a
   assert.equal(unused.status, 202);
   assert.equal(unused.cookie, null);
   assert.deepEqual(await register(existingEmail), unused);
+  assert.deepEqual(resets, ['unused@example.test', existingEmail]);
+  assert.ok(registrations.every(({password}) => password !== submittedPassword));
   async function signIn(email) {
     const response = await post(new Request(`${origin}/api/auth/sign-in/email`, {
       method: 'POST',
