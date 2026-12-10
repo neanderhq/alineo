@@ -15,6 +15,8 @@ export const normalizeEmail = (value) => value.trim().toLowerCase();
 export const closeSession = () => {};
 export const getSession = () => null;
 export const publicUser = (user) => user;
+export const recordMailboxPasswordEnrollment = () => {};
+export const tenantAuth = () => {};
 export const cookieOptions = () => ({});
 export const sessionCookieName = 'session';
 const resets = [];

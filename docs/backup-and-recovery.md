@@ -26,10 +26,10 @@ history. Restoring the workspace clears its batch retry receipts.
 
 Identity Platform owns credentials. The restore revokes affected application
 sessions and writes a private handover identifying the restored profiles. On
-the original tenant, users can sign back in with their existing verified work
-addresses. For a fresh tenant, users create accounts and verify those same
-addresses before Alineo links the restored profile. Use the app's password
-recovery action for existing native credentials. Unrelated sessions are
+the original tenant, users whose profiles retain their identity binding can
+sign back in. For an unlinked profile, staff choose a password through the
+email sent to their work address before Alineo links the restored profile.
+Unrelated sessions are
 preserved. Native credential secrets and account bindings stay outside the
 portable JSON.
 
@@ -59,7 +59,8 @@ operator recovery plan.
 
 4. Review the utility's completion output and the private account handover.
    Ask staff to sign in again with their verified work addresses. In a fresh
-   tenant, they need to create and verify their accounts first. Confirm that
+   tenant, they need to create their account and choose a password through
+   their email link first. Confirm that
    affected sessions were revoked and restored users can open their workspace.
 5. Check workspace memberships/roles, reporting lines, ACLs, IDs, records and
    effective progress/history. Verify unrelated accounts still work. Retain or

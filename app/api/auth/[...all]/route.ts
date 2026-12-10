@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { closeSession, cookieOptions, getSession, openSession, publicUser, sessionCookieName } from "@/server/auth";
-import { checkIdentity, identityRequest, IdentityError, sendPasswordReset } from "@/server/identity-provider";
+import { closeSession, cookieOptions, getSession, openSession, publicUser, recordMailboxPasswordEnrollment, sessionCookieName } from "@/server/auth";
+import { checkIdentity, identityRequest, IdentityError, sendPasswordReset, tenantAuth } from "@/server/identity-provider";
 import { sameOrigin } from "@/server/request-origin";
 import { isEmail, normalizeEmail } from "@/server/api-utils";
 
@@ -45,7 +45,17 @@ export async function POST(request: Request) {
       if (typeof code !== "string" || code.length < 1 || code.length > 256 || typeof next !== "string" || next.length < 8 || next.length > 128) {
         return reply("Enter a valid reset code and a new password of 8–128 characters.", 400);
       }
-      await identityRequest("resetPassword", { oobCode: code, newPassword: next });
+      const preview = await identityRequest("resetPassword", { oobCode: code });
+      if (!preview.email || preview.requestType !== "PASSWORD_RESET") throw new IdentityError("INVALID_OOB_CODE", 400);
+      const account = await tenantAuth().getUserByEmail(preview.email);
+      if (account.disabled) throw new IdentityError("INVALID_OOB_CODE", 400);
+      const changed = await identityRequest("resetPassword", { oobCode: code, newPassword: next });
+      const current = await tenantAuth().getUser(account.uid);
+      if (current.disabled || !changed.email ||
+          normalizeEmail(changed.email) !== normalizeEmail(preview.email) ||
+          normalizeEmail(current.email ?? "") !== normalizeEmail(preview.email)) throw new IdentityError("INVALID_OOB_CODE", 400);
+      if (!current.emailVerified) await tenantAuth().updateUser(account.uid, { emailVerified: true });
+      await recordMailboxPasswordEnrollment(account.uid, normalizeEmail(preview.email));
       return reply("Your password was changed. Sign in again.", 200);
     }
     if (!isEmail(email) || email.length > 254) return reply("Enter a valid work email.", 400);
@@ -103,6 +113,7 @@ export async function POST(request: Request) {
       return reply(signInFailure, 401);
     }
     if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE"].includes(code ?? "")) return reply("This reset link is invalid or expired. Request a new one.", 400);
+    if (code === "MAILBOX_PASSWORD_REQUIRED") return reply("Request a password email and choose a new password before signing in.", 403);
     if (["EMAIL_CHANGED", "IDENTITY_CONFLICT"].includes(code ?? "")) return reply("This account no longer matches the workspace profile. Contact your administrator.", 409);
     if (["TOO_MANY_ATTEMPTS_TRY_LATER", "QUOTA_EXCEEDED"].includes(code ?? "")) return reply("Too many requests. Try again later.", 429);
     return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);

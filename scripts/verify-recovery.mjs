@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import pg from 'pg';
-import { createFixtureIdentity } from './native-fixtures.mjs';
+import { createFixtureIdentity, enrollFixturePassword } from './native-fixtures.mjs';
 pg.types.setTypeParser(1082, value => value);
 const collections = { users:'user',companyMemberships:'company_memberships',teamMemberships:'team_memberships',teams:'teams',cycles:'okr_cycles',objectives:'objectives',keyResults:'key_results',checkIns:'kr_check_ins',comments:'goal_comments',auditLogs:'audit_logs',objectiveAccess:'objective_access',keyResultEditors:'key_result_editors',invitations:'invitations',notifications:'notifications' };
 const tables = ['companies','user','account','session','verification','company_memberships','team_memberships','teams','okr_cycles','objectives','key_results','kr_check_ins','goal_comments','audit_logs','objective_access','key_result_editors','invitations','notifications'];
@@ -26,7 +26,12 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
   }
   async function restore(path=fixture,allowFailure=false) { return run(process.execPath,[join(sourceRoot,'scripts/restore-backup.mjs'),path],{cwd,env,allowFailure}); }
   async function client() { return request.newContext({baseURL:origin,extraHTTPHeaders:{origin,'x-forwarded-for':`2001:db8:${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}::1`}}); }
-  async function signIn(email,password) { const c=await client();const r=await c.post('/api/auth/sign-in/email',{data:{email,password}});check(r.status()===200,'Verified native account authenticates after restore');return c; }
+  async function signIn(email,password) {
+    const profile=(await db.query('SELECT managed_uid FROM "user" WHERE lower(email)=$1',[email])).rows[0];
+    if(profile&&!profile.managed_uid)await enrollFixturePassword(origin,email,password);
+    const c=await client();const r=await c.post('/api/auth/sign-in/email',{data:{email,password}});
+    check(r.status()===200,'Verified native account authenticates after restore');return c;
+  }
   async function compareDomain() {
     for(const [key,table] of Object.entries(collections)) {
       const actual=(await db.query(`SELECT * FROM "${table}"`)).rows, expected=backup[key]||[];

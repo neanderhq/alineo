@@ -76,18 +76,18 @@ while (!action && Date.now() < deadline) {
     if (!message.to.some(item => item.address === inbox)) continue;
     for (const raw of message.text?.match(/https:\/\/[^\s<>]+/g) || []) {
       const link = new URL(raw);
-      if (!link.hostname.endsWith('.firebaseapp.com') || link.pathname !== '/__/auth/action') continue;
-      if (link.searchParams.get('mode') !== 'resetPassword' || link.searchParams.get('continueUrl') !== origin.href) continue;
-      action = link.searchParams;
+      if (link.origin !== origin.origin || link.pathname !== '/reset-password') continue;
+      action = new URLSearchParams(link.hash.slice(1)).get('token');
+      if (!action) continue;
       break;
     }
     if (action) break;
   }
   if (!action) await pause(3_000);
 }
-assert.ok(action?.get('oobCode'), 'Managed identity delivers a password enrollment link for this app');
+assert.ok(action, 'Managed email delivers a password enrollment link for this app');
 await app('/api/auth/reset-password', {
-  method: 'POST', body: { token: action.get('oobCode'), newPassword: credentials.password },
+  method: 'POST', body: { token: action, newPassword: credentials.password },
 });
 cookie = session(await app('/api/auth/sign-in/email', { method: 'POST', body: credentials }));
 

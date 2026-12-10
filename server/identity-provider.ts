@@ -1,5 +1,8 @@
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import { sendEmail, hasManagedEmail } from "./email";
+import { renderEmail } from "./email-template";
+import { managedPasswordResetCode } from "./account-links";
 
 export class IdentityError extends Error {
   constructor(readonly code: string, readonly status: number) {
@@ -54,15 +57,28 @@ export async function identityRequest(operation: "signUp" | "signInWithPassword"
     const code = typeof payload?.error?.message === "string" ? payload.error.message.split(" : ", 1)[0] : "AUTH_UNAVAILABLE";
     throw new IdentityError(code, response.status);
   }
-  return payload as { idToken?: string; email?: string };
+  return payload as { idToken?: string; email?: string; requestType?: string };
 }
 
 export async function sendPasswordReset(email: string) {
+  if (!hasManagedEmail()) throw new IdentityError("AUTH_UNAVAILABLE", 503);
   try {
-    await identityRequest("sendOobCode", {
-      requestType: "PASSWORD_RESET", email, continueUrl: new URL("/", process.env.ALINEO_APP_URL).href,
-    });
+    const auth = tenantAuth();
+    const recipient = await auth.getUserByEmail(email);
+    if (recipient.disabled) return;
+    const local = Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST && isLoopbackFixture());
+    const code = local
+      ? new URL(await auth.generatePasswordResetLink(email)).searchParams.get("oobCode")
+      : await managedPasswordResetCode(email);
+    if (!code) return;
+    const link = new URL("/reset-password", process.env.ALINEO_APP_URL);
+    link.hash = new URLSearchParams({ token: code }).toString();
+    const subject = "Choose your Alineo password";
+    const result = await sendEmail({ to: email, subject, text: `${subject}: ${link.href}`,
+      html: renderEmail({ title: subject, preview: subject, body: "Use the link to choose a password and sign in.",
+        action: { label: "Choose password", url: link.href } }) });
+    if (result.status !== "sent") console.warn("The Alineo password email was not accepted by the mail provider.");
   } catch (error) {
-    if (!(error instanceof IdentityError) || !["EMAIL_NOT_FOUND", "USER_DISABLED"].includes(error.code)) throw error;
+    if (!["auth/user-not-found", "auth/user-disabled"].includes((error as { code?: string }).code ?? "")) throw error;
   }
 }

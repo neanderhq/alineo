@@ -56,6 +56,18 @@ export async function fixtureEmailCode(email, requestType) {
   return match;
 }
 
+export async function enrollFixturePassword(origin, email, password) {
+  currentFixtureTenant();
+  assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
+  const post = (path, body) => fetch(new URL(path, origin), { method:'POST',
+    headers:{origin,'content-type':'application/json'}, body:JSON.stringify(body) });
+  const requested=await post('/api/auth/request-password-reset',{email});
+  assert.equal(requested.status,200);
+  const {oobCode}=await fixtureEmailCode(email,'PASSWORD_RESET');
+  const completed=await post('/api/auth/reset-password',{token:oobCode,newPassword:password});
+  assert.equal(completed.status,200);
+}
+
 async function startAWS() {
   const inbox = [];
   const schedules = new Map();
@@ -151,8 +163,22 @@ export async function startNativeFixtures() {
       process.env[key]=value;
     }
     const host=process.platform==='darwin' ? 'host.docker.internal' : '127.0.0.1';
-    return { ...aws, close, environment, containerEnvironment:{
+    const containerEnvironment={
       ...environment,FIREBASE_AUTH_EMULATOR_HOST:host+':'+authPort,ALINEO_TEST_AWS_ENDPOINT:'http://'+host+':'+aws.port,
-    }};
+    };
+    async function withFreshTenant(work) {
+      const manager=getAuth(admin).tenantManager();
+      const fresh=await manager.createTenant({displayName:'Disposable restored workspace',emailSignInConfig:{enabled:true,passwordRequired:true}});
+      const before=process.env.NEANDER_AUTH_TENANT_ID;
+      process.env.NEANDER_AUTH_TENANT_ID=fresh.tenantId;
+      try {
+        return await work({ environment:{...environment,NEANDER_AUTH_TENANT_ID:fresh.tenantId},
+          containerEnvironment:{...containerEnvironment,NEANDER_AUTH_TENANT_ID:fresh.tenantId} });
+      } finally {
+        process.env.NEANDER_AUTH_TENANT_ID=before;
+        await manager.deleteTenant(fresh.tenantId);
+      }
+    }
+    return { ...aws, close, environment, containerEnvironment, withFreshTenant };
   } catch (error) { await close();throw error; }
 }

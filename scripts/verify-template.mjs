@@ -15,7 +15,7 @@ import { verifyCoreQuality } from './verify-core-quality.mjs';
 import { verifyWorkflows } from './verify-workflows.mjs';
 import { verifyFirstUse } from './verify-first-use.mjs';
 import { verifyEmailQuality } from './verify-email-quality.mjs';
-import { createFixtureIdentity, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
+import { createFixtureIdentity, enrollFixturePassword, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
 const exec=promisify(execFile);
 const COMPANY='a11e0000-0000-4000-8000-000000000001', ROOT='c11e0000-0000-4000-8000-000000000001', PRIVATE='c11e0000-0000-4000-8000-000000000003', KR='d11e0000-0000-4000-8000-000000000004';
 async function run(command,args,options={}) {
@@ -57,11 +57,11 @@ async function main(){
       await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});
     }
   }
-  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12)){
+  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12),provider=fixtures){
     const runtimeUrl=new URL(connection);
     if(!standalone&&process.platform==='darwin') runtimeUrl.hostname='host.docker.internal';
     const environment={
-      ...(standalone ? fixtures.environment : fixtures.containerEnvironment),
+      ...(standalone ? provider.environment : provider.containerEnvironment),
       DATABASE_URL:runtimeUrl.href, ALINEO_APP_URL:address,
     };
     const port=new URL(address).port||80;
@@ -110,7 +110,7 @@ async function main(){
     const before=(await db.query('SELECT id,title,version FROM objectives ORDER BY id')).rows, hashes=(await db.query('SELECT id,password FROM account ORDER BY id')).rows;
     assert.equal(before.length,3);assert.equal((await db.query('SELECT count(*)::int AS n FROM key_results')).rows[0].n,5);
     await run('pnpm',['db:seed']);assert.deepEqual((await db.query('SELECT id,title,version FROM objectives ORDER BY id')).rows,before);assert.deepEqual((await db.query('SELECT id,password FROM account ORDER BY id')).rows,hashes);
-    const roles=new Map();for(const role of ['admin','manager','member','inactive']){const c=await login(role);roles.set(role,c);assert.equal((await c.get('/api/workspace')).status(),role==='inactive'?403:200);assert.equal((await c.get('/api/exports/backup')).status(),role==='admin'?200:403);}
+    const roles=new Map();for(const role of ['admin','manager','member','inactive']){await enrollFixturePassword(origin.origin,role+'@alineo.test',password);const c=await login(role);roles.set(role,c);assert.equal((await c.get('/api/workspace')).status(),role==='inactive'?403:200);assert.equal((await c.get('/api/exports/backup')).status(),role==='admin'?200:403);}
     const admin=roles.get('admin'),member=roles.get('member'),anonymous=await apiClient();assert.equal((await anonymous.get('/api/workspace')).status(),401);
     const m=await json(await member.get('/api/workspace')),restricted=m.cycles.flatMap(c=>c.objectives).find(o=>o.id===PRIVATE);assert.ok(restricted&&!restricted.canEdit);assert.ok(restricted.keyResults.find(k=>k.id===KR).canCheckIn);
     assert.equal((await admin.post('/api/teams',{headers:{origin:'https://other.apps.neander.ai','content-type':'text/plain'},data:JSON.stringify({name:'Blocked cross-site team'})})).status(),403);
@@ -147,7 +147,15 @@ async function main(){
     assert.equal((await db.query('SELECT id FROM "user" WHERE managed_uid=$1',[(await fixtureAuth().getUserByEmail('member@alineo.test')).uid])).rows[0].id,'alineo-demo-member');
     const backup=await json(await admin.get('/api/exports/backup'));assert.equal(backup.company.id,COMPANY);
     recoveryDatabase='alineo_recovery_'+randomUUID().replaceAll('-','');await db.query(`CREATE DATABASE "${recoveryDatabase}"`);const recoveryUrl=new URL(url);recoveryUrl.pathname='/'+recoveryDatabase;const recoveryOrigin=new URL(origin);recoveryOrigin.port=String(Number(origin.port||80)+1);
-    await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run,password});
+    await fixtures.withFreshTenant(async provider=>{
+      let recoveryRuntime;
+      const startRecovery=async(connection,address)=>{
+        recoveryRuntime=await start(connection,address,undefined,provider);
+      };
+      try {
+        await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start:startRecovery,run,password});
+      } finally { if(recoveryRuntime)await stop(recoveryRuntime); }
+    });
     await verifyEmailQuality({
       browser, origin:origin.origin, db, fixtures, admin, member, manager:roles.get('manager'), stranger,
       restart:async()=>{await stop(name);await start(url,origin.origin,name);},
