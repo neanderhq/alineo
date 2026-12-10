@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const existingEmail = 'existing@example.test';
+const pendingEmail = 'pending@example.test';
 const origin = 'https://alineo.example.test';
 
 export const NextResponse = Response;
@@ -26,7 +27,7 @@ export class IdentityError extends Error {
 
 export function identityRequest(operation, { email }) {
   if (operation === 'signUp' && email === existingEmail) throw new IdentityError('EMAIL_EXISTS');
-  if (operation === 'signInWithPassword') throw new IdentityError('INVALID_LOGIN_CREDENTIALS');
+  if (operation === 'signInWithPassword' && email !== pendingEmail) throw new IdentityError('INVALID_LOGIN_CREDENTIALS');
   return { idToken: 'fixture-token' };
 }
 
@@ -73,5 +74,16 @@ test('registration returns the same verification response for unused addresses a
   assert.equal(unused.status, 202);
   assert.equal(unused.cookie, null);
   assert.deepEqual(await register(existingEmail), unused);
+  async function signIn(email) {
+    const response = await post(new Request(`${origin}/api/auth/sign-in/email`, {
+      method: 'POST',
+      body: JSON.stringify({ email, password: randomUUID() }),
+    }));
+    return { status: response.status, body: await response.text(), cookie: response.headers.get('set-cookie') };
+  }
+  const unverified = await signIn(pendingEmail);
+  assert.equal(unverified.status, 401);
+  assert.equal(unverified.cookie, null);
+  assert.deepEqual(unverified, await signIn(existingEmail));
   assert.equal(sessionsOpened, 0);
 });

@@ -64,7 +64,13 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await admin.getByRole('button',{name:'Create account',exact:true}).press('Enter');
     await admin.getByText('Check your email to verify your account, then sign in.',{exact:true}).waitFor();
     assert.equal((await admin.request.get(origin+'/api/workspace')).status(),401);
-    assert.equal((await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password})).status(),403);
+    const unverifiedSignIn = await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password});
+    const rejectedSignIn = await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password:password+'-wrong'});
+    assert.equal(unverifiedSignIn.status(),401);
+    assert.equal(rejectedSignIn.status(),401);
+    assert.deepEqual(await unverifiedSignIn.json(),await rejectedSignIn.json());
+    assert.equal(unverifiedSignIn.headers()['set-cookie'],undefined);
+    assert.equal(rejectedSignIn.headers()['set-cookie'],undefined);
     await verifyFixtureEmail(adminEmail);
     await typeCredentials(admin,adminEmail,password);
     await admin.getByRole('dialog').getByRole('button',{name:'Sign in',exact:true}).press('Enter');

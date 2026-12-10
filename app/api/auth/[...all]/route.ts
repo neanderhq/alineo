@@ -10,6 +10,7 @@ function reply(message: string, status: number) {
 }
 
 const verifyMessage = "Check your email to verify your account, then sign in.";
+const signInFailure = "Could not sign in with those details.";
 const recoveryMessage = "If an account matches that email, you’ll receive a password reset email.";
 const path = (request: Request) => new URL(request.url).pathname.replace("/api/auth/", "");
 
@@ -75,7 +76,7 @@ export async function POST(request: Request) {
       return reply("Your session has expired. Sign in again.", 401);
     }
     if (!identity.email_verified) {
-      if (!creating) return reply("Verify your email before signing in. Use Sign up to resend the verification email.", 403);
+      if (!creating) return reply(signInFailure, 401);
       const updated = await identityRequest("update", { idToken: signed.idToken, displayName: body.name.trim(), returnSecureToken: true });
       await identityRequest("sendOobCode", {
         requestType: "VERIFY_EMAIL", idToken: updated.idToken ?? signed.idToken, continueUrl: new URL("/", process.env.ALINEO_APP_URL).href,
@@ -89,6 +90,7 @@ export async function POST(request: Request) {
       const fresh = await identityRequest("signInWithPassword", { email, password, returnSecureToken: true });
       if (!fresh.idToken) return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);
       ({ identity, revokedAt } = await checkIdentity(fresh.idToken));
+      if (!identity.email_verified) return reply(signInFailure, 401);
     }
     if (identity.auth_time * 1000 <= revokedAt) {
       return reply("Your session has expired. Sign in again.", 401);
@@ -101,7 +103,7 @@ export async function POST(request: Request) {
     const code = error instanceof IdentityError ? error.code : (error as { code?: string }).code;
     if (["INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND", "USER_DISABLED", "auth/user-disabled"].includes(code ?? "")) {
       if (action === "sign-up/email") return reply(verifyMessage, 202);
-      return reply("Could not sign in with those details.", 401);
+      return reply(signInFailure, 401);
     }
     if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE"].includes(code ?? "")) return reply("This reset link is invalid or expired. Request a new one.", 400);
     if (["EMAIL_CHANGED", "IDENTITY_CONFLICT"].includes(code ?? "")) return reply("This account no longer matches the workspace profile. Contact your administrator.", 409);
