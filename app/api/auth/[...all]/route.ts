@@ -79,7 +79,7 @@ export async function POST(request: Request) {
       } catch (error) {
         if (!(error instanceof IdentityError) || error.code !== "EMAIL_EXISTS") throw error;
       }
-      await sendPasswordReset(email);
+      await sendPasswordReset(email, "enrollment");
       return reply(enrollmentMessage, 202);
     }
 

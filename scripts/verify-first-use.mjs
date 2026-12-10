@@ -305,11 +305,23 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     } finally { if (previous===undefined) delete process.env.ALINEO_SWEEP_URL; else process.env.ALINEO_SWEEP_URL=previous; }
 
     // Native recovery exercises the provider inbox and old-password denial.
+    const mailBudget='alineo.password-mail';
+    await db.query(`INSERT INTO verification(id,identifier,value,expires_at)
+      VALUES($1,$1,'15',now()+interval '15 minutes')
+      ON CONFLICT(id) DO UPDATE SET value=excluded.value,expires_at=excluded.expires_at`,[mailBudget]);
+    const acceptedEnrollment='enrollment-cap-accepted-'+randomUUID()+'@example.test';
+    const limitedEnrollment='enrollment-cap-limited-'+randomUUID()+'@example.test';
+    for(const email of [acceptedEnrollment,limitedEnrollment]){
+      await read(await post(member,origin,'/api/auth/sign-up/email',{email,name:'Enrollment capacity fixture'}),202);
+    }
+    const passwordMailCount=email=>fixtures.inbox.filter(mail=>mail.Destination.ToAddresses.includes(email)
+      && mail.Content.Simple.Subject.Data==='Choose your Alineo password').length;
+    assert.equal(passwordMailCount(acceptedEnrollment),1);
+    assert.equal(passwordMailCount(limitedEnrollment),0);
     const memberUid=(await fixtureAuth().getUserByEmail(memberEmail)).uid;
     const memberMailKey='alineo.password-mail:'+createHash('sha256').update(memberUid).digest('hex');
     await db.query("UPDATE verification SET expires_at=now()-interval '1 second' WHERE id=$1",[memberMailKey]);
-    const recoveryMail=()=>fixtures.inbox.filter(mail=>mail.Destination.ToAddresses.includes(memberEmail)
-      && mail.Content.Simple.Subject.Data==='Choose your Alineo password').length;
+    const recoveryMail=()=>passwordMailCount(memberEmail);
     const beforeRecovery=recoveryMail();
     const recovery=await read(await post(member,origin,'/api/recovery-link',{email:memberEmail}));
     const repeated=await Promise.all([

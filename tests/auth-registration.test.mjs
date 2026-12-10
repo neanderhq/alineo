@@ -20,7 +20,7 @@ export const tenantAuth = () => {};
 export const cookieOptions = () => ({});
 export const sessionCookieName = 'session';
 const resets = [];
-export const sendPasswordReset = email => { resets.push(email); };
+export const sendPasswordReset = (email, purpose = 'recovery') => { resets.push({email,purpose}); };
 export class IdentityError extends Error {
   constructor(code) {
     super(code);
@@ -80,7 +80,14 @@ test('registration starts mailbox password enrollment for new and existing addre
   assert.equal(unused.status, 202);
   assert.equal(unused.cookie, null);
   assert.deepEqual(await register(existingEmail), unused);
-  assert.deepEqual(resets, ['unused@example.test', existingEmail]);
+  await post(new Request(`${origin}/api/auth/request-password-reset`, {
+    method:'POST',body:JSON.stringify({email:existingEmail}),
+  }));
+  assert.deepEqual(resets, [
+    {email:'unused@example.test',purpose:'enrollment'},
+    {email:existingEmail,purpose:'enrollment'},
+    {email:existingEmail,purpose:'recovery'},
+  ]);
   assert.ok(registrations.every(({password}) => password !== submittedPassword));
   async function signIn(email) {
     const response = await post(new Request(`${origin}/api/auth/sign-in/email`, {

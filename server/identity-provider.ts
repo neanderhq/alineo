@@ -69,8 +69,9 @@ export async function identityRequest(operation: "signUp" | "signInWithPassword"
 
 const passwordMailBudget = "alineo.password-mail";
 const passwordMailSenderLimit = 24;
+const passwordMailRecoveryReserve = 8;
 
-async function reservePasswordMail(uid: string) {
+async function reservePasswordMail(uid: string, purpose: "enrollment" | "recovery") {
   const recipientKey = `${passwordMailBudget}:${createHash("sha256").update(uid).digest("hex")}`;
   return getDb().transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${passwordMailBudget},0))`);
@@ -79,7 +80,8 @@ async function reservePasswordMail(uid: string) {
     `);
     if (rows.some(row => row.id === recipientKey)) return false;
     const used = Number(rows.find(row => row.id === passwordMailBudget)?.value ?? 0);
-    if (used >= passwordMailSenderLimit) return false;
+    const limit = purpose === "enrollment" ? passwordMailSenderLimit - passwordMailRecoveryReserve : passwordMailSenderLimit;
+    if (used >= limit) return false;
     await tx.execute(sql`DELETE FROM verification WHERE id IN (
       SELECT id FROM verification WHERE identifier=${passwordMailBudget} AND expires_at<=now() LIMIT 24
     )`);
@@ -95,12 +97,12 @@ async function reservePasswordMail(uid: string) {
   });
 }
 
-export async function sendPasswordReset(email: string) {
+export async function sendPasswordReset(email: string, purpose: "enrollment" | "recovery" = "recovery") {
   if (!hasManagedEmail()) throw new IdentityError("AUTH_UNAVAILABLE", 503);
   try {
     const auth = tenantAuth();
     const recipient = await auth.getUserByEmail(email);
-    if (recipient.disabled || !await reservePasswordMail(recipient.uid)) return;
+    if (recipient.disabled || !await reservePasswordMail(recipient.uid, purpose)) return;
     const local = usesLocalAuthFixture();
     const code = local
       ? new URL(await auth.generatePasswordResetLink(email)).searchParams.get("oobCode")
