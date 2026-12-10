@@ -27,7 +27,6 @@ export async function GET() {
   if (isResponse(context)) return context;
   if (context.role !== "admin") return NextResponse.json({ error: "Only admins can export company backups." }, { status: 403 });
 
-  const database = getDb();
   const [
     company,
     cycles,
@@ -43,12 +42,12 @@ export async function GET() {
     keyResultEditorRows,
     invitationRows,
     notificationRows,
-  ] = await Promise.all([
-    database.select().from(companies).where(eq(companies.id, context.companyId)).limit(1).then((r) => r[0] ?? null),
-    database.select().from(okrCycles).where(eq(okrCycles.companyId, context.companyId)),
-    database.select().from(teams).where(eq(teams.companyId, context.companyId)),
-    database.select().from(teamMemberships).where(eq(teamMemberships.companyId, context.companyId)),
-    database.select({
+  ] = await getDb().transaction(async (database) => [
+    await database.select().from(companies).where(eq(companies.id, context.companyId)).limit(1).then((r) => r[0] ?? null),
+    await database.select().from(okrCycles).where(eq(okrCycles.companyId, context.companyId)),
+    await database.select().from(teams).where(eq(teams.companyId, context.companyId)),
+    await database.select().from(teamMemberships).where(eq(teamMemberships.companyId, context.companyId)),
+    await database.select({
       id: companyMemberships.id,
       companyId: companyMemberships.companyId,
       userId: companyMemberships.userId,
@@ -66,16 +65,16 @@ export async function GET() {
     }).from(companyMemberships)
       .innerJoin(user, eq(user.id, companyMemberships.userId))
       .where(eq(companyMemberships.companyId, context.companyId)),
-    database.select().from(objectives).where(eq(objectives.companyId, context.companyId)),
-    database.select().from(keyResults).where(eq(keyResults.companyId, context.companyId)),
-    database.select().from(krCheckIns).where(eq(krCheckIns.companyId, context.companyId)),
-    database.select().from(goalComments).where(eq(goalComments.companyId, context.companyId)),
-    database.select().from(auditLogs).where(eq(auditLogs.companyId, context.companyId)),
-    database.select().from(objectiveAccess).where(eq(objectiveAccess.companyId, context.companyId)),
-    database.select().from(keyResultEditors).where(eq(keyResultEditors.companyId, context.companyId)),
-    database.select().from(invitations).where(eq(invitations.companyId, context.companyId)),
-    database.select().from(notifications).where(eq(notifications.companyId, context.companyId)),
-  ]);
+    await database.select().from(objectives).where(eq(objectives.companyId, context.companyId)),
+    await database.select().from(keyResults).where(eq(keyResults.companyId, context.companyId)),
+    await database.select().from(krCheckIns).where(eq(krCheckIns.companyId, context.companyId)),
+    await database.select().from(goalComments).where(eq(goalComments.companyId, context.companyId)),
+    await database.select().from(auditLogs).where(eq(auditLogs.companyId, context.companyId)),
+    await database.select().from(objectiveAccess).where(eq(objectiveAccess.companyId, context.companyId)),
+    await database.select().from(keyResultEditors).where(eq(keyResultEditors.companyId, context.companyId)),
+    await database.select().from(invitations).where(eq(invitations.companyId, context.companyId)),
+    await database.select().from(notifications).where(eq(notifications.companyId, context.companyId)),
+  ] as const, { isolationLevel: "repeatable read", accessMode: "read only" });
 
   const emailByUserId = new Map(companyMembershipRows.map((m) => [m.userId, m.email]));
   const nameByUserId = new Map(companyMembershipRows.map((m) => [m.userId, m.name]));

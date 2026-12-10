@@ -7,9 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
+import { createInvitationToken } from '../server/invitation-token.ts';
 
 const sourceUrl = process.env.ALINEO_INVITATION_TEST_DATABASE_URL;
 const restoreUrl = process.env.ALINEO_INVITATION_RESTORE_DATABASE_URL;
@@ -104,7 +106,38 @@ test('member changes retire older invites and a valid invite survives a portable
     [[resendMember, acceptMember]])).rows, [{ role: 'member', is_active: false }]);
 
   const fresh = await createInvite(recipient.email, 'member');
-  const snapshot = await (await exportBackup()).json();
+  const { rows: [before] } = await source.query(
+    'SELECT invitation_revision FROM company_memberships WHERE id=$1', [acceptMember],
+  );
+  const editor = await source.connect();
+  let exporting;
+  try {
+    await editor.query('BEGIN');
+    await editor.query('LOCK TABLE invitations IN ACCESS EXCLUSIVE MODE');
+    exporting = exportBackup();
+    let waiting = false;
+    for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+      await editor.query('SELECT pg_stat_clear_snapshot()');
+      const { rows: [state] } = await editor.query(`SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
+          AND query ILIKE '%from "invitations"%'
+      ) AS waiting`);
+      waiting = state.waiting;
+      if (!waiting) await delay(25);
+    }
+    assert.ok(waiting, 'The export must reach the locked invitation read');
+    const newRevision = randomUUID();
+    await editor.query('UPDATE company_memberships SET invitation_revision=$1 WHERE id=$2', [newRevision, acceptMember]);
+    await editor.query('UPDATE invitations SET token=$1 WHERE id=$2', [createInvitationToken(newRevision), fresh.id]);
+    await editor.query('COMMIT');
+  } finally {
+    await editor.query('ROLLBACK');
+    editor.release();
+    await exporting;
+  }
+  const snapshot = await (await exporting).json();
+  assert.equal(snapshot.companyMemberships.find(row => row.id === acceptMember).invitationRevision, before.invitation_revision);
+  assert.equal(snapshot.invitations.find(row => row.id === fresh.id).token, fresh.token);
   const absent = await createInvite(resender.email, 'admin');
   assert.ok(!snapshot.invitations.some(invitation => invitation.id === absent.id));
   await change(resendMember, { role: 'manager', isActive: false });
