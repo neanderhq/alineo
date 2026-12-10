@@ -22,6 +22,7 @@ import { recordAudit } from "@/server/people";
 import { hasRole } from "@/server/request-context";
 import { keyResults, objectives, okrCycles } from "@/server/schema";
 import { archiveObjectiveAndKeyResults } from "@/server/archive";
+import { assertCycleNotClosed, lockCycleForMutation } from "@/server/okr-mutations";
 
 const AUDITED_FIELDS = [
   ["ownerId", "objective_owner_changed", "owner"],
@@ -57,13 +58,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         .from(objectives)
         .innerJoin(okrCycles, eq(okrCycles.id, objectives.cycleId))
         .where(and(eq(objectives.id, id), eq(objectives.companyId, context.companyId), isNull(objectives.archivedAt)))
-        .for("update", { of: objectives })
+        .for(archiving ? "no key update" : "update", { of: objectives })
         .limit(1);
       if (!current) throw new InputError("Goal not found.", 404);
       const objective = current.objective;
       const facts = await loadObjectiveAccessFacts(transaction, context.companyId, id, objective.ownerId);
       if (!canViewObjective(objective, viewer, facts)) throw new InputError("Goal not found.", 404);
-      if (current.cycleStatus === "closed") throw new InputError("This cycle is closed; goals cannot be changed.", 403);
+      const cycleStatus = archiving
+        ? (await lockCycleForMutation(transaction, context.companyId, objective.cycleId)).status
+        : current.cycleStatus;
+      assertCycleNotClosed(cycleStatus, "goals");
       if (objective.version !== version) {
         return NextResponse.json({
           error: "This goal changed elsewhere. Reload to see the latest version before saving.",
