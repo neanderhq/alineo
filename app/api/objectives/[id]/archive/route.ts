@@ -12,8 +12,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (isResponse(context)) return context;
   const { id } = await params;
   try {
-    const objective = await loadArchivableObjective(context, id);
     await getDb().transaction(async (transaction) => {
+      const objective = await loadArchivableObjective(transaction, context, id);
       await archiveObjectiveAndKeyResults(transaction, objective.id);
       await recordAudit(transaction, {
         companyId: context.companyId,

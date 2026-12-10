@@ -1,10 +1,28 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { keyResults, krCheckIns, objectives } from "./schema";
+import { keyResults, krCheckIns, objectives, okrCycles } from "./schema";
 import { averageProgress, calculateProgress, selectEffectiveCheckIn } from "./okr-math";
 import { InputError } from "./objectives";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+type CycleMutability = Pick<typeof okrCycles.$inferSelect, "status" | "archivedAt">;
+
+export function assertCycleNotClosed(status: CycleMutability["status"], records: "goals" | "key results") {
+  if (status === "closed") throw new InputError(`This cycle is closed; ${records} cannot be changed.`, 403);
+}
+
+export function assertCycleAllowsCheckIn(cycle: CycleMutability) {
+  if (cycle.status === "closed" || cycle.archivedAt) throw new InputError("This cycle is closed; check-ins are locked.", 403);
+  if (cycle.status !== "open") throw new InputError("Open the cycle before checking in on key results.", 403);
+}
+
+export async function lockCycleForMutation(executor: ReturnType<typeof getDb> | Transaction, companyId: string, cycleId: string) {
+  const [cycle] = await executor.select({ status: okrCycles.status, archivedAt: okrCycles.archivedAt })
+    .from(okrCycles).where(and(eq(okrCycles.id, cycleId), eq(okrCycles.companyId, companyId)))
+    .for("share").limit(1);
+  if (!cycle) throw new InputError("Cycle not found.", 404);
+  return cycle;
+}
 
 /**
  * Recomputes an objective's progress from its own non-archived key results only.
