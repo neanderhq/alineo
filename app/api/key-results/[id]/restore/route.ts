@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { refreshObjectiveProgress } from "@/server/okr-mutations";
@@ -17,7 +17,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     const [row] = await transaction.select({ keyResult: keyResults, objective: objectives })
       .from(keyResults)
       .innerJoin(objectives, and(eq(objectives.id, keyResults.objectiveId), eq(objectives.companyId, context.companyId)))
-      .where(and(eq(keyResults.id, id), eq(keyResults.companyId, context.companyId), isNotNull(keyResults.archivedAt)))
+      .where(and(eq(keyResults.id, id), eq(keyResults.companyId, context.companyId),
+        isNotNull(keyResults.archivedAt), isNull(objectives.archivedAt)))
       .for("update", { of: [keyResults, objectives] })
       .limit(1);
     if (!row) return errorResponse("Archived key result not found.", 404);

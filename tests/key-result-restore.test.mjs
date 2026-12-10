@@ -4,7 +4,7 @@ import test from 'node:test';
 
 // Use the real handler and access rules with an in-memory persistence boundary.
 const companyId = 'workspace';
-const objective = { id: 'goal', companyId, visibility: 'restricted', ownerId: 'owner', createdBy: 'owner', progress: 20 };
+const objective = { id: 'goal', companyId, visibility: 'restricted', ownerId: 'owner', createdBy: 'owner', progress: 20, archivedAt: null };
 const keyResult = { id: 'result', companyId, objectiveId: objective.id, title: 'Demo result', ownerId: 'owner', archivedAt: new Date(0) };
 const audit = [];
 const state = { objective, keyResult, audit, progressRefreshes: 0 };
@@ -27,6 +27,7 @@ export const keyResults = {
 export const objectives = {
   id: (row) => row.objective.id,
   companyId: (row) => row.objective.companyId,
+  archivedAt: (row) => row.objective.archivedAt,
 };
 export const objectiveAccess = Symbol('objective_access');
 export const companyMemberships = Symbol('company_memberships');
@@ -36,8 +37,8 @@ export const keyResultEditors = Symbol('key_result_editors');
 export const and = (...predicates) => (row) => predicates.every((predicate) => predicate(row));
 export const eq = (column, value) => (row) => column(row) === (typeof value === 'function' ? value(row) : value);
 export const isNotNull = (column) => (row) => column(row) != null;
-function accessPredicate() {}
-export { accessPredicate as inArray, accessPredicate as isNull };
+export const isNull = (column) => (row) => column(row) == null;
+export function inArray() {}
 
 const transaction = {
   select(fields) {
@@ -127,6 +128,12 @@ test('restoring a key result requires permission to view the goal and edit resul
     assert.deepEqual(state, beforeRestore);
     record.companyId = companyId;
   }
+
+  objective.archivedAt = new Date(0);
+  const archivedGoalState = structuredClone(state);
+  assert.equal((await restore('editor')).status, 404);
+  assert.deepEqual(state, archivedGoalState);
+  objective.archivedAt = null;
 
   const restored = await restore('editor');
   assert.equal(restored.status, 200);
