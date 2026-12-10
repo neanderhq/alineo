@@ -361,11 +361,15 @@ export async function POST(request: Request) {
     try {
       const delivery = await deliverInvitation(request, invitation, context.companyName, context.session.user);
       if (!delivery) throw new Error("Invitation is no longer available.");
-      deliveries.push({ email: invitation.email, status: delivery.status, error: delivery.error });
+      deliveries.push({
+        email: invitation.email, status: delivery.status, error: delivery.error,
+        inviteUrl: delivery.status === "sent" ? undefined : delivery.url,
+      });
     } catch {
       deliveries.push({ email: invitation.email, status: "unknown", error: "Invitation saved; delivery could not be confirmed. Check Invitations before retrying." });
     }
   }
 
-  return NextResponse.json({ ...summary, deliveries, dryRun: false, rows: preview.sort((a, b) => a.row - b.row) });
+  return NextResponse.json({ ...summary, deliveries, dryRun: false, rows: preview.sort((a, b) => a.row - b.row) },
+    { headers: { "Cache-Control": "no-store" } });
 }

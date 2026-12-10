@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expireFixtureInvitationCooldown } from './native-fixtures.mjs';
+import { createFixtureIdentity, expireFixtureInvitationCooldown } from './native-fixtures.mjs';
 
 const companyId = 'a11e0000-0000-4000-8000-000000000001';
 const cycleId = 'b11e0000-0000-4000-8000-000000000001';
@@ -193,6 +193,45 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
       assert.equal(capped.invitation.emailDeliveryStatus,'limited');
       assert.ok(capped.inviteUrl);
       assert.equal(fixtures.inbox.length,before);
+      const target='capped.import.outside-list@alineo.test';
+      const testPassword='Fixture-only-cap-manual-invite';
+      await createFixtureIdentity(target,testPassword,'Capped import fixture');
+      const importing=await browser.newContext({storageState:await stranger.storageState(),viewport:{width:390,height:844}});
+      const invitee=await browser.newContext();
+      try {
+        const page=await importing.newPage();
+        await page.goto(origin+'/dashboard/team');
+        await page.getByRole('button',{name:'Add users',exact:true}).click();
+        await page.getByText('Import from CSV',{exact:true}).click();
+        await page.getByLabel('Or paste CSV',{exact:true}).fill(csv.replace(imported,target));
+        await page.getByRole('button',{name:'Preview changes',exact:true}).click();
+        await page.getByRole('button',{name:'Review and import',exact:true}).click();
+        const importedOutcome=page.waitForResponse(async response=>response.request().method()==='POST' &&
+          response.url().endsWith('/api/imports/employees') && !response.request().postDataJSON().dryRun);
+        await page.getByRole('button',{name:'Confirm import',exact:true}).click();
+        const importedResponse=await importedOutcome;
+        const result=await json(importedResponse,200);
+        assert.match(importedResponse.headers()['cache-control'],/no-store/);
+        assert.equal(fixtures.inbox.length,before);
+        const [delivery]=result.deliveries;
+        assert.equal(delivery.status,'limited');
+        const copyField=page.getByRole('textbox',{name:'Invitation link for '+target,exact:true});
+        await copyField.waitFor();
+        assert.equal(await copyField.inputValue(),delivery.inviteUrl);
+        await page.getByRole('button',{name:'Copy invitation link for '+target,exact:true}).waitFor();
+        await db.query(`
+          INSERT INTO invitations(company_id,email,role,token,invited_by,expires_at,created_at)
+          SELECT $1,'capped-padding-'||i||'@example.invalid','member',gen_random_uuid()::text,$2,now()+interval '7 days',now()+interval '1 minute'
+          FROM generate_series(1,500) i
+        `,[additional.id,inviter]);
+        const listed=await json(await stranger.get('/api/invitations'),200);
+        assert.ok(!listed.invitations.some(invitation=>invitation.email===target));
+        await json(await send(invitee.request,'/api/auth/sign-in/email',{email:target,password:testPassword}),200);
+        await json(await send(invitee.request,'/api/invitations/accept',{token:new URL(delivery.inviteUrl).searchParams.get('token')}),200);
+      } finally {
+        await db.query("DELETE FROM invitations WHERE company_id=$1 AND email LIKE 'capped-padding-%@example.invalid'",[additional.id]);
+        await Promise.all([importing.close(),invitee.close()]);
+      }
       const independent = await json(await send(admin,'/api/invitations',invitationData('independent.sender@alineo.test')),201);
       assert.equal(independent.invitation.emailDeliveryStatus,'sent');
       assert.deepEqual(fixtures.inbox.at(-1).Destination.ToAddresses,['independent.sender@alineo.test']);

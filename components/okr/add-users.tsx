@@ -26,7 +26,7 @@ interface ImportResult {
   dryRun: boolean;
   errors: { row: number; field: string; message: string }[];
   rows?: { row: number; email: string; action: string; changes: string[] }[];
-  deliveries?: { email: string; status: string; error: string | null }[];
+  deliveries?: { email: string; status: string; error: string | null; inviteUrl?: string }[];
 }
 
 interface StagedUser {
@@ -181,7 +181,13 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
             {complete && <p className="text-sm text-muted-foreground">Changes have been saved. New users must accept their invitations. No background import is running; delivery outcomes are listed below and in Invitations.</p>}
             {result.errors.length > 0 && <Table><TableHeader><TableRow><TableHead>Row</TableHead><TableHead>Field</TableHead><TableHead>Error</TableHead></TableRow></TableHeader><TableBody>{result.errors.map((error, index) => <TableRow key={index}><TableCell>{error.row}</TableCell><TableCell>{error.field}</TableCell><TableCell className="whitespace-normal">{error.message}</TableCell></TableRow>)}</TableBody></Table>}
             {result.rows && <Table><TableHeader><TableRow><TableHead>Row</TableHead><TableHead>Email</TableHead><TableHead>Action</TableHead><TableHead>Changes</TableHead></TableRow></TableHeader><TableBody>{result.rows.map((row) => <TableRow key={row.row}><TableCell>{row.row}</TableCell><TableCell>{row.email}</TableCell><TableCell>{row.action}</TableCell><TableCell className="whitespace-normal">{row.changes.join(", ") || "—"}</TableCell></TableRow>)}</TableBody></Table>}
-            {result.deliveries?.map((delivery) => <p key={delivery.email} className="break-words text-sm">{delivery.email}: {deliveryLabels[delivery.status] ?? deliveryLabels.unknown}{delivery.error && ` — ${delivery.error}`}</p>)}
+            {result.deliveries?.map((delivery) => <div key={delivery.email} className="space-y-2 text-sm">
+              <p className="break-words">{delivery.email}: {deliveryLabels[delivery.status] ?? deliveryLabels.unknown}{delivery.error && ` — ${delivery.error}`}</p>
+              {delivery.inviteUrl && <div className="flex flex-wrap items-center gap-2">
+                <Input readOnly className="min-w-0 flex-1" aria-label={`Invitation link for ${delivery.email}`} value={delivery.inviteUrl} onFocus={(event) => event.target.select()} />
+                <Button size="sm" variant="outline" aria-label={`Copy invitation link for ${delivery.email}`} onClick={() => void navigator.clipboard?.writeText(delivery.inviteUrl!)}>Copy link</Button>
+              </div>}
+            </div>)}
             {complete && <div className="flex justify-end"><Button onClick={finish}>Finish</Button></div>}
           </div>}
         </div>
