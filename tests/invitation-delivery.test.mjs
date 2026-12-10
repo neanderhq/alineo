@@ -148,7 +148,9 @@ test('invitation entry points share the delivery budget and skip limited sends',
     expired.expiresAt = new Date(0);
     const expiredDelivery = await deliver({ id: expired.id, companyId: expired.companyId }, true);
     assert.equal(expiredDelivery.status, 'limited');
-    assert.equal(expiredDelivery.url, undefined);
+    assert.ok(expiredDelivery.url);
+    assert.notEqual(new URL(expiredDelivery.url).searchParams.get('token'), 'expired');
+    assert.equal(expiredDelivery.invitationStatus, 'pending');
     assert.deepEqual(messages, [created.email]);
 
     const imported = addInvitation('import', 'workspace-b', 'invitee@example.test');

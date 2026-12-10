@@ -146,6 +146,7 @@ export async function deliverInvitation(
       )).for("update");
     if (!invitation || (invitation.status !== "pending" && !(resend && invitation.status === "expired"))) return null;
 
+    let limited = false;
     if (managed) {
       const recipient = invitation.email.trim().toLowerCase();
       const { rows: [usage] } = await tx.execute<{ recipient_recent: boolean; workspace_count: number; inviter_count: number; sender_count: number }>(sql`
@@ -160,19 +161,19 @@ export async function deliverInvitation(
         where ${auditLogs.action} = ${DELIVERY_ATTEMPT}
           and ${auditLogs.createdAt} > statement_timestamp() - interval '24 hours'
       `);
-      if (usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT ||
-          usage.inviter_count >= INVITER_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT) {
-        return { invitation, limited: true };
+      limited = usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT ||
+        usage.inviter_count >= INVITER_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT;
+      if (!limited) {
+        // Count attempts even when the provider fails or its acknowledgement is lost.
+        await tx.insert(auditLogs).values({
+          companyId, actorId: inviter.id, action: DELIVERY_ATTEMPT, entityType: "invitation", entityId: id,
+          reason: "Reserved an invitation email delivery", details: { recipient }, createdAt: sql`statement_timestamp()`,
+        });
       }
-
-      // Count attempts even when the provider fails or its acknowledgement is lost.
-      await tx.insert(auditLogs).values({
-        companyId, actorId: inviter.id, action: DELIVERY_ATTEMPT, entityType: "invitation", entityId: id,
-        reason: "Reserved an invitation email delivery", details: { recipient }, createdAt: sql`statement_timestamp()`,
-      });
     }
 
-    if (!resend) return { invitation, limited: false };
+    const preserved = limited && resend && invitation.status === "pending" && invitation.expiresAt > new Date();
+    if (!resend || preserved) return { invitation, limited, preserved };
 
     const [renewed] = await tx.update(invitations).set({
       token: createInvitationToken(),
@@ -185,17 +186,17 @@ export async function deliverInvitation(
       companyId, actorId: inviter.id, action: "invitation_resent", entityType: "invitation", entityId: id,
       reason: `Invitation for ${invitation.email} resent`,
     });
-    return { invitation: renewed, limited: false };
+    return { invitation: renewed, limited, preserved: false };
   }, { isolationLevel: "read committed" });
   if (!prepared) return null;
 
-  const { invitation, limited } = prepared;
+  const { invitation, limited, preserved } = prepared;
   const url = inviteUrl(request, invitation.token);
   const delivery = limited
     ? { status: "limited" as const, error: "Invitation email limit reached. Try again later." }
     : await sendInvitationEmail({ to: invitation.email, url, companyName, inviterName: inviter.name });
   let tokenStillCurrent = true;
-  if (!(limited && resend)) {
+  if (!preserved) {
     const [updated] = await database.update(invitations).set({
       emailDeliveryStatus: delivery.status === "limited" ? "failed" : delivery.status,
       emailError: delivery.error,
@@ -203,8 +204,7 @@ export async function deliverInvitation(
       .returning({ id: invitations.id });
     tokenStillCurrent = Boolean(updated);
   }
-  const expiredResend = limited && resend && (invitation.status === "expired" || invitation.expiresAt <= new Date());
-  return { ...delivery, url: tokenStillCurrent && !expiredResend ? url : undefined, invitationStatus: invitation.status };
+  return { ...delivery, url: tokenStillCurrent ? url : undefined, invitationStatus: invitation.status };
 }
 
 /** Marks pending invitations past their expiry as expired so listings stay accurate. */

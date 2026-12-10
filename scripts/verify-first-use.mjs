@@ -156,6 +156,18 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
       const revoked=await admin.request.delete(origin+'/api/invitations/'+failedInvite.invitation.id,{headers:{origin}});
       assert.ok(revoked.ok(),await revoked.text());
       assert.equal((await post(invitee,origin,'/api/invitations/accept',{token:freshToken})).status(),410);
+      const beforeManual=fixtures.inbox.length;
+      const manual=await read(await post(admin,origin,'/api/invitations',{email:fallbackEmail,name:'Delivery Fixture',role:'member'}),201);
+      const staleManualToken=new URL(manual.inviteUrl).searchParams.get('token');
+      await db.query("UPDATE invitations SET status='expired',expires_at=now()-interval '1 day' WHERE id=$1",[manual.invitation.id]);
+      const manualPath='/api/invitations/'+manual.invitation.id+'/resend';
+      const renewedManual=await read(await post(admin,origin,manualPath,{}));
+      assert.equal(renewedManual.invitation.emailDeliveryStatus,'limited');
+      assert.equal(fixtures.inbox.length,beforeManual);
+      const manualToken=new URL(renewedManual.inviteUrl).searchParams.get('token');
+      assert.notEqual(manualToken,staleManualToken);
+      assert.equal((await post(invitee,origin,'/api/invitations/accept',{token:staleManualToken})).status(),404);
+      assert.ok((await post(invitee,origin,'/api/invitations/accept',{token:manualToken})).ok());
     } finally { await reader.close(); }
 
     const member=await phone.newPage();
