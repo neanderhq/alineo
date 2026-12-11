@@ -1,0 +1,13 @@
+name: Clone runtime pull request
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  packaging:
+    name: Pre-merge container
+    uses: neanderhq/starter-nextjs/.github/workflows/clone-runtime-pr.yml@e84c741f4a40f34ed6d1f5980cf5a6a439261a4f
+    with:
+      app_prefix: ALINEO
