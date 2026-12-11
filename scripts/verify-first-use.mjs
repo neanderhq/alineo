@@ -30,9 +30,8 @@ function post(page,origin,path,data) {
 }
 async function openSignup(page,origin) {
   await page.goto(origin);
-  await page.getByRole('button',{name:'Sign in',exact:true}).first().press('Enter');
-  await page.getByRole('tab',{name:'Sign up',exact:true}).press('Enter');
-  await page.locator('#signup-email').waitFor();
+  await page.getByRole('button',{name:'Create an account',exact:true}).press('Enter');
+  await page.locator('#name').waitFor();
 }
 async function typeCredentials(page,email,secret) {
   await page.getByLabel('Email address',{exact:true}).fill(email);
@@ -58,8 +57,8 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
 
     await openSignup(admin,origin);
     await admin.getByLabel('Full name',{exact:true}).fill(owner);
-    await admin.locator('#signup-email').fill(adminEmail);
-    await admin.locator('#signup-password').fill(password);
+    await admin.locator('#email').fill(adminEmail);
+    await admin.locator('#password').fill(password);
     await capture(admin,'desktop-first-signup');
     await admin.getByRole('button',{name:'Create account',exact:true}).press('Enter');
     await admin.getByText('Check your email to verify your account, then sign in.',{exact:true}).waitFor();
@@ -67,7 +66,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     assert.equal((await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password})).status(),403);
     await verifyFixtureEmail(adminEmail);
     await typeCredentials(admin,adminEmail,password);
-    await admin.getByRole('dialog').getByRole('button',{name:'Sign in',exact:true}).press('Enter');
+    await admin.getByRole('button',{name:'Sign in',exact:true}).press('Enter');
     await admin.getByRole('heading',{name:'Create your workspace',exact:true}).waitFor();
     const name=admin.getByLabel('Workspace name',{exact:true});
     await name.and(admin.locator(':focus')).waitFor();
