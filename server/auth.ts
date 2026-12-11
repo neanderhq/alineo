@@ -3,13 +3,24 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { getDb } from "./db";
 import { IdentityError, tenantAuth } from "./identity-provider";
-import { session, user } from "./schema";
+import { session, user, verification } from "./schema";
 
 export const sessionCookieName = "alineo.session";
 const SESSION_AGE_SECONDS = 7 * 24 * 60 * 60;
 
 function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function enrollmentId(uid: string, email: string) {
+  return "alineo.mailbox-enrollment:" + digest(JSON.stringify([process.env.NEANDER_AUTH_TENANT_ID, uid, email]));
+}
+
+export async function recordMailboxPasswordEnrollment(uid: string, email: string) {
+  const id = enrollmentId(uid, email);
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await getDb().insert(verification).values({ id, identifier: id, value: "password-enrolled", expiresAt })
+    .onConflictDoUpdate({ target: verification.id, set: { expiresAt } });
 }
 
 export function sessionCookie(headers: Headers) {
@@ -35,6 +46,11 @@ export async function openSession(identity: DecodedIdToken) {
     if (bound && bound.email.toLowerCase() !== email) throw new IdentityError("EMAIL_CHANGED", 409);
     const [existing] = bound ? [bound] : await tx.select().from(user).where(sql`lower(${user.email}) = ${email}`).limit(1);
     if (existing?.managedUid && existing.managedUid !== identity.uid) throw new IdentityError("IDENTITY_CONFLICT", 409);
+    if (!existing?.managedUid) {
+      const [proof] = await tx.delete(verification).where(and(eq(verification.id, enrollmentId(identity.uid, email)),
+        gt(verification.expiresAt, new Date()))).returning({ id: verification.id });
+      if (!proof) throw new IdentityError("MAILBOX_PASSWORD_REQUIRED", 403);
+    }
     const [profile] = existing
       ? existing.managedUid ? [existing] : await tx.update(user).set({ managedUid: identity.uid, emailVerified: true })
         .where(and(eq(user.id, existing.id), isNull(user.managedUid))).returning()

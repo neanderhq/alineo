@@ -1,10 +1,13 @@
 import { Client } from "pg";
+import { accountLinkEndpoint } from "@/server/account-links";
+import { usesLocalAuthFixture } from "@/server/identity-provider";
 
 let ready = false;
 let checking = false;
 let retryAfter = 0;
 
 async function checkStartup() {
+  if (!usesLocalAuthFixture()) accountLinkEndpoint();
   const database = new Client({
     connectionString: process.env.DATABASE_URL,
     connectionTimeoutMillis: 2000,

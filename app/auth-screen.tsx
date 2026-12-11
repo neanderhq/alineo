@@ -38,7 +38,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
     setMessage(null);
     try {
       const endpoint = mode === "login" ? "/api/auth/sign-in/email" : "/api/auth/sign-up/email";
-      const body = mode === "login" ? { email, password } : { name, email, password };
+      const body = mode === "login" ? { email, password } : { name, email };
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -286,19 +286,6 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
                       onChange={(event) => setEmail(event.target.value)}
                       autoComplete="email"
                       placeholder="jane@company.com"
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="signup-password">Password (min 8 chars)</FieldLabel>
-                    <Input
-                      id="signup-password"
-                      type="password"
-                      required
-                      minLength={8}
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                      autoComplete="new-password"
-                      placeholder="••••••••"
                     />
                   </Field>
                   <Button

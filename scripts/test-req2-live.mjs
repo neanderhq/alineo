@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Client } from "pg";
-import { createFixtureIdentity } from "./native-fixtures.mjs";
+import { createFixtureIdentity, enrollFixturePassword } from "./native-fixtures.mjs";
 
 
 const ORIGIN = process.argv[2] || "http://127.0.0.1:3002";
@@ -74,6 +74,7 @@ try {
       [crypto.randomUUID(), u.companyId, u.id, u.role, managerId],
     );
     await createFixtureIdentity(u.email, testPassword, u.name);
+    await enrollFixturePassword(ORIGIN, u.email, testPassword);
 
     const signInRes = await fetch(`${ORIGIN}/api/auth/sign-in/email`, {
       method: "POST",

@@ -25,11 +25,15 @@ class DeploymentExamplesTests(unittest.TestCase):
             'source': 'user',
             'provider': None,
         })
-        self.assertEqual(set(requirements), {'DATABASE_URL', 'ALINEO_APP_URL', 'ALINEO_SWEEP_KEY', 'ALINEO_SWEEP_FUNCTION_ARN'})
+        self.assertEqual(set(requirements), {
+            'DATABASE_URL', 'ALINEO_APP_URL', 'ALINEO_SWEEP_KEY',
+            'ALINEO_SWEEP_FUNCTION_ARN', 'NEANDER_AUTH_ACCOUNT_LINK_URL',
+        })
         self.assertEqual(metadata['migration'], 'nextjs-drizzle')
         self.assertEqual(metadata['ingress']['root_probe'], '/api/health')
         self.assertEqual(requirements['DATABASE_URL']['provider'], 'Neon')
         self.assertEqual(requirements['ALINEO_APP_URL']['binding'], 'public_origin')
+        self.assertEqual(requirements['NEANDER_AUTH_ACCOUNT_LINK_URL']['provider'], 'IdentityPlatform')
         self.assertEqual(requirements['ALINEO_SWEEP_KEY']['generator'], 'opaque-random')
         self.assertEqual(requirements['ALINEO_SWEEP_FUNCTION_ARN']['resource'], 'reminder-sweep')
         self.assertTrue(all(row['required'] and row['source'] != 'user' for row in requirements.values()))

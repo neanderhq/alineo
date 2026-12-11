@@ -25,7 +25,8 @@ MIT-licensed app is independent of Betterworks and is not affiliated with it.
 - Admin CSV imports, cycle carry-forward and archive/restore.
 - Admin JSON backup export and an explicit operator restore tool.
 
-A company starts on the public homepage. Verify your work email, name the
+A company starts on the public homepage. Use the link sent to your work email
+to choose a password, then sign in and name the
 workspace and invite a contributor. The first administrator owns the workspace
 and its open quarter. Additional people enter through role-bound invitations.
 
@@ -42,6 +43,10 @@ and [development](docs/development.md).
 managed PostgreSQL, Identity Platform, SES, Scheduler, the public origin, a generated callback key and a separately run
 Drizzle migration profile. The image runs as an unprivileged user and exposes the
 public, database-free `/api/health` endpoint. Builds do not need live credentials.
+Hosted startup requires the account-link URL provisioned by Neander Identity
+Platform. The link service selects the authentication tenant from the verified
+workload identity for the deployment. The published verification recipe checks
+that users receive links and can redeem them through Alineo.
 
 In Neander’s deployment environment, set the optional
 `ALINEO_PRIORITY_INVITATION_WORKSPACES` input to a comma-separated list of

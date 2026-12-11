@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createFixtureIdentity, enableFixtureSchedule, expireFixtureInvitationCooldown } from './native-fixtures.mjs';
+import { createFixtureIdentity, enableFixtureSchedule, enrollFixturePassword, expireFixtureInvitationCooldown } from './native-fixtures.mjs';
 
 const companyId = 'a11e0000-0000-4000-8000-000000000001';
 const cycleId = 'b11e0000-0000-4000-8000-000000000001';
@@ -246,6 +246,8 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
       const target='capped.import.outside-list@alineo.test';
       const testPassword='Fixture-only-cap-manual-invite';
       await createFixtureIdentity(target,testPassword,'Capped import fixture');
+      await enrollFixturePassword(origin,target,testPassword);
+      const beforeImport=fixtures.inbox.length;
       const importing=await browser.newContext({storageState:await stranger.storageState(),viewport:{width:390,height:844}});
       const invitee=await browser.newContext({baseURL:origin,extraHTTPHeaders:{Origin:origin}});
       try {
@@ -262,7 +264,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
         const importedResponse=await importedOutcome;
         const result=await json(importedResponse,200);
         assert.match(importedResponse.headers()['cache-control'],/no-store/);
-        assert.equal(fixtures.inbox.length,before);
+        assert.equal(fixtures.inbox.length,beforeImport);
         const [delivery]=result.deliveries;
         assert.equal(delivery.status,'limited');
         const copyField=page.getByRole('textbox',{name:'Invitation link for '+target,exact:true});

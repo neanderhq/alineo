@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createFixtureIdentity, enableFixtureSchedule, expireFixtureInvitationCooldown, fixtureAuth, fixtureEmailCode, verifyFixtureEmail } from './native-fixtures.mjs';
+import { createFixtureIdentity, enableFixtureSchedule, enrollFixturePassword, expireFixtureInvitationCooldown, fixtureAuth, fixtureEmailCode } from './native-fixtures.mjs';
 import { handler as runScheduledCallback } from '../lambda/reminder-sweep.mjs';
 
 const company='Prairie Signal', owner='Avery Finch', contributor='Robin Vale';
@@ -59,16 +59,42 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await openSignup(admin,origin);
     await admin.getByLabel('Full name',{exact:true}).fill(owner);
     await admin.locator('#signup-email').fill(adminEmail);
-    await admin.locator('#signup-password').fill(password);
+    const oldPassword = `Fictional-former-${randomUUID()}`;
+    const historicProfile = randomUUID();
+    await db.query('INSERT INTO "user" (id,name,email,email_verified) VALUES ($1,$2,$3,true)',[historicProfile,owner,adminEmail]);
+    const pendingIdentity = await fixtureAuth().createUser({ email: adminEmail, password: oldPassword, displayName: owner, emailVerified: false });
     await capture(admin,'desktop-first-signup');
     await admin.getByRole('button',{name:'Create account',exact:true}).press('Enter');
-    await admin.getByText('Check your email to verify your account, then sign in.',{exact:true}).waitFor();
+    await admin.getByText('If this email can be used, we’ll send a link to choose your password.',{exact:true}).waitFor();
     assert.equal((await admin.request.get(origin+'/api/workspace')).status(),401);
-    assert.equal((await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password})).status(),403);
-    await verifyFixtureEmail(adminEmail);
+    const unverifiedSignIn = await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password:oldPassword});
+    const rejectedSignIn = await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password:password+'-wrong'});
+    assert.equal(unverifiedSignIn.status(),401);
+    assert.equal(rejectedSignIn.status(),401);
+    assert.deepEqual(await unverifiedSignIn.json(),await rejectedSignIn.json());
+    assert.equal(unverifiedSignIn.headers()['set-cookie'],undefined);
+    assert.equal(rejectedSignIn.headers()['set-cookie'],undefined);
+    await fixtureAuth().updateUser(pendingIdentity.uid,{emailVerified:true});
+    const legacyVerification = await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password:oldPassword});
+    assert.equal(legacyVerification.status(),403);
+    assert.equal(legacyVerification.headers()['set-cookie'],undefined);
+    const ownerMail = fixtures.inbox.find(message=>message.Destination.ToAddresses.includes(adminEmail));
+    const passwordLink = ownerMail?.Content.Simple.Body.Text.Data.match(/http[^\s<>]+\/reset-password#token=[^\s<>]+/)?.[0];
+    assert.ok(passwordLink,'The mailbox receives an enrollment link on the app origin');
+    const enrollmentPage = await desktop.newPage();
+    await enrollmentPage.goto(passwordLink);
+    await enrollmentPage.getByLabel('New password',{exact:true}).fill(password);
+    await enrollmentPage.getByLabel('Confirm new password',{exact:true}).fill(password);
+    await enrollmentPage.getByRole('button',{name:'Update password',exact:true}).click();
+    await enrollmentPage.waitForURL(origin+'/?reset=success');
+    await enrollmentPage.close();
+    const formerSignIn = await post(admin,origin,'/api/auth/sign-in/email',{email:adminEmail,password:oldPassword});
+    assert.equal(formerSignIn.status(),401);
+    assert.equal(formerSignIn.headers()['set-cookie'],undefined);
     await typeCredentials(admin,adminEmail,password);
     await admin.getByRole('dialog').getByRole('button',{name:'Sign in',exact:true}).press('Enter');
     await admin.getByRole('heading',{name:'Create your workspace',exact:true}).waitFor();
+    assert.equal((await db.query('SELECT managed_uid FROM "user" WHERE id=$1',[historicProfile])).rows[0].managed_uid,pendingIdentity.uid);
     const name=admin.getByLabel('Workspace name',{exact:true});
     await name.and(admin.locator(':focus')).waitFor();
     await name.fill(company);
@@ -140,6 +166,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     const rejectedToken=new URL(recoveryLink).searchParams.get('token');
     const fallbackEmail='fallback.launch@alineo.test';
     await createFixtureIdentity(fallbackEmail,password,'Delivery Fixture');
+    await enrollFixturePassword(origin,fallbackEmail,password);
     const reader=await browser.newContext();
     try {
       const invitee=await reader.newPage();
@@ -175,10 +202,10 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await member.getByText('Join '+company,{exact:true}).waitFor();
     await size(member);
     await capture(member,'phone-invite-entry');
-    await member.locator('#invite-password').fill(password);
     await member.getByRole('button',{name:'Create account and join',exact:true}).press('Enter');
-    await member.getByRole('status').getByText(/check your email/i).waitFor();
-    await verifyFixtureEmail(memberEmail);
+    await member.getByRole('status').getByText(/send a link to choose your password/i).waitFor();
+    const memberEnrollment = await fixtureEmailCode(memberEmail,'PASSWORD_RESET');
+    await read(await post(member,origin,'/api/auth/reset-password',{token:memberEnrollment.oobCode,newPassword:password}));
     await member.locator('#invite-login-password').fill(password);
     await member.getByRole('button',{name:'Sign in and join',exact:true}).press('Enter');
     await member.getByRole('heading',{name:'Home',exact:true}).waitFor();
@@ -278,7 +305,37 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     } finally { if (previous===undefined) delete process.env.ALINEO_SWEEP_URL; else process.env.ALINEO_SWEEP_URL=previous; }
 
     // Native recovery exercises the provider inbox and old-password denial.
-    await read(await post(member,origin,'/api/recovery-link',{email:memberEmail}));
+    const mailBudget='alineo.password-mail';
+    await db.query(`INSERT INTO verification(id,identifier,value,expires_at)
+      VALUES($1,$1,'15',now()+interval '15 minutes')
+      ON CONFLICT(id) DO UPDATE SET value=excluded.value,expires_at=excluded.expires_at`,[mailBudget]);
+    const acceptedEnrollment='enrollment-cap-accepted-'+randomUUID()+'@example.test';
+    const limitedEnrollment='enrollment-cap-limited-'+randomUUID()+'@example.test';
+    for(const email of [acceptedEnrollment,limitedEnrollment]){
+      await read(await post(member,origin,'/api/auth/sign-up/email',{email,name:'Enrollment capacity fixture'}),202);
+    }
+    const passwordMailCount=email=>fixtures.inbox.filter(mail=>mail.Destination.ToAddresses.includes(email)
+      && mail.Content.Simple.Subject.Data==='Choose your Alineo password').length;
+    assert.equal(passwordMailCount(acceptedEnrollment),1);
+    assert.equal(passwordMailCount(limitedEnrollment),0);
+    await read(await post(member,origin,'/api/recovery-link',{email:limitedEnrollment}));
+    await read(await post(member,origin,'/api/auth/request-password-reset',{email:limitedEnrollment}));
+    assert.equal(passwordMailCount(limitedEnrollment),0,'Pending identities cannot use the recovery reserve');
+    const memberUid=(await fixtureAuth().getUserByEmail(memberEmail)).uid;
+    const memberMailKey='alineo.password-mail:'+createHash('sha256').update(memberUid).digest('hex');
+    await db.query("UPDATE verification SET expires_at=now()-interval '1 second' WHERE id=$1",[memberMailKey]);
+    const recoveryMail=()=>passwordMailCount(memberEmail);
+    const beforeRecovery=recoveryMail();
+    const recovery=await read(await post(member,origin,'/api/recovery-link',{email:memberEmail}));
+    const repeated=await Promise.all([
+      post(member,origin,'/api/recovery-link',{email:memberEmail}),
+      post(member,origin,'/api/auth/request-password-reset',{email:memberEmail}),
+      post(member,origin,'/api/auth/sign-up/email',{email:memberEmail,name:'Member fixture'}),
+    ]);
+    assert.deepEqual(await read(repeated[0]),recovery);
+    await read(repeated[1]);
+    await read(repeated[2],202);
+    assert.equal(recoveryMail(),beforeRecovery+1);
     const code=await fixtureEmailCode(memberEmail,'PASSWORD_RESET');
     const newPassword='Alineo-isolated-recovered-only!';
     const secondDevice=await browser.newContext();

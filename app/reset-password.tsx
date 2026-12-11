@@ -1,19 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
+function subscribeToFragment(callback: () => void) {
+  window.addEventListener("hashchange", callback);
+  return () => window.removeEventListener("hashchange", callback);
+}
+
+function fragmentToken() {
+  return new URLSearchParams(window.location.hash.slice(1)).get("token");
+}
+
 export function ResetPasswordScreen({
-  token,
+  token: queryToken,
   tokenError,
 }: {
   token: string | null;
   tokenError: string | null;
 }) {
+  const emailToken = useSyncExternalStore(subscribeToFragment, fragmentToken, () => null);
+  const token = emailToken ?? queryToken;
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);

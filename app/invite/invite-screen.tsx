@@ -61,7 +61,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
     if (!details) return;
     await run(async () => {
       const endpoint = mode === "login" ? "/api/auth/sign-in/email" : "/api/auth/sign-up/email";
-      const body = mode === "login" ? { email: details.email, password } : { name, email: details.email, password };
+      const body = mode === "login" ? { email: details.email, password } : { name, email: details.email };
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message ?? data.error ?? "Could not sign you in.");
@@ -100,7 +100,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice} Return to this invitation after verifying.</p>}
+              {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice} Return to this invitation after choosing your password.</p>}
               {error && (
                 <Alert variant="destructive">
                   <AlertTitle>Could not continue</AlertTitle>
@@ -153,10 +153,6 @@ export function InviteScreen({ token, details, signedInEmail }: {
                       <Field>
                         <FieldLabel htmlFor="invite-email">Work email</FieldLabel>
                         <Input id="invite-email" type="email" value={details.email} readOnly />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="invite-password">Password</FieldLabel>
-                        <Input id="invite-password" type="password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" />
                       </Field>
                       <Button type="submit" className="w-full" disabled={busy}>{busy ? "Creating account…" : "Create account and join"}</Button>
                     </form>
