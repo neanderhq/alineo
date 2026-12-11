@@ -490,7 +490,7 @@ export default function GoalsPage() {
       <TabsContent value={tab}>
       <section aria-labelledby="goals-view-title" className="space-y-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <h2 id="goals-view-title" className="text-xl">{tabLabels[tab]}</h2>
+          <h2 id="goals-view-title" className="text-base">{tabLabels[tab]}</h2>
           <div className="flex items-center gap-2">
             {Boolean(selectedCycle?.archivedObjectives?.some((g) => g.canManage)) && (
               <Button

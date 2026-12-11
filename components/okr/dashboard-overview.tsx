@@ -35,7 +35,7 @@ function formatPercent(value: number | null) {
 
 function SectionHeading({ title, description }: { title: string; description: string }) {
   return (
-    <h2 className="flex flex-col gap-1 text-xl font-semibold sm:flex-row sm:items-baseline sm:gap-3">
+    <h2 className="flex flex-col gap-1 text-base font-semibold sm:flex-row sm:items-baseline sm:gap-3">
       <span className="shrink-0">{title}</span>
       <span aria-hidden="true" className="hidden text-muted-foreground/60 sm:inline">|</span>
       <span className="text-sm font-normal tracking-normal text-muted-foreground">{description}</span>
@@ -255,7 +255,7 @@ export function DashboardOverview({ cycle, summaries, comparisons, teamCount }: 
   ];
 
   return (
-    <div className="space-y-12 rounded-xl border bg-card p-5 sm:p-8 lg:p-10">
+    <div className="space-y-8 rounded-xl border bg-card p-6">
       <section aria-labelledby="overall-progress-title" className="space-y-6">
         <div className="space-y-1.5">
           <div id="overall-progress-title">

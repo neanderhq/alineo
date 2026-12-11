@@ -218,7 +218,7 @@ function BatchCheckIns() {
       {cycle && !groups.length && <p>No results you can check in on are available in this cycle.</p>}
       {groups.map(goal => <Card key={goal.id} className="shadow-none">
         <CardContent>
-          <h2 className="break-words text-lg font-semibold">{goal.title}</h2>
+          <h2 className="break-words text-base font-semibold">{goal.title}</h2>
           <ul className="mt-2 divide-y">
             {goal.results.map(result => {
               const row = draft[result.id];

@@ -356,7 +356,7 @@ export function OkrDashboard() {
         </div>
       </header>
 
-      <div className="flex flex-col gap-4 rounded-xl border bg-card px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
+      <div className="flex flex-col gap-4 rounded-xl border bg-card px-6 py-4 xl:flex-row xl:items-center xl:justify-between">
         <p className="flex flex-wrap items-center gap-2 text-sm italic text-muted-foreground">
           {selectedCycle ? (
             <>
@@ -411,7 +411,7 @@ export function OkrDashboard() {
 
       <section id="my-goals" className="scroll-mt-20 space-y-4 md:scroll-mt-6">
         <div className="space-y-1">
-          <h2 className="text-xl">Goals</h2>
+          <h2 className="text-base">Goals</h2>
           <p className="text-sm text-muted-foreground">Track objectives in the selected cycle, align key results, and check in on progress.</p>
         </div>
         <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] xl:items-start">
@@ -432,7 +432,7 @@ export function OkrDashboard() {
               {visibleObjectives.map((objective) => {
                 const objectiveProgress = objective.keyResults.length && objective.progress !== null ? Number(objective.progress) : null;
                 return (
-                  <article key={objective.id} id={`objective-${objective.id}`} className="scroll-mt-20 rounded-xl border bg-card p-4 md:scroll-mt-6">
+                  <article key={objective.id} id={`objective-${objective.id}`} className="scroll-mt-20 rounded-xl border bg-card p-6 md:scroll-mt-6">
                     <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                       <div className="min-w-0">
                         <h3 className="text-base font-semibold text-foreground">{objective.title}</h3>
@@ -553,7 +553,7 @@ export function OkrDashboard() {
 
       <section id="company-okrs" className="scroll-mt-20 space-y-4 md:scroll-mt-6">
         <div className="space-y-1">
-          <h2 className="text-xl">Cycles</h2>
+          <h2 className="text-base">Cycles</h2>
           <p className="text-sm text-muted-foreground">Create, open, close and reopen OKR cycles.</p>
         </div>
         <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
