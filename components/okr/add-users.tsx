@@ -166,7 +166,7 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
                 { icon: FileSpreadsheet, title: "1. Prepare your file", text: "Use the template headers exactly. Include an email on every row; use admin, manager or member for role. Limit: 2,000 rows / 1 MB." },
                 { icon: Upload, title: "2. Upload and preview", text: "Existing users are updated; new emails create invitations. Teams may be created. Name is used for invitations only, not existing account names." },
                 { icon: ListChecks, title: "3. Review and confirm", text: "Review every change and row error. Invalid rows are skipped. Inactive removes workspace access but keeps history; blank status defaults to active." },
-              ].map(({ icon: Icon, title, text }) => <Card key={title} className="rounded-sm shadow-none"><CardHeader><Icon className="mb-3 size-6 text-primary" /><CardTitle className="text-base">{title}</CardTitle></CardHeader><CardContent className="text-sm leading-relaxed text-muted-foreground">{text}</CardContent></Card>)}
+              ].map(({ icon: Icon, title, text }) => <Card key={title} className="shadow-none"><CardHeader><Icon className="mb-3 size-6 text-primary" /><CardTitle className="text-base">{title}</CardTitle></CardHeader><CardContent className="text-sm leading-relaxed text-muted-foreground">{text}</CardContent></Card>)}
             </div>
             <div className="space-y-5 bg-card p-5 sm:p-8">
               <Button variant="outline" onClick={() => downloadCsv("employee-import-template.csv", CSV_TEMPLATE)}><Download />Download CSV template</Button>

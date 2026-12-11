@@ -147,7 +147,7 @@ function SidebarFooter({ workspace, expanded, onSignOut, onNavigate }: {
 }
 
 function Logo() {
-  return <Image src="/alineo-logo.png" alt="" aria-hidden="true" width={36} height={36} className="size-9 shrink-0" />;
+  return <Image src="/alineo-logo.png" alt="" aria-hidden="true" width={28} height={28} className="size-7 shrink-0" />;
 }
 
 export function AppShell({
@@ -195,20 +195,21 @@ export function AppShell({
             expanded ? "w-60" : "w-[4.5rem]",
           )}
         >
-          <div className={cn("mb-6 flex items-center gap-2", !expanded && "justify-center")}>
-            {!expanded && <Logo />}
-            {expanded && (
-              <div className="min-w-0 flex-1">
-                <WorkspaceSwitcher workspace={workspace} />
-              </div>
-            )}
+          <div className={cn("-mt-4 mb-2 flex h-14 shrink-0 items-center gap-2", expanded ? "px-1.5" : "justify-center")}>
+            <Logo />
+            {expanded && <span className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">Alineo</span>}
           </div>
+          {expanded && (
+            <div className="mb-4 min-w-0">
+              <WorkspaceSwitcher workspace={workspace} />
+            </div>
+          )}
           <button
             type="button"
             onClick={toggleExpanded}
             aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
             aria-expanded={expanded}
-            className="absolute -right-3 top-16 grid size-6 place-items-center rounded-md bg-brand-teal text-sidebar shadow-pop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute -right-3 top-4 grid size-6 place-items-center rounded-md bg-brand-teal text-sidebar shadow-pop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {expanded ? <ChevronsLeft className="size-4" /> : <ChevronsRight className="size-4" />}
           </button>
@@ -218,8 +219,8 @@ export function AppShell({
           <SidebarFooter workspace={workspace} expanded={expanded} onSignOut={onSignOut} />
         </aside>
 
-        <header className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-sidebar px-4 py-2.5 text-sidebar-foreground md:hidden">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-sidebar-border bg-sidebar px-4 text-sidebar-foreground md:hidden">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               className="touch-target rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
@@ -238,7 +239,7 @@ export function AppShell({
         </header>
 
         <div className={cn("transition-[padding] duration-200", expanded ? "md:pl-60" : "md:pl-[4.5rem]")}>
-          <main className="mx-auto max-w-[90rem] space-y-8 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">{children}</main>
+          <main className="mx-auto max-w-[90rem] space-y-6 p-4 md:p-6">{children}</main>
         </div>
 
         <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>

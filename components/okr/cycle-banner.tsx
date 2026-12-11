@@ -27,7 +27,7 @@ export function CycleBanner({
   const cycles = workspace?.cycles ?? [];
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border bg-card px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
+    <div className="flex flex-col gap-4 rounded-xl border bg-card px-6 py-4 xl:flex-row xl:items-center xl:justify-between">
       <p className="flex flex-wrap items-center gap-2 text-sm italic text-muted-foreground">
         {selectedCycle ? (
           <>

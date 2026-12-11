@@ -73,7 +73,7 @@ export default function DashboardHomePage() {
         />
       </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-6">
         <div>
           <h3 className="text-base font-semibold">Ready to update your progress?</h3>
           <p className="text-sm text-muted-foreground">Check in on key results, align with company priorities, and review reflections.</p>
