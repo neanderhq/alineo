@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -146,7 +147,7 @@ function SidebarFooter({ workspace, expanded, onSignOut, onNavigate }: {
 }
 
 function Logo() {
-  return <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-teal text-sm font-bold text-sidebar" aria-hidden="true">A</span>;
+  return <Image src="/alineo-logo.png" alt="" aria-hidden="true" width={36} height={36} className="size-9 shrink-0" />;
 }
 
 export function AppShell({
