@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 
@@ -57,7 +58,32 @@ export async function identityRequest(operation: "signUp" | "signInWithPassword"
   return payload as { idToken?: string; email?: string };
 }
 
-export async function sendPasswordReset(email: string) {
+type RecoveryBudget = { window: number; counts: Map<string, number> };
+const recoveryState = globalThis as typeof globalThis & { alineoRecoveryBudget?: RecoveryBudget };
+
+function takeRecoveryBudget(email: string, request: Request) {
+  const window = Math.floor(Date.now() / (15 * 60 * 1000));
+  if (recoveryState.alineoRecoveryBudget?.window !== window) {
+    recoveryState.alineoRecoveryBudget = { window, counts: new Map() };
+  }
+  const { counts } = recoveryState.alineoRecoveryBudget;
+  // Use the last address supplied by ingress and group requests without a valid source.
+  const forwarded = request.headers.get("x-forwarded-for") ?? "";
+  const address = forwarded.slice(forwarded.lastIndexOf(",") + 1).trim().split("%", 1)[0];
+  const version = isIP(address);
+  const source = version === 6 ? new URL(`http://[${address}]`).hostname : version === 4 ? address : "unknown";
+  const emailKey = `email:${email}`;
+  const sourceKey = `source:${source}`;
+  const emailCount = counts.get(emailKey) ?? 0;
+  const sourceCount = counts.get(sourceKey) ?? 0;
+  if (emailCount >= 5 || sourceCount >= 20 || counts.size >= 10_000) return false;
+  counts.set(emailKey, emailCount + 1);
+  counts.set(sourceKey, sourceCount + 1);
+  return true;
+}
+
+export async function sendPasswordReset(email: string, request: Request) {
+  if (!takeRecoveryBudget(email, request)) return;
   try {
     await identityRequest("sendOobCode", {
       requestType: "PASSWORD_RESET", email, continueUrl: new URL("/", process.env.ALINEO_APP_URL).href,
