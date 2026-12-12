@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cycleTone } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -16,9 +17,9 @@ function formatDelta(value: number | null, suffix = "") {
   return `${value}${suffix}`;
 }
 
-function deltaVariant(value: number | null): "default" | "secondary" | "destructive" {
+function deltaVariant(value: number | null): "success" | "secondary" | "destructive" {
   if (value === null) return "secondary";
-  if (value > 0) return "default";
+  if (value > 0) return "success";
   if (value < 0) return "destructive";
   return "secondary";
 }
@@ -62,19 +63,15 @@ export function PeriodComparisonSection({
   const sequentialByTarget = new Map(comparisons.map((item) => [item.targetCycleId, item]));
 
   return (
-    <Card className="border-border shadow-none">
-      <CardHeader>
-        <CardTitle>Insights &amp; period comparisons</CardTitle>
-        <CardDescription>Compare progress, completion, and final reflections across cycles.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
+    <Card className="border-border py-0 shadow-none">
+      <CardContent className="space-y-6 p-0">
         {summaries.length < 2 ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="border-b px-4 py-3 text-sm text-muted-foreground">
             Create at least two cycles to compare periods side by side.
           </p>
         ) : (
           activeComparison && baseSummary && targetSummary && (
-            <div className="space-y-4">
+            <div className="space-y-4 px-4 pt-4">
               <div className="grid gap-3 md:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="compare-base">Baseline period</FieldLabel>
@@ -155,7 +152,7 @@ export function PeriodComparisonSection({
                         <p className="font-medium">{period.name}</p>
                         <p className="text-xs text-muted-foreground">{period.startDate} → {period.endDate}</p>
                       </div>
-                      <Badge variant="outline">{period.status}</Badge>
+                      <Badge variant={cycleTone(period.status)} className="capitalize">{period.status}</Badge>
                     </div>
                     <Progress value={period.averageProgress} tone={progressTone(period.averageProgress)} aria-label={`${period.name} average progress`} />
                     <p className="text-xs text-muted-foreground">
@@ -168,7 +165,7 @@ export function PeriodComparisonSection({
           )
         )}
 
-        <div role="region" aria-label="Period comparison" tabIndex={0} className="table-scroll -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        <div role="region" aria-label="Period comparison" tabIndex={0} className="table-scroll overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <Table className="min-w-[720px] border-border sm:min-w-0">
             <TableHeader>
               <TableRow>
@@ -190,7 +187,7 @@ export function PeriodComparisonSection({
                       <p className="font-medium">{summary.name}</p>
                       <p className="text-xs tabular-nums text-muted-foreground">{summary.startDate} → {summary.endDate}</p>
                     </TableCell>
-                    <TableCell><Badge variant="outline">{summary.status}</Badge></TableCell>
+                    <TableCell><Badge variant={cycleTone(summary.status)} className="capitalize">{summary.status}</Badge></TableCell>
                     <TableCell className="text-right tabular-nums">{summary.objectiveCount}</TableCell>
                     <TableCell className="text-right tabular-nums">{summary.completedObjectives}</TableCell>
                     <TableCell className="text-right tabular-nums">{summary.keyResultCount}</TableCell>

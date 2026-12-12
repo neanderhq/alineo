@@ -1,5 +1,7 @@
 "use client";
 
+import { ListChecks } from "lucide-react";
+import { EmptyState } from "@/components/okr/empty-state";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "@/components/okr/workspace-context";
@@ -87,13 +89,13 @@ function CheckInQueue() {
       <h1 className="text-2xl">Check-in queue</h1>
       <p className="mt-1 text-sm text-muted-foreground">Review key results that need attention from your direct reports.</p>
     </header>
-    {!canManage ? <p>This queue is available to managers and admins.</p> : !cycleId ? <p>Open a cycle to review check-ins.</p> : <>
+    {!canManage ? <EmptyState icon={ListChecks} title="Managers and admins only" description="This queue is available to managers and admins." /> : !cycleId ? <EmptyState icon={ListChecks} title="No open cycle" description="Open a cycle to review check-ins." /> : <>
       <Select value={cycleId} onValueChange={value => { setSelectedCycle(value); setError(""); setMessage(""); }}>
         <SelectTrigger ref={picker} aria-label="Queue cycle" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
         <SelectContent>{cycles.map(cycle => <SelectItem key={cycle.id} value={cycle.id}>{cycle.name}</SelectItem>)}</SelectContent>
       </Select>
       {error && !selected && <div role="alert" className="text-sm text-destructive">{error} <Button variant="outline" size="sm" onClick={() => { setError(""); setRevision(value => value + 1); }}>Refresh queue</Button></div>}
-      {loading ? <p role="status">Loading queue…</p> : !items.length && !error && <p>No direct reports’ results need attention in this cycle.</p>}
+      {loading ? <p role="status">Loading queue…</p> : !items.length && !error && <EmptyState icon={ListChecks} title="You're all caught up" description="No direct reports’ results need attention in this cycle." />}
       {[...groups].map(([ownerId, rows]) => <Card key={ownerId} className="shadow-none">
         <CardHeader><CardTitle>{rows[0].ownerName}</CardTitle></CardHeader>
         <CardContent><ul className="divide-y">
@@ -102,9 +104,9 @@ function CheckInQueue() {
               <p className="break-words font-semibold">{item.title}</p>
               <p className="break-words text-sm text-muted-foreground">{item.goalTitle} · {Number(item.progress)}%</p>
               <div className="flex flex-wrap gap-2">
-                {item.stale && <Badge variant="secondary">Check-in overdue</Badge>}
-                {item.risk && <Badge variant="outline">{item.risk === "at_risk" ? "At risk" : "Off track"}</Badge>}
-                {item.reviewed && <Badge variant="secondary">Reviewed</Badge>}
+                {item.stale && <Badge variant="warning">Check-in overdue</Badge>}
+                {item.risk && <Badge variant={item.risk === "at_risk" ? "warning" : "destructive"}>{item.risk === "at_risk" ? "At risk" : "Off track"}</Badge>}
+                {item.reviewed && <Badge variant="success">Reviewed</Badge>}
               </div>
             </div>
             <Button variant="outline" aria-label={`Review ${item.title}`} onClick={event => { opener.current = event.currentTarget; setSelected(item); setError(""); setMessage(""); }}>Review</Button>

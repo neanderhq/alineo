@@ -26,6 +26,7 @@ import {
   Send,
   Target,
 } from "lucide-react";
+import { goalTone } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -440,7 +441,7 @@ export default function GoalsPage() {
           <TableCell><ProgressCell value={progress} label={`${objective.title} progress`} /></TableCell>
           <TableCell className="hidden md:table-cell">
             <div className="flex flex-wrap gap-1">
-              <Badge variant={objective.status === "active" ? "default" : objective.status === "cancelled" ? "destructive" : "outline"}>{statusLabels[objective.status]}</Badge>
+              <Badge variant={goalTone(objective.status)}>{statusLabels[objective.status]}</Badge>
               {objective.archivedAt && <Badge variant="outline">Archived</Badge>}
               <ApprovalBadge objective={objective} />
             </div>

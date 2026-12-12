@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useWorkspace } from "@/components/okr/workspace-context";
@@ -72,6 +74,7 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
   const error = !periodAvailable ? "This period is unavailable. Choose another report cycle." :
     loadError?.query === query ? loadError.message : null;
   const data = !error && loaded?.query === query ? loaded.report : null;
+  const activeFilters = (["view", "status", "confidence", "overdueOnly", "staleOnly", "includeArchived"] as const).filter((key) => filters[key] !== reportFilterDefaults[key]).length;
 
   return (
     <div className="space-y-6">
@@ -88,35 +91,48 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
 
       <SavedReportViews filters={filters} onApply={apply} periodAvailable={periodAvailable && !error} />
 
-      <Card className="shadow-none">
-        <CardHeader><CardTitle>Filters</CardTitle><CardDescription>Choose the goals included in the report and exports.</CardDescription></CardHeader>
-        <CardContent className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Select value={view} onValueChange={value => change("view", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Report scope"><SelectValue /></SelectTrigger><SelectContent>
-            <SelectItem value="company">Company</SelectItem><SelectItem value="team">My teams</SelectItem><SelectItem value="my">My goals</SelectItem>
-          </SelectContent></Select>
-          <Select value={cycleId} onValueChange={value => change("cycleId", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Report cycle"><SelectValue /></SelectTrigger><SelectContent>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full sm:w-56"><Select value={cycleId} onValueChange={value => change("cycleId", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Report cycle"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="all">All cycles</SelectItem>
             {!periodAvailable && <SelectItem value={cycleId} disabled>Unavailable period</SelectItem>}
             {availableCycles.map((cycle) => <SelectItem key={cycle.id} value={cycle.id}>{cycle.name}</SelectItem>)}
-          </SelectContent></Select>
-          <Select value={status} onValueChange={value => change("status", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Goal status"><SelectValue /></SelectTrigger><SelectContent>
+          </SelectContent></Select></div>
+        <div className="relative min-w-48 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input aria-label="Search report goals" placeholder="Search goals" className="pl-9" value={q} onChange={(event) => change("q", event.target.value)} />
+        </div>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline"><SlidersHorizontal aria-hidden="true" />Filters{activeFilters > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] text-primary-foreground">{activeFilters}</span>}</Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-[min(480px,calc(100vw-32px))] p-0">
+            <div className="grid gap-3 p-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Scope<Select value={view} onValueChange={value => change("view", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Report scope"><SelectValue /></SelectTrigger><SelectContent>
+            <SelectItem value="company">Company</SelectItem><SelectItem value="team">My teams</SelectItem><SelectItem value="my">My goals</SelectItem>
+          </SelectContent></Select></label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Status<Select value={status} onValueChange={value => change("status", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Goal status"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="all">All statuses</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="completed">Completed</SelectItem><SelectItem value="cancelled">Cancelled</SelectItem>
-          </SelectContent></Select>
-          <Select value={confidence} onValueChange={value => change("confidence", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Goal confidence"><SelectValue /></SelectTrigger><SelectContent>
+          </SelectContent></Select></label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Confidence<Select value={confidence} onValueChange={value => change("confidence", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Goal confidence"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="all">All confidence</SelectItem><SelectItem value="on_track">On track</SelectItem><SelectItem value="at_risk">At risk</SelectItem><SelectItem value="off_track">Off track</SelectItem>
-          </SelectContent></Select>
-          <Input aria-label="Search report goals" placeholder="Search goals" value={q} onChange={(event) => change("q", event.target.value)} />
-          <Select value={overdueOnly} onValueChange={value => change("overdueOnly", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Due dates"><SelectValue /></SelectTrigger><SelectContent>
+          </SelectContent></Select></label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Due dates<Select value={overdueOnly} onValueChange={value => change("overdueOnly", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Due dates"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="false">All due dates</SelectItem><SelectItem value="true">Overdue only</SelectItem>
-          </SelectContent></Select>
-          <Select value={staleOnly} onValueChange={value => change("staleOnly", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Check-in recency"><SelectValue /></SelectTrigger><SelectContent>
+          </SelectContent></Select></label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Check-ins<Select value={staleOnly} onValueChange={value => change("staleOnly", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Check-in recency"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="false">All check-ins</SelectItem><SelectItem value="true">Stale only</SelectItem>
-          </SelectContent></Select>
-          <Select value={includeArchived} onValueChange={value => change("includeArchived", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Archived goals"><SelectValue /></SelectTrigger><SelectContent>
+          </SelectContent></Select></label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Archived goals<Select value={includeArchived} onValueChange={value => change("includeArchived", value)}><SelectTrigger className="min-w-0 w-full" aria-label="Archived goals"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="false">Hide archived</SelectItem><SelectItem value="true">Include archived</SelectItem>
-          </SelectContent></Select>
-        </CardContent>
-      </Card>
+          </SelectContent></Select></label>
+            </div>
+            <div className="flex justify-between gap-2 border-t px-4 py-3">
+              <Button variant="ghost" size="sm" disabled={activeFilters === 0} onClick={() => apply({ ...reportFilterDefaults, cycleId, q })}>Clear filters</Button>
+              <p className="self-center text-xs text-muted-foreground">Changes apply right away.</p>
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!data && !error && <p role="status" className="text-sm text-muted-foreground">Loading report…</p>}

@@ -1,5 +1,7 @@
 "use client";
 
+import { DateField } from "@/components/okr/date-field";
+import { avatarColor } from "@/lib/avatar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -390,7 +392,7 @@ export function GoalSheet({
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="goal-due">Due date</FieldLabel>
-                  <Input id="goal-due" type="date" value={draft.dueDate} onChange={(event) => update("dueDate", event.target.value)} disabled={!canEditContent} />
+                  <DateField id="goal-due" label="Due date" value={draft.dueDate} onChange={(value) => update("dueDate", value)} disabled={!canEditContent} />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="goal-status">Status</FieldLabel>
@@ -597,7 +599,7 @@ export function GoalSheet({
 export function PersonCell({ name, detail, email }: { name: string; detail?: string; email?: string }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={avatarColor(name)}>
         {initials(name)}
       </span>
       <span className="min-w-0">

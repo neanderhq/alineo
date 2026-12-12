@@ -9,11 +9,14 @@ import {
   CalendarRange,
   ChevronsLeft,
   ChevronsRight,
+  ChevronsUpDown,
   History,
   Home,
   LogOut,
   ListChecks,
   Menu,
+  Moon,
+  Sun,
   Target,
   TrendingUp,
   Users,
@@ -22,7 +25,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { ThemeToggle } from "@/components/okr/theme-toggle";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { avatarColor, initials } from "@/lib/avatar";
 import { NotificationBell } from "@/components/okr/notification-bell";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -50,8 +54,43 @@ const navItems: NavItem[] = [
 
 const SIDEBAR_KEY = "okr-sidebar-expanded";
 
-function initials(name: string) {
-  return name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "U";
+const extraLabels: Record<string, string> = {
+  "/dashboard/check-in-batch": "Batch check-ins",
+  "/dashboard/alignment": "Alignment",
+  "/dashboard/people": "Team",
+};
+
+function pageLabel(pathname: string) {
+  if (extraLabels[pathname]) return extraLabels[pathname];
+  const match = [...navItems].reverse().find((item) => item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href));
+  return match?.label ?? "Home";
+}
+
+function useTheme() {
+  const [isDark, setIsDark] = useState(false);
+  useEffect(() => { setIsDark(document.documentElement.classList.contains("dark")); }, []);
+  function toggle() {
+    const next = !document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", next);
+    window.localStorage.setItem("okr-theme", next ? "dark" : "light");
+    setIsDark(next);
+  }
+  return { isDark, toggle };
+}
+
+function TopBar({ workspace }: { workspace: Workspace }) {
+  const pathname = usePathname();
+  return (
+    <header className="app-topbar sticky top-0 z-30 hidden h-14 items-center border-b bg-background/90 px-6 backdrop-blur md:flex">
+      <nav aria-label="Breadcrumb">
+        <ol className="flex items-center gap-2 text-sm">
+          <li className="text-muted-foreground">{workspace.company.name}</li>
+          <li aria-hidden="true" className="text-muted-foreground/60">/</li>
+          <li aria-current="page" className="font-medium text-foreground">{pageLabel(pathname)}</li>
+        </ol>
+      </nav>
+    </header>
+  );
 }
 
 const itemClass =
@@ -110,38 +149,50 @@ function SidebarFooter({ workspace, expanded, onSignOut, onNavigate }: {
   onSignOut: () => void;
   onNavigate?: () => void;
 }) {
+  const { isDark, toggle } = useTheme();
   const profileLabel = `${workspace.user.name} · ${workspace.user.email} · ${workspace.company.role}`;
   return (
     <div className="grid gap-1 border-t border-sidebar-border pt-3">
       <NotificationBell expanded={expanded} itemClass={itemClass} onNavigate={onNavigate} />
-      <div className={cn("flex items-center", expanded ? "gap-3 px-1.5" : "justify-center")}>
-        <ThemeToggle />
-        {expanded && <span className="text-sm text-sidebar-muted">Theme</span>}
-      </div>
-      <SidebarTip show={!expanded} label={profileLabel}>
-        <div
-          tabIndex={expanded ? undefined : 0}
-          role={expanded ? undefined : "group"}
-          aria-label={expanded ? undefined : profileLabel}
-          className={cn("flex items-center gap-3 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring", expanded ? "px-1.5" : "justify-center")}
-        >
-          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-accent text-xs font-semibold text-sidebar-foreground" aria-hidden="true">
-            {initials(workspace.user.name)}
-          </span>
-          {expanded && (
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold text-sidebar-foreground">{workspace.user.name}</span>
-              <span className="block truncate text-xs capitalize text-sidebar-muted">{workspace.company.role} · {workspace.company.name}</span>
-            </span>
-          )}
-        </div>
-      </SidebarTip>
-      <SidebarTip show={!expanded} label="Sign out">
-        <button type="button" onClick={onSignOut} aria-label="Sign out" className={cn(itemClass, !expanded && "justify-center px-0")}>
-          <LogOut className="size-5" aria-hidden="true" />
-          {expanded && <span>Sign out</span>}
-        </button>
-      </SidebarTip>
+      <DropdownMenu>
+        <SidebarTip show={!expanded} label={profileLabel}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Account menu for ${workspace.user.name}`}
+              className={cn("flex w-full items-center gap-3 rounded-lg py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring", expanded ? "px-1.5" : "justify-center")}
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(workspace.user.name)} aria-hidden="true">
+                {initials(workspace.user.name)}
+              </span>
+              {expanded && (
+                <>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-sidebar-foreground">{workspace.user.name}</span>
+                    <span className="block truncate text-xs capitalize text-sidebar-muted">{workspace.company.role} · {workspace.company.name}</span>
+                  </span>
+                  <ChevronsUpDown className="size-4 shrink-0 text-sidebar-muted" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </DropdownMenuTrigger>
+        </SidebarTip>
+        <DropdownMenuContent side={expanded ? "top" : "right"} align={expanded ? "start" : "end"} className="w-60">
+          <DropdownMenuLabel className="font-normal">
+            <span className="block truncate text-sm font-semibold">{workspace.user.name}</span>
+            <span className="block truncate text-xs text-muted-foreground">{workspace.user.email}</span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggle(); }}>
+            {isDark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+            {isDark ? "Light theme" : "Dark theme"}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => { onNavigate?.(); onSignOut(); }}>
+            <LogOut aria-hidden="true" /> Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -191,28 +242,33 @@ export function AppShell({
         <aside
           aria-label="Sidebar"
           className={cn(
-            "fixed inset-y-0 left-0 z-40 hidden flex-col bg-sidebar px-3 py-4 text-sidebar-foreground transition-[width] duration-200 md:flex",
+            "group/sidebar fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-sidebar-border bg-sidebar px-3 py-4 text-sidebar-foreground transition-[width] duration-200 md:flex",
             expanded ? "w-60" : "w-[4.5rem]",
           )}
         >
-          <div className={cn("-mt-4 mb-2 flex h-14 shrink-0 items-center gap-2", expanded ? "px-1.5" : "justify-center")}>
-            <Logo />
-            {expanded && <span className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">Alineo</span>}
+          <div className={cn("relative -mt-4 mb-2 flex h-14 shrink-0 items-center gap-2", expanded ? "px-1.5" : "justify-center")}>
+            <span className={cn("flex min-w-0 items-center gap-2", !expanded && "transition-opacity group-hover/sidebar:opacity-0 group-has-[:focus-visible]/sidebar:opacity-0")}>
+              <Logo />
+              {expanded && <span className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">Alineo</span>}
+            </span>
+            <button
+              type="button"
+              onClick={toggleExpanded}
+              aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={expanded}
+              className={cn(
+                "grid size-8 place-items-center rounded-md text-sidebar-muted opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-hover/sidebar:opacity-100",
+                expanded ? "ml-auto" : "absolute inset-0 m-auto",
+              )}
+            >
+              {expanded ? <ChevronsLeft className="size-4" /> : <ChevronsRight className="size-4" />}
+            </button>
           </div>
           {expanded && (
             <div className="mb-4 min-w-0">
               <WorkspaceSwitcher workspace={workspace} />
             </div>
           )}
-          <button
-            type="button"
-            onClick={toggleExpanded}
-            aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            aria-expanded={expanded}
-            className="absolute -right-3 top-4 grid size-6 place-items-center rounded-md bg-brand-teal text-sidebar shadow-pop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {expanded ? <ChevronsLeft className="size-4" /> : <ChevronsRight className="size-4" />}
-          </button>
           <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto">
             <NavList items={items} expanded={expanded} />
           </nav>
@@ -239,6 +295,7 @@ export function AppShell({
         </header>
 
         <div className={cn("transition-[padding] duration-200", expanded ? "md:pl-60" : "md:pl-[4.5rem]")}>
+          <TopBar workspace={workspace} />
           <main className="mx-auto max-w-[90rem] space-y-6 p-4 md:p-6">{children}</main>
         </div>
 
