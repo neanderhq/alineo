@@ -1,5 +1,6 @@
 "use client";
 
+import { DateField } from "@/components/okr/date-field";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -231,7 +232,7 @@ export function KeyResultDialog({
             </Field>
             <Field>
               <FieldLabel htmlFor="kr-due">Due date</FieldLabel>
-              <Input id="kr-due" type="date" value={draft.dueDate} onChange={(event) => update("dueDate", event.target.value)} />
+              <DateField id="kr-due" label="Due date" value={draft.dueDate} onChange={(value) => update("dueDate", value)} />
             </Field>
           </div>
           {error && (

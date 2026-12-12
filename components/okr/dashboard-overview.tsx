@@ -35,11 +35,10 @@ function formatPercent(value: number | null) {
 
 function SectionHeading({ title, description }: { title: string; description: string }) {
   return (
-    <h2 className="flex flex-col gap-1 text-base font-semibold sm:flex-row sm:items-baseline sm:gap-3">
-      <span className="shrink-0">{title}</span>
-      <span aria-hidden="true" className="hidden text-muted-foreground/60 sm:inline">|</span>
-      <span className="text-sm font-normal tracking-normal text-muted-foreground">{description}</span>
-    </h2>
+    <div className="grid gap-0.5">
+      <h2 className="text-base font-semibold">{title}</h2>
+      <p className="text-sm text-muted-foreground">{description}</p>
+    </div>
   );
 }
 
@@ -265,7 +264,7 @@ export function DashboardOverview({ cycle, summaries, comparisons, teamCount }: 
         </div>
         <div className="grid gap-8 lg:grid-cols-[16rem_1fr] lg:items-center">
           <div className="space-y-2">
-            <p className="font-heading text-6xl font-semibold tracking-tight text-brand-teal-ink tabular-nums sm:text-7xl">
+            <p className="font-heading text-[32px] font-semibold leading-10 tracking-tight text-foreground tabular-nums">
               {hasProgress && summary ? formatPercent(summary.averageProgress) : "—"}
             </p>
             {comparison ? (
@@ -291,7 +290,7 @@ export function DashboardOverview({ cycle, summaries, comparisons, teamCount }: 
         </div>
         {objectives.length ? (
           <div className="grid gap-6 lg:grid-cols-[16rem_1fr] lg:items-center">
-            <p className="font-heading text-6xl font-semibold tracking-tight text-brand-teal-ink tabular-nums">
+            <p className="font-heading text-[32px] font-semibold leading-10 tracking-tight text-foreground tabular-nums">
               {formatPercent(onTrackShare)}
               <span className="sr-only"> of objectives on track</span>
             </p>

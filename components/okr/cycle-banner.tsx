@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, Search } from "lucide-react";
+import { cycleTone } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,13 +28,13 @@ export function CycleBanner({
   const cycles = workspace?.cycles ?? [];
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border bg-card px-6 py-4 xl:flex-row xl:items-center xl:justify-between">
-      <p className="flex flex-wrap items-center gap-2 text-sm italic text-muted-foreground">
+    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+      <p className="order-last flex flex-wrap items-center gap-2 text-sm text-muted-foreground xl:order-none">
         {selectedCycle ? (
           <>
-            <span>Displaying data from {formatDate(selectedCycle.startDate)} to {formatDate(selectedCycle.endDate)}</span>
-            <Badge variant="outline" className="not-italic capitalize">{selectedCycle.status}</Badge>
-            <Badge variant="secondary" className="font-mono not-italic tabular-nums">v{selectedCycle.version}</Badge>
+            <span>{formatDate(selectedCycle.startDate)} – {formatDate(selectedCycle.endDate)}</span>
+            <Badge variant={cycleTone(selectedCycle.status)} className="capitalize">{selectedCycle.status}</Badge>
+            <Badge variant="secondary" className="tabular-nums">Version {selectedCycle.version}</Badge>
           </>
         ) : (
           <span>No cycle yet — {canManage ? "create one in Cycles to get started." : "ask a manager or admin to create one."}</span>

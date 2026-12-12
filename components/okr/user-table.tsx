@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, MoreHorizontal, Pencil, Search, SlidersHorizontal, UserX } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { avatarColor, initials } from "@/lib/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,8 +39,8 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
   }
 
   return (
-    <div className="min-w-0 bg-card text-card-foreground">
-      <div className="flex flex-wrap items-center gap-3 p-5 sm:p-6">
+    <div className="min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground">
+      <div className="flex flex-wrap items-center gap-3 p-4">
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search users by name, email or ID" placeholder="Search users" className="pl-9" value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} />
@@ -62,7 +64,7 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-6 pb-3 pt-3 text-sm text-muted-foreground" role="status">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-sm text-muted-foreground" role="status">
         <span>{loading ? "Loading users…" : `${filtered.length} users · ${selected.length} selected`}</span>
         {selection.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelection([])}>Clear selection</Button>}
         <span className="text-xs">Export includes {selected.length ? "selected users only" : "all filtered users"}. Changing filters clears selection.</span>
@@ -70,7 +72,7 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
       <Table>
         <TableHeader><TableRow>
           <TableHead className="w-14 pl-6 [&:has([role=checkbox])]:pr-4"><Checkbox aria-label="Select all filtered users" disabled={!filtered.length} checked={selected.length > 0 && selected.length === filtered.length ? true : selected.length ? "indeterminate" : false} onCheckedChange={(checked) => setSelection(checked === true ? filtered.map((member) => member.id) : [])} /></TableHead>
-          {([["email", "Email/ID"], ["firstName", "First name"], ["lastName", "Last name"], ["role", "Role"], ["status", "Status"]] as const).map(([key, label]) => (
+          {([["firstName", "Name"], ["role", "Role"], ["status", "Status"]] as const).map(([key, label]) => (
             <TableHead key={key} aria-sort={sort === key ? descending ? "descending" : "ascending" : "none"}>
               <Button variant="ghost" className="-ml-3 justify-between gap-6" onClick={() => { setSort(key); setDescending(sort === key ? !descending : false); }}>{label}{sort === key ? descending ? <ArrowDown /> : <ArrowUp /> : <ArrowUpDown className="text-muted-foreground" />}</Button>
             </TableHead>
@@ -81,18 +83,21 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
           {filtered.map((member) => (
             <TableRow key={member.id} data-state={selection.includes(member.id) ? "selected" : undefined}>
               <TableCell className="pl-6"><Checkbox aria-label={`Select ${member.email}`} checked={selection.includes(member.id)} onCheckedChange={(checked) => setSelection((current) => checked === true ? [...current, member.id] : current.filter((id) => id !== member.id))} /></TableCell>
-              <TableCell className="py-7"><p className="font-medium">{member.email}{member.userId === currentUserId && " (you)"}</p><p className="mt-1 max-w-56 truncate text-xs text-muted-foreground" title={member.userId}>{member.userId}</p></TableCell>
-              <TableCell>{splitName(member.name).firstName || "—"}</TableCell>
-              <TableCell>{splitName(member.name).lastName || "—"}</TableCell>
+              <TableCell><div className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(member.name || member.email)}>{initials(member.name || member.email)}</span><span className="min-w-0"><span className="block truncate font-medium">{member.name || splitName(member.name).firstName || member.email}{member.userId === currentUserId && <span className="font-normal text-muted-foreground"> (you)</span>}</span><span className="block max-w-64 truncate text-xs text-muted-foreground" title={member.userId}>{member.email}</span></span></div></TableCell>
               <TableCell className="capitalize">{member.role}</TableCell>
-              <TableCell><Badge variant={member.isActive ? "secondary" : "outline"}>{member.isActive ? "Active" : "Inactive"}</Badge></TableCell>
-              {isAdmin && <TableCell className="pr-6 text-right"><div className="flex justify-end gap-1">
-                <Button variant="link" size="sm" disabled={busy} onClick={() => onEdit(member)} aria-label={`Edit ${member.email}`}>Edit</Button>
-                {member.isActive && <Button variant="ghost" size="sm" disabled={busy || member.userId === currentUserId || (member.role === "admin" && activeAdmins <= 1)} onClick={() => onDeactivate(member)} aria-label={`Deactivate ${member.email}`}>Deactivate</Button>}
-              </div></TableCell>}
+              <TableCell><Badge variant={member.isActive ? "success" : "outline"}>{member.isActive ? "Active" : "Inactive"}</Badge></TableCell>
+              {isAdmin && <TableCell className="pr-6 text-right">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" disabled={busy} aria-label={`More actions for ${member.email}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => onEdit(member)}><Pencil aria-hidden="true" />Edit</DropdownMenuItem>
+                    {member.isActive && <DropdownMenuItem variant="destructive" disabled={member.userId === currentUserId || (member.role === "admin" && activeAdmins <= 1)} onSelect={() => onDeactivate(member)}><UserX aria-hidden="true" />Deactivate</DropdownMenuItem>}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </TableCell>}
             </TableRow>
           ))}
-          {!filtered.length && <TableRow><TableCell colSpan={isAdmin ? 7 : 6} className="h-40 text-center text-muted-foreground">{loading ? "Loading users…" : members.length ? "No users match your search or filters." : "No users available. Check any loading error above."}</TableCell></TableRow>}
+          {!filtered.length && <TableRow><TableCell colSpan={isAdmin ? 5 : 4} className="h-40 text-center text-muted-foreground">{loading ? "Loading users…" : members.length ? "No users match your search or filters." : "No users available. Check any loading error above."}</TableCell></TableRow>}
         </TableBody>
       </Table>
     </div>

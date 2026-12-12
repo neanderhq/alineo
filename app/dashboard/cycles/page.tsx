@@ -1,7 +1,9 @@
 "use client";
 
+import { DateField } from "@/components/okr/date-field";
 import { useEffect, useState } from "react";
 import { BellRing, CopyPlus } from "lucide-react";
+import { cycleTone } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -146,7 +148,7 @@ export default function CyclesPage() {
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl">Cycles</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Create, open, close and reopen OKR cycles with optimistic locking.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Create cycles, open them for goals and check-ins, and close them with a reflection.</p>
         </div>
       </header>
 
@@ -156,8 +158,7 @@ export default function CyclesPage() {
         <Card className="shadow-none">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              Cycle setup
-              <Badge className="bg-accent text-accent-foreground">Governance</Badge>
+              New cycle
             </CardTitle>
             <CardDescription>Cycles start as drafts. Open one before adding objectives.</CardDescription>
           </CardHeader>
@@ -196,11 +197,11 @@ export default function CyclesPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field>
                     <FieldLabel htmlFor="cycle-start">Start</FieldLabel>
-                    <Input id="cycle-start" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} disabled={busy || !canManage} />
+                    <DateField id="cycle-start" label="Start date" value={startDate} onChange={setStartDate} disabled={busy || !canManage} />
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="cycle-end">End</FieldLabel>
-                    <Input id="cycle-end" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} disabled={busy || !canManage} />
+                    <DateField id="cycle-end" label="End date" value={endDate} onChange={setEndDate} disabled={busy || !canManage} />
                   </Field>
                 </div>
               )}
@@ -245,91 +246,67 @@ export default function CyclesPage() {
         <Card className="shadow-none">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              Cycle controls
-              <Badge className="bg-accent text-accent-foreground">Governance</Badge>
+              {selectedCycle?.name ?? "Selected cycle"}
+              {selectedCycle && <Badge variant={cycleTone(selectedCycle.status)} className="capitalize">{selectedCycle.status}</Badge>}
             </CardTitle>
-            <CardDescription>Open, close, and admin-reopen cycles with audit reasons and final reflections.</CardDescription>
+            <CardDescription>
+              {selectedCycle?.status === "draft" ? "Open this cycle so people can add goals and check in."
+                : selectedCycle?.status === "open" ? "Write a final reflection, then close the cycle when the period ends."
+                : selectedCycle?.status === "closed" ? "This cycle is closed. Only an admin can reopen it."
+                : "Choose a cycle above to manage it."}
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <Field>
-              <FieldLabel htmlFor="cycle-reflection">Final reflection</FieldLabel>
-              <Textarea
-                id="cycle-reflection"
-                value={reflectionDraft}
-                onChange={(event) => setReflectionDraft(event.target.value)}
-                disabled={busy || !canManage || !selectedOpenCycle}
-                placeholder={
-                  selectedCycle?.status === "closed"
-                    ? "Cycle is closed — reflection is locked until reopened by an admin."
-                    : "Summarize wins, misses, and learnings for this cycle..."
-                }
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="cycle-note">Close audit note</FieldLabel>
-              <Input id="cycle-note" value={openReason} onChange={(event) => setOpenReason(event.target.value)} disabled={busy || !canManage || !selectedOpenCycle} />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                disabled={busy || !canManage || selectedCycle?.status !== "draft"}
-                title={selectedCycle?.status !== "draft" ? "Only draft cycles can be opened." : undefined}
-                onClick={openCycle}
-              >
-                Open cycle
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy || !canManage || !selectedOpenCycle}
-                title={!selectedOpenCycle ? "Open the cycle before saving its reflection." : undefined}
-                onClick={saveReflection}
-              >
-                Save reflection
-              </Button>
-              <Button
-                disabled={busy || !canManage || selectedCycle?.status !== "open"}
-                title={selectedCycle?.status !== "open" ? "Only open cycles can be closed." : undefined}
-                onClick={closeCycle}
-              >
-                Close cycle
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy || !canManage}
-                onClick={archiveCycle}
-              >
-                Archive cycle
-              </Button>
+          <CardContent className="space-y-4">
+            {selectedCycle?.status === "draft" && (
+              <Button disabled={busy || !canManage} onClick={openCycle}>Open cycle</Button>
+            )}
+            {selectedCycle?.status === "open" && (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="cycle-reflection">Final reflection</FieldLabel>
+                  <Textarea
+                    id="cycle-reflection"
+                    value={reflectionDraft}
+                    onChange={(event) => setReflectionDraft(event.target.value)}
+                    disabled={busy || !canManage}
+                    placeholder="Summarize wins, misses, and learnings for this cycle…"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="cycle-note">Closing note</FieldLabel>
+                  <Input id="cycle-note" value={openReason} onChange={(event) => setOpenReason(event.target.value)} disabled={busy || !canManage} />
+                </Field>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button variant="outline" disabled={busy || !canManage} onClick={saveReflection}>Save reflection</Button>
+                  <Button disabled={busy || !canManage} onClick={closeCycle}>Close cycle</Button>
+                </div>
+              </>
+            )}
+            {selectedCycle?.status === "closed" && (isAdmin ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="reopen-reason">Reason for reopening</FieldLabel>
+                  <Input
+                    id="reopen-reason"
+                    value={reopenReason}
+                    onChange={(event) => setReopenReason(event.target.value)}
+                    placeholder="At least 3 characters"
+                    disabled={busy}
+                  />
+                </Field>
+                <div className="flex justify-end">
+                  <Button disabled={busy || reopenReason.trim().length < 3} onClick={reopenCycle}>Reopen cycle</Button>
+                </div>
+              </>
+            ) : <p className="text-sm text-muted-foreground">Ask an admin if this cycle needs to be reopened.</p>)}
+            <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+              <span className="w-full text-sm font-medium">Archive and backup</span>
+              <Button variant="outline" size="sm" disabled={busy || !canManage || !selectedCycle} onClick={archiveCycle}>Archive cycle</Button>
               {workspace.cycles.some((cycle) => cycle.archivedAt) && (
-                <Button
-                  variant="outline"
-                  disabled={busy || !isAdmin}
-                  onClick={() => setRestoreCycleId(selectedCycle?.id ?? null)}
-                >
-                  Restore archived cycle
-                </Button>
+                <Button variant="outline" size="sm" disabled={busy || !isAdmin} onClick={() => setRestoreCycleId(selectedCycle?.id ?? null)}>Restore archived cycle</Button>
               )}
-              {isAdmin && (
-                <Button asChild variant="outline"><a href="/api/exports/backup">Download company backup</a></Button>
-              )}
+              {isAdmin && <Button asChild variant="outline" size="sm"><a href="/api/exports/backup">Download backup</a></Button>}
             </div>
-            <Field>
-              <FieldLabel htmlFor="reopen-reason">Admin reopen reason</FieldLabel>
-              <Input
-                id="reopen-reason"
-                value={reopenReason}
-                onChange={(event) => setReopenReason(event.target.value)}
-                placeholder="At least 3 characters"
-                disabled={busy || !isAdmin || selectedCycle?.status !== "closed"}
-              />
-            </Field>
-            <Button
-              disabled={busy || !isAdmin || selectedCycle?.status !== "closed" || reopenReason.trim().length < 3}
-              title={!isAdmin ? "Only admins can reopen a closed cycle." : selectedCycle?.status !== "closed" ? "Only closed cycles can be reopened." : "Enter an audit reason of at least 3 characters."}
-              onClick={reopenCycle}
-            >
-              Reopen with audit reason
-            </Button>
           </CardContent>
         </Card>
 
