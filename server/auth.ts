@@ -2,7 +2,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { getDb } from "./db";
-import { IdentityError, tenantAuth } from "./identity-provider";
+import { sendEmail } from "./email";
+import { checkIdentity, identityRequest, IdentityError, sendPasswordReset, tenantAuth } from "./identity-provider";
+import { buildResetPasswordEmail } from "./reset-email";
 import { session, user } from "./schema";
 
 export const sessionCookieName = "alineo.session";
@@ -22,25 +24,31 @@ export const cookieOptions = (maxAge = SESSION_AGE_SECONDS) => ({
   sameSite: "lax" as const, path: "/", maxAge,
 });
 
-/** Link a historical profile only after the project tenant has verified its existing mailbox. */
 export async function openSession(identity: DecodedIdToken) {
   const email = identity.email?.trim().toLowerCase();
   if (!email || !identity.email_verified) throw new IdentityError("EMAIL_UNVERIFIED", 403);
   const cookie = randomBytes(32).toString("base64url");
   const token = digest(cookie);
   const result = await getDb().transaction(async tx => {
-    // First logins and historical-profile claims for the same address serialize.
+    // Serialize first sign-in and recovery for the same address.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${email}))`);
     const [bound] = await tx.select().from(user).where(eq(user.managedUid, identity.uid)).limit(1);
-    if (bound && bound.email.toLowerCase() !== email) throw new IdentityError("EMAIL_CHANGED", 409);
-    const [existing] = bound ? [bound] : await tx.select().from(user).where(sql`lower(${user.email}) = ${email}`).limit(1);
-    if (existing?.managedUid && existing.managedUid !== identity.uid) throw new IdentityError("IDENTITY_CONFLICT", 409);
-    const [profile] = existing
-      ? existing.managedUid ? [existing] : await tx.update(user).set({ managedUid: identity.uid, emailVerified: true })
-        .where(and(eq(user.id, existing.id), isNull(user.managedUid))).returning()
-      : await tx.insert(user).values({ id: randomUUID(), managedUid: identity.uid, email,
-        name: String(identity.name ?? email.split("@")[0]).trim().slice(0, 120) || "Alineo user",
-        emailVerified: true }).returning();
+    if (bound) {
+      if (bound.email.toLowerCase() !== email) throw new IdentityError("EMAIL_CHANGED", 409);
+      // Recovery may have revoked the credential while sign-in waited for the lock.
+      const account = await tenantAuth().getUser(identity.uid);
+      if (identity.auth_time * 1000 <= Date.parse(account.tokensValidAfterTime ?? "")) {
+        throw new IdentityError("SESSION_EXPIRED", 401);
+      }
+    } else {
+      const [existing] = await tx.select({ id: user.id }).from(user).where(sql`lower(${user.email}) = ${email}`).limit(1);
+      if (existing) throw new IdentityError("IDENTITY_CONFLICT", 409);
+    }
+    const [profile] = bound ? [bound] : await tx.insert(user).values({
+      id: randomUUID(), managedUid: identity.uid, email,
+      name: String(identity.name ?? email.split("@")[0]).trim().slice(0, 120) || "Alineo user",
+      emailVerified: true,
+    }).returning();
     if (!profile) throw new IdentityError("IDENTITY_CONFLICT", 409);
     await tx.insert(session).values({
       id: token, token, userId: profile.id,
@@ -50,6 +58,55 @@ export async function openSession(identity: DecodedIdToken) {
     return profile;
   });
   return { cookie, user: result };
+}
+
+export async function requestPasswordReset(email: string) {
+  const [profile] = await getDb().select({ id: user.id }).from(user)
+    .where(and(sql`lower(${user.email}) = ${email}`, isNull(user.managedUid))).limit(1);
+  if (!profile) return sendPasswordReset(email);
+
+  let link: string;
+  try {
+    link = await tenantAuth().generatePasswordResetLink(email);
+  } catch (error) {
+    if (["auth/user-not-found", "auth/user-disabled"].includes((error as { code?: string }).code ?? "")) return;
+    throw error;
+  }
+  // Complete historical recovery in Alineo so the provider reset can authorize the association.
+  const code = new URL(link).searchParams.get("oobCode");
+  if (!code) throw new IdentityError("AUTH_UNAVAILABLE", 503);
+  const url = new URL("/reset-password", process.env.ALINEO_APP_URL);
+  url.searchParams.set("oobCode", code);
+  const delivery = await sendEmail({ to: email, ...buildResetPasswordEmail({ url: url.href, email }) });
+  if (delivery.status !== "sent") throw new IdentityError("AUTH_UNAVAILABLE", 503);
+}
+
+export async function resetPassword(oobCode: string, newPassword: string) {
+  const reset = await identityRequest("resetPassword", { oobCode, newPassword });
+  const email = reset.email?.trim().toLowerCase();
+  if (!email) return;
+
+  await getDb().transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${email}))`);
+    const matchingEmail = sql`lower(${user.email}) = ${email}`;
+    const [profile, duplicate] = await tx.select({ id: user.id, managedUid: user.managedUid }).from(user)
+      .where(matchingEmail).limit(2);
+    if (duplicate) throw new IdentityError("IDENTITY_CONFLICT", 409);
+    if (!profile || profile.managedUid) return;
+
+    // Bind the tenant identity that can authenticate with the password set by the reset code.
+    const signed = await identityRequest("signInWithPassword", { email, password: newPassword, returnSecureToken: true });
+    if (!signed.idToken) throw new IdentityError("AUTH_UNAVAILABLE", 503);
+    const { identity } = await checkIdentity(signed.idToken);
+    if (!identity.email_verified || identity.email?.trim().toLowerCase() !== email) {
+      throw new IdentityError("IDENTITY_CONFLICT", 409);
+    }
+    await tenantAuth().revokeRefreshTokens(identity.uid);
+    await tx.delete(session).where(eq(session.userId, profile.id));
+    const [linked] = await tx.update(user).set({ managedUid: identity.uid, emailVerified: true })
+      .where(and(eq(user.id, profile.id), matchingEmail, isNull(user.managedUid))).returning({ id: user.id });
+    if (!linked) throw new IdentityError("IDENTITY_CONFLICT", 409);
+  });
 }
 
 export async function getSession(headers: Headers) {
