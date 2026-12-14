@@ -554,12 +554,12 @@ try {
       `INSERT INTO key_results (
          id, company_id, objective_id, title, metric_type, direction, unit,
          baseline, target, current, progress, owner_id, due_date, confidence,
-         last_check_in_at, last_effective_date, archived_at, version, created_at, updated_at
+         last_check_in_at, last_effective_date, archived_at, version, created_at, updated_at, archived_with_objective
        )
        VALUES (
          $1, $2, $3, $4, $5, $6, $7,
          $8, $9, $10, $11, $12, $13, $14,
-         $15, $16, $17, $18, COALESCE($19::timestamptz, NOW()), COALESCE($20::timestamptz, NOW())
+         $15, $16, $17, $18, COALESCE($19::timestamptz, NOW()), COALESCE($20::timestamptz, NOW()), $21
        )
        ON CONFLICT (id) DO UPDATE SET
          title = EXCLUDED.title,
@@ -576,6 +576,7 @@ try {
          last_check_in_at = EXCLUDED.last_check_in_at,
          last_effective_date = EXCLUDED.last_effective_date,
          archived_at = EXCLUDED.archived_at,
+         archived_with_objective = EXCLUDED.archived_with_objective,
          version = EXCLUDED.version,
          updated_at = COALESCE(EXCLUDED.updated_at, key_results.updated_at)`,
       [
@@ -583,7 +584,8 @@ try {
         kr.direction || "increasing", kr.unit || "", kr.baseline || "0", kr.target || "100",
         kr.current || "0", krProgressVal, ownerId, kr.dueDate || null,
         kr.confidence || "on_track", kr.lastCheckInAt || null, kr.lastEffectiveDate || null,
-        kr.archivedAt || null, kr.version || 1, kr.createdAt || null, kr.updatedAt || null
+        kr.archivedAt || null, kr.version || 1, kr.createdAt || null, kr.updatedAt || null,
+        Boolean(kr.archivedAt) && kr.archivedWithObjective === true
       ]
     );
     keyResultsRestored++;

@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { getTableColumns } from "drizzle-orm";
+import { getTableColumns, getTableName } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { resolve as resolveTypeScript } from "../scripts/import-meta-url.js";
 
 const origin = "https://alineo.example.test";
 const editor = { userId: "editor", role: "member", managerId: null, isActive: true };
 const owner = { ...editor, userId: "owner" };
+const resultEditor = { ...editor, userId: "result-editor" };
 let context = { ...editor, companyId: "company", teamIds: [], session: { user: { id: editor.userId } } };
 let database;
 export let recordAudit;
@@ -19,7 +20,8 @@ export const getRequestContext = async () => context;
 export const hasRole = (role, roles) => roles.includes(role);
 
 const root = new URL("../", import.meta.url);
-const postRoute = fileURLToPath(new URL("app/api/objectives/[id]/archive/route.ts", root));
+const postRoutes = new Set(["objectives/[id]/archive", "objectives/[id]/restore", "key-results/[id]/archive"]
+  .map((path) => fileURLToPath(new URL(`app/api/${path}/route.ts`, root))));
 const postDependencies = new Map([
   ["@/server/people", "recordAudit"],
   ["@/server/reminders", "clearStaleRequests"],
@@ -32,32 +34,34 @@ const stubs = new Map([
 const transform = new Set(["objectives", "identity-provider"].map((name) => new URL(`server/${name}.ts`, root).href));
 const dialect = new PgDialect();
 
-function filterRows(rows, table, condition) {
+function filterRows(rows, table, condition, joinedTable) {
   if (!rows.length) return rows;
   const { sql, params } = dialect.sqlToQuery(condition);
-  const columns = Object.entries(getTableColumns(table));
   const predicates = sql.replace(/^\((.*)\)$/, "$1").split(" and ").map((clause) => {
-    const predicate = /^"[^"]+"\."([^"]+)" (?:= \$(\d+)|(is null)|in \(((?:\$\d+(?:, )?)+)\))$/.exec(clause);
+    const predicate = /^"([^"]+)"\."([^"]+)" (?:= \$(\d+)|(is (?:not )?null)|in \(((?:\$\d+(?:, )?)+)\))$/.exec(clause);
     assert.ok(predicate, `Unsupported WHERE clause: ${clause}`);
-    const [, column, parameter, isNull, list] = predicate;
+    const [, tableName, column, parameter, nullCheck, list] = predicate;
+    const isJoined = tableName !== getTableName(table);
+    const columns = Object.entries(getTableColumns(isJoined ? joinedTable : table));
     const property = columns.find(([, definition]) => definition.name === column)?.[0];
     assert.ok(property, `Unknown column: ${column}`);
-    if (isNull) return (row) => row[property] === null;
-    if (parameter) return (row) => row[property] === params[Number(parameter) - 1];
+    const value = (row) => (isJoined ? row.keyResult : row)[property];
+    if (nullCheck) return (row) => (value(row) === null) === (nullCheck === "is null");
+    if (parameter) return (row) => value(row) === params[Number(parameter) - 1];
     const values = list.split(", ").map((placeholder) => params[Number(placeholder.slice(1)) - 1]);
-    return (row) => values.includes(row[property]);
+    return (row) => values.includes(value(row));
   });
   return rows.filter((row) => predicates.every((matches) => matches(row)));
 }
 
-test("goal archiving requires privacy permission and includes the goal's key results", async (t) => {
+test("goal archiving requires privacy permission and goal restore preserves independent result archives", async (t) => {
   recordAudit = t.mock.fn(async () => {});
   clearStaleRequests = t.mock.fn(async () => {});
   const previousOrigin = process.env.ALINEO_APP_URL;
   process.env.ALINEO_APP_URL = origin;
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      const fromPost = context.parentURL?.startsWith("file:") && fileURLToPath(context.parentURL) === postRoute;
+      const fromPost = context.parentURL?.startsWith("file:") && postRoutes.has(fileURLToPath(context.parentURL));
       const dependency = fromPost && postDependencies.get(specifier);
       if (dependency) {
         const source = `export { ${dependency} } from ${JSON.stringify(import.meta.url)};`;
@@ -88,10 +92,12 @@ test("goal archiving requires privacy permission and includes the goal's key res
   });
 
   const { POST } = await import("../app/api/objectives/[id]/archive/route.ts");
+  const { POST: restoreGoal } = await import("../app/api/objectives/[id]/restore/route.ts");
+  const { POST: archiveResult } = await import("../app/api/key-results/[id]/archive/route.ts");
   const { PATCH } = await import("../app/api/objectives/[id]/route.ts");
   const { loadArchivableObjective, loadEditableObjective } = await import("../server/archive.ts");
-  const { companyMemberships, keyResults, objectiveAccess, objectives, okrCycles } = await import("../server/schema.ts");
-  const { canEditObjective, canManagePrivacy, loadObjectiveAccessFacts, viewerFromContext } = await import("../server/org-access.ts");
+  const { companyMemberships, keyResultEditors, keyResults, objectiveAccess, objectives, okrCycles } = await import("../server/schema.ts");
+  const { canEditObjective, canManagePrivacy, loadObjectiveAccessFacts, loadVisibleObjective, viewerFromContext } = await import("../server/org-access.ts");
   assert.equal(loadEditableObjective, loadArchivableObjective);
   const goal = {
     id: "11111111-1111-4111-8111-111111111111",
@@ -101,8 +107,10 @@ test("goal archiving requires privacy permission and includes the goal's key res
   const foreignGoal = { ...goal, id: "22222222-2222-4222-8222-222222222222", companyId: "other-company" };
   const unrelatedGoal = { ...goal, id: "33333333-3333-4333-8333-333333333333" };
   const results = ["first", "second"].map((id) => ({
-    id, companyId: goal.companyId, objectiveId: goal.id, ownerId: goal.ownerId, archivedAt: null,
+    id, companyId: goal.companyId, objectiveId: goal.id, ownerId: goal.ownerId,
+    progress: "25.00", archivedAt: null, archivedWithObjective: false,
   }));
+  const independent = { ...results[0], id: "independent", progress: "100.00" };
   const untouchedResults = [
     { ...results[0], id: "previously-archived", archivedAt: new Date("2025-01-01T00:00:00Z") },
     { ...results[0], id: "unrelated", objectiveId: unrelatedGoal.id },
@@ -111,8 +119,9 @@ test("goal archiving requires privacy permission and includes the goal's key res
   const rows = new Map([
     [objectives, [goal, foreignGoal, unrelatedGoal]],
     [okrCycles, [{ id: goal.cycleId, companyId: goal.companyId, status: "open", archivedAt: null }]],
-    [keyResults, [...results, ...untouchedResults]],
-    [companyMemberships, [editor, owner].map((member) => ({ ...member, companyId: goal.companyId }))],
+    [keyResults, [...results, independent, ...untouchedResults]],
+    [keyResultEditors, [{ companyId: goal.companyId, keyResultId: independent.id, userId: resultEditor.userId }]],
+    [companyMemberships, [editor, owner, resultEditor].map((member) => ({ ...member, companyId: goal.companyId }))],
     [objectiveAccess, [{ companyId: goal.companyId, objectiveId: goal.id, userId: editor.userId, permission: "editor" }]],
   ]);
   database = {
@@ -121,9 +130,18 @@ test("goal archiving requires privacy permission and includes the goal's key res
         from(table) {
           let selected = rows.get(table) ?? [];
           const query = {
-            innerJoin: () => query,
+            innerJoin(joinedTable) {
+              if (table === keyResultEditors) {
+                assert.equal(joinedTable, keyResults);
+                selected = selected.map((assignment) => ({
+                  ...assignment,
+                  keyResult: rows.get(keyResults).find((result) => result.id === assignment.keyResultId),
+                })).filter((assignment) => assignment.keyResult);
+              }
+              return query;
+            },
             where(condition) {
-              selected = filterRows(selected, table, condition);
+              selected = filterRows(selected, table, condition, table === keyResultEditors ? keyResults : undefined);
               return query;
             },
             for(mode, options) {
@@ -139,7 +157,9 @@ test("goal archiving requires privacy permission and includes the goal's key res
             },
             then: (resolve) => resolve(fields?.objective
               ? selected.map((objective) => ({ objective, cycleStatus: "open" }))
-              : selected),
+              : table === keyResultEditors
+                ? selected.map(({ keyResult, userId }) => ({ objectiveId: keyResult.objectiveId, userId }))
+                : selected),
           };
           return query;
         },
@@ -148,7 +168,11 @@ test("goal archiving requires privacy permission and includes the goal's key res
     transaction: (run) => run(database),
     update: t.mock.fn((table) => ({
       set: (values) => ({
-        where: async (condition) => filterRows(rows.get(table), table, condition).forEach((row) => Object.assign(row, values)),
+        where: async (condition) => {
+          const matched = filterRows(rows.get(table), table, condition);
+          for (const row of matched) Object.assign(row, values);
+          return { rowCount: matched.length };
+        },
       }),
     })),
   };
@@ -181,20 +205,38 @@ test("goal archiving requires privacy permission and includes the goal's key res
   assert.equal(recordAudit.mock.callCount(), 0);
   assert.equal(clearStaleRequests.mock.callCount(), 0);
 
-  const request = new Request(origin, { method: "POST", headers: { origin } });
-  const response = await POST(request, { params: Promise.resolve({ id: goal.id }) });
+  const post = (handler, id) => handler(
+    new Request(origin, { method: "POST", headers: { origin } }),
+    { params: Promise.resolve({ id }) },
+  );
+  const resultEditorContext = { ...context, ...resultEditor, session: { user: { id: resultEditor.userId } } };
+  assert.ok(await loadVisibleObjective(database, resultEditorContext, goal.id));
+  assert.equal((await post(archiveResult, independent.id)).status, 200);
+  assert.ok(independent.archivedAt instanceof Date);
+  const independentlyArchivedAt = independent.archivedAt;
+  assert.equal(await loadVisibleObjective(database, resultEditorContext, goal.id), null);
+
+  const response = await post(POST, goal.id);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { archived: true });
   assert.ok(goal.archivedAt instanceof Date);
   assert.deepEqual(results.map((result) => result.archivedAt), [goal.archivedAt, goal.archivedAt]);
   assert.deepEqual(untouchedResults, initialUntouchedResults);
 
-  assert.equal(recordAudit.mock.callCount(), 1);
-  const [auditTransaction, auditEntry] = recordAudit.mock.calls[0].arguments;
+  assert.equal(recordAudit.mock.callCount(), 2);
+  const [auditTransaction, auditEntry] = recordAudit.mock.calls[1].arguments;
   assert.equal(auditTransaction, database);
   assert.equal(auditEntry.actorId, owner.userId);
   assert.equal(auditEntry.action, "objective_archived");
   assert.equal(auditEntry.entityId, goal.id);
-  assert.equal(clearStaleRequests.mock.callCount(), 1);
-  assert.deepEqual(clearStaleRequests.mock.calls[0].arguments, [database, context.companyId]);
+  assert.equal(clearStaleRequests.mock.callCount(), 2);
+  assert.deepEqual(clearStaleRequests.mock.calls[1].arguments, [database, context.companyId]);
+
+  assert.equal((await post(restoreGoal, goal.id)).status, 200);
+  assert.equal(goal.archivedAt, null);
+  assert.ok(results.every((result) => result.archivedAt === null));
+  assert.equal(independent.archivedAt, independentlyArchivedAt);
+  assert.deepEqual(untouchedResults, initialUntouchedResults);
+  assert.equal(goal.progress, "25.00");
+  assert.equal(await loadVisibleObjective(database, resultEditorContext, goal.id), null);
 });

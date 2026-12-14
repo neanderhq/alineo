@@ -17,7 +17,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   try {
     await getDb().transaction(async (transaction) => {
       const keyResult = await loadArchivableKeyResult(transaction, context, id);
-      await transaction.update(keyResults).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(keyResults.id, keyResult.id));
+      await transaction.update(keyResults).set({ archivedAt: new Date(), archivedWithObjective: false, updatedAt: new Date() }).where(eq(keyResults.id, keyResult.id));
       await refreshObjectiveProgress(transaction, keyResult.objectiveId, context.companyId);
       await recordAudit(transaction, {
         companyId: context.companyId,

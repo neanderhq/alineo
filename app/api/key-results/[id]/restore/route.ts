@@ -43,7 +43,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       return errorResponse("You do not have permission to grant access to this goal.", 403);
     }
 
-    await transaction.update(keyResults).set({ archivedAt: null, updatedAt: new Date() }).where(eq(keyResults.id, keyResult.id));
+    await transaction.update(keyResults).set({ archivedAt: null, archivedWithObjective: false, updatedAt: new Date() }).where(eq(keyResults.id, keyResult.id));
     await refreshObjectiveProgress(transaction, keyResult.objectiveId, context.companyId);
     await recordAudit(transaction, {
       companyId: context.companyId,
