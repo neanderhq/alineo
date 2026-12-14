@@ -332,7 +332,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
       } finally { await removeReservations(reservations); }
 
       const {rows:[usage]}=await db.query(`SELECT count(*)::int AS attempts FROM audit_logs
-        WHERE action='invitation_delivery_attempt' AND created_at>now()-interval '24 hours'`);
+        WHERE action IN ('invitation_delivery_attempt','notification_delivery_attempt') AND created_at>now()-interval '24 hours'`);
       assert.ok(usage.attempts<249);
       const finalSlot=[...await reserveFor(fresh.id,50),...await reserveFor(ledger.id,249-usage.attempts)];
       try {

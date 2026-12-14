@@ -24,6 +24,7 @@ let notification;
 let access;
 let rejectObjectiveLookup = false;
 let emailStatusAtLookup;
+let senderCount = 0;
 
 function matchesGoalLookup(tableName, row, predicate) {
   if (!predicate) return true;
@@ -51,6 +52,12 @@ export const sendEmail = async (message) => {
 export const hasManagedEmail = () => true;
 
 export const getDb = () => ({
+  async transaction(callback) {
+    return callback({
+      execute: () => ({ rows: [{ workspace_count: 0, recipient_count: 0, sender_count: senderCount, public_count: 0 }] }),
+      insert: () => ({ values: () => {} }),
+    });
+  },
   select(fields) {
     return {
       from(table) {
@@ -149,6 +156,22 @@ test("notification retries use the recipient's current goal access", async (t) =
     assert.deepEqual(await delivered.json(), { emailStatus: "sent", emailError: null, emailAttempts: 2 });
     assert.equal(emailCalls.length, 1);
     assert.equal(emailCalls[0].to, email);
+
+    await t.test("a retry at sender capacity stays in-app", async () => {
+      const { SENDER_DAILY_LIMIT } = await import("../server/email-budget.ts");
+      notification = { ...failed };
+      emailCalls.length = 0;
+      senderCount = SENDER_DAILY_LIMIT;
+      try {
+        const response = await retry();
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { emailStatus: "in_app_only", emailError: null, emailAttempts: 2 });
+        assert.equal(notification.body, failed.body);
+        assert.equal(emailCalls.length, 0);
+      } finally {
+        senderCount = 0;
+      }
+    });
 
     await t.test("a goal retry remains retryable when the authorization lookup fails", async () => {
       notification = { ...failed };

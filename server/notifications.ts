@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { hasManagedEmail, sendEmail, type EmailResult } from "./email";
+import {
+  NOTIFICATION_EMAIL_ATTEMPT, NOTIFICATION_RECIPIENT_DAILY_LIMIT, NOTIFICATION_WORKSPACE_DAILY_LIMIT,
+  PUBLIC_SENDER_DAILY_LIMIT, SENDER_DAILY_LIMIT, lockEmailSender, notificationEmailAttempt,
+  priorityInvitationWorkspaces, publicSenderAttempt, recentSenderAttempts,
+} from "./email-budget";
 import { renderEmail } from "./email-template";
 import { canViewObjective, loadAccessIndex, viewerFromChart } from "./org-access";
 import type { Transaction } from "./people";
-import { keyResults, notifications, objectives, user } from "./schema";
+import { auditLogs, keyResults, notifications, objectives, user } from "./schema";
 
 type Executor = ReturnType<typeof getDb> | Transaction;
 
@@ -134,7 +140,37 @@ async function recipientCanViewGoal(database: Executor, { companyId, recipientId
   return viewer !== null && canViewObjective(objective, viewer, index.factsFor(objective));
 }
 
-/** Checks the recipient's current goal access, then records the delivery outcome. */
+async function reserveNotificationEmail(database: ReturnType<typeof getDb>, notification: typeof notifications.$inferSelect, email: string) {
+  const { companyId, recipientId, actorId, id } = notification;
+  const mailbox = createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+  return database.transaction(async (tx) => {
+    await tx.execute(lockEmailSender);
+    const priorityWorkspaces = await priorityInvitationWorkspaces(tx);
+    const { rows: [usage] } = await tx.execute<{
+      workspace_count: number; recipient_count: number; sender_count: number; public_count: number;
+    }>(sql`
+      select
+        (count(*) filter (where ${notificationEmailAttempt} and ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
+        (count(*) filter (where ${notificationEmailAttempt} and ${auditLogs.details}->>'mailbox' = ${mailbox}))::int as recipient_count,
+        count(*)::int as sender_count,
+        (count(*) filter (where ${publicSenderAttempt(priorityWorkspaces)}))::int as public_count
+      from ${auditLogs}
+      where ${recentSenderAttempts}
+    `);
+    if (usage.workspace_count >= NOTIFICATION_WORKSPACE_DAILY_LIMIT || usage.recipient_count >= NOTIFICATION_RECIPIENT_DAILY_LIMIT ||
+        usage.sender_count >= SENDER_DAILY_LIMIT || usage.public_count >= PUBLIC_SENDER_DAILY_LIMIT) return false;
+
+    // The attempt counts once committed, even if the provider rejects it.
+    await tx.insert(auditLogs).values({
+      companyId, actorId: actorId ?? recipientId, action: NOTIFICATION_EMAIL_ATTEMPT,
+      entityType: "notification", entityId: id, reason: "Reserved a notification email delivery",
+      details: { mailbox }, createdAt: sql`statement_timestamp()`,
+    });
+    return true;
+  }, { isolationLevel: "read committed" });
+}
+
+/** Checks current goal access and reserves capacity before attempting email. */
 export async function deliverNotificationEmail(notificationId: string) {
   const database = getDb();
   const [row] = await database.select({ notification: notifications, email: user.email })
@@ -150,7 +186,15 @@ export async function deliverNotificationEmail(notificationId: string) {
   } catch {
     result = { status: "failed", error: "Could not verify recipient goal access" };
   }
-  if (canViewGoal) {
+  let reserved = false;
+  if (canViewGoal && hasManagedEmail()) {
+    try {
+      reserved = await reserveNotificationEmail(database, row.notification, row.email);
+    } catch {
+      result = { status: "failed", error: "Could not reserve notification email delivery" };
+    }
+  }
+  if (reserved) {
     const link = absoluteLink(row.notification.linkPath);
     result = await sendEmail({
       to: row.email,
