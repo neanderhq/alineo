@@ -610,12 +610,23 @@ export async function verifyWorkflows({ browser, origin, admin, manager, member,
 
   const { team: assigned } = await json(await admin.post('/api/teams', { data: { name: 'Assigned privacy fixture' } }), 201);
   const { team: destination } = await json(await admin.post('/api/teams', { data: { name: 'Destination privacy fixture' } }), 201);
+  const individualGoal = await createGoal(member, cycle.id, 'Prepare onboarding notes', { level: 'individual' });
+  const goalPath = '/api/objectives/' + individualGoal.id;
+  const teamChange = { version: individualGoal.version, level: 'team', teamId: assigned.id };
+  assert.equal((await member.patch(goalPath, { data: teamChange })).status(), 403);
+  const readGoalLevel = async () => (await db.query(
+    'SELECT level, team_id FROM objectives WHERE id=$1', [individualGoal.id],
+  )).rows[0];
+  assert.deepEqual(await readGoalLevel(), { level: 'individual', team_id: null });
+  await json(await manager.patch(goalPath, { data: teamChange }));
+  assert.deepEqual(await readGoalLevel(), { level: 'team', team_id: assigned.id });
+
   const teamGoal = await createGoal(admin, cycle.id, 'Edit a team goal', {
     level: 'team', visibility: 'team', teamId: assigned.id, editorIds: [memberId],
   });
   const teamGoalPath = '/api/objectives/' + teamGoal.id;
   const edited = (await json(await member.patch(teamGoalPath, {
-    data: { version: teamGoal.version, teamId: assigned.id.toUpperCase(), description: 'Updated by the named editor' },
+    data: { version: teamGoal.version, level: teamGoal.level, teamId: assigned.id.toUpperCase(), description: 'Updated by the named editor' },
   }))).objective;
   assert.equal(edited.teamId, assigned.id);
   assert.equal(edited.description, 'Updated by the named editor');
