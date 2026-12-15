@@ -349,6 +349,93 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
         const winner=outcomes.find(({invitation})=>invitation.emailDeliveryStatus==='sent');
         assert.deepEqual(reserved.rows,[{entity_id:winner.invitation.id}]);
       } finally { await removeReservations(finalSlot); }
+
+      await restart(companyId);
+      const {rows:[publicUsage]}=await db.query(`
+        SELECT count(*) FILTER (WHERE NOT (action='invitation_delivery_attempt' AND company_id=$1))::int AS public_attempts,
+          count(*)::int AS total_attempts
+        FROM audit_logs
+        WHERE action IN ('invitation_delivery_attempt','notification_delivery_attempt') AND created_at>now()-interval '24 hours'
+      `,[companyId]);
+      const padding=269-publicUsage.public_attempts;
+      assert.ok(padding>0 && publicUsage.total_attempts+padding+1<300);
+      const lastPublicSlot=await reserveFor(ledger.id,padding);
+      try {
+        const inviteEmail='last.public.slot@alineo.test';
+        const postMention=message=>send(admin,'/api/comments',{objectiveId:objective.id,body:`@[${memberId}] ${message}`});
+        const readMention=async response=>{
+          const {comment,notified}=await json(response,201);
+          assert.equal(notified,1);
+          const {rows:[notice]}=await db.query(
+            'SELECT id,email_status FROM notifications WHERE company_id=$1 AND recipient_id=$2 AND dedup_key=$3',
+            [companyId,memberId,'mention:'+comment.id],
+          );
+          assert.ok(notice);
+          return notice;
+        };
+        const committedAttempts=async ids=>(await db.query(`
+          SELECT action,entity_id FROM audit_logs
+          WHERE action IN ('invitation_delivery_attempt','notification_delivery_attempt') AND entity_id=ANY($1::text[])
+        `,[ids])).rows;
+
+        const before=fixtures.inbox.length;
+        // Wait for both delivery transactions to queue on the shared sender lock.
+        const senderLock=[781361075,1];
+        await db.query('BEGIN');
+        let race;
+        try {
+          await db.query('SELECT pg_advisory_xact_lock($1::integer,$2::integer)',senderLock);
+          race=Promise.allSettled([
+            send(manager,'/api/invitations',invitationData(inviteEmail)),
+            postMention('Last public email slot.'),
+          ]);
+          let waiting=0;
+          for (let attempt=0; attempt<250 && waiting<2; attempt++) {
+            const {rows:[locks]}=await db.query(`
+              SELECT count(*)::int AS waiting FROM pg_locks WHERE locktype='advisory'
+                AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                AND classid=$1::oid AND objid=$2::oid AND objsubid=2 AND NOT granted
+            `,senderLock);
+            waiting=locks.waiting;
+            if (waiting<2) await delay(20);
+          }
+          assert.equal(waiting,2,'Invitation and notification contend for the same PostgreSQL sender lock');
+        } finally {
+          await db.query('ROLLBACK');
+          await race;
+        }
+        const [inviteResponse,mentionResponse]=(await race).map(outcome=>{
+          if (outcome.status==='rejected') throw outcome.reason;
+          return outcome.value;
+        });
+        const {invitation}=await json(inviteResponse,201);
+        const notice=await readMention(mentionResponse);
+        const invitationWon=invitation.emailDeliveryStatus==='sent';
+        assert.equal(invitation.emailDeliveryStatus,invitationWon?'sent':'limited');
+        assert.equal(notice.email_status,invitationWon?'in_app_only':'sent');
+        assert.deepEqual(await committedAttempts([invitation.id,notice.id]),[invitationWon
+          ? {action:'invitation_delivery_attempt',entity_id:invitation.id}
+          : {action:'notification_delivery_attempt',entity_id:notice.id}]);
+        assert.equal(fixtures.inbox.length,before+1);
+        assert.deepEqual(fixtures.inbox.at(-1).Destination.ToAddresses,[invitationWon?inviteEmail:memberEmail]);
+
+        const capped=await readMention(await postMention('Priority workspace at the public email ceiling.'));
+        assert.equal(capped.email_status,'in_app_only');
+        assert.deepEqual(await committedAttempts([capped.id]),[]);
+        assert.equal(fixtures.inbox.length,before+1);
+        const {notifications:items}=await json(await member.get('/api/notifications'),200);
+        const visible=items.find(item=>item.id===capped.id);
+        assert.equal(visible?.emailStatus,'in_app_only');
+        assert.match(visible.body,/Priority workspace at the public email ceiling\./);
+
+        const priorityEmail='priority.reserved.slot@alineo.test';
+        const {invitation:priority}=await json(await send(admin,'/api/invitations',invitationData(priorityEmail)),201);
+        assert.equal(priority.emailDeliveryStatus,'sent');
+        assert.deepEqual(await committedAttempts([priority.id]),[{action:'invitation_delivery_attempt',entity_id:priority.id}]);
+        assert.equal(fixtures.inbox.length,before+2);
+        assert.deepEqual(fixtures.inbox.at(-1).Destination.ToAddresses,[priorityEmail]);
+      } finally { await removeReservations(lastPublicSlot); }
+      console.log('PASS shared PostgreSQL sender budget and priority invitation capacity with the SES fixture');
     } finally {
       await restart();
       await db.query('DELETE FROM companies WHERE id=$1',[ledger.id]);

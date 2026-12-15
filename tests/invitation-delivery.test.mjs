@@ -49,7 +49,8 @@ test('invitation entry points share the delivery budget and skip limited sends',
         return;
       }
       assert.ok(lock.release);
-      assert.match(sql, /and ("audit_logs"\."created_at") > statement_timestamp\(\) - interval '1 minute'\), false\) as recipient_recent,[\s\S]+?\n\s+and \1 > statement_timestamp\(\) - interval '24 hours'/);
+      assert.match(sql, /and\s+"audit_logs"\."created_at"\s*>\s*statement_timestamp\(\)\s*-\s*interval '1 minute'\),\s*false\)\s+as recipient_recent/);
+      assert.match(sql, /where\s+\("audit_logs"\."action"\s+in\s+\(\$11,\s*\$12\)\s+and\s+"audit_logs"\."created_at"\s*>\s*statement_timestamp\(\)\s*-\s*interval '24 hours'\)/);
       assert.match(sql, /filter \(where not \("audit_logs"\."action" = \$9 and "audit_logs"\."company_id" in \(\$10\)\)\)/);
       const [recipient, companyId, inviterId] = params;
       const invitationAction = 'invitation_delivery_attempt';
