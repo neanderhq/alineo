@@ -195,6 +195,7 @@ export const keyResults = pgTable("key_results", {
   lastCheckInAt: timestamp("last_check_in_at", { withTimezone: true }),
   lastEffectiveDate: date("last_effective_date"),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
+  archivedWithObjective: boolean("archived_with_objective").default(false).notNull(),
   version: integer("version").default(1).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

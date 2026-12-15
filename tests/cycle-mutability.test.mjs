@@ -277,7 +277,7 @@ for (const change of ["close", "archive"]) {
   test(`PostgreSQL makes a cycle ${change} wait for a guarded goal archive to commit`, {
     skip: !process.env.TEST_DATABASE_URL && "Set TEST_DATABASE_URL to a PostgreSQL test database",
   }, async () => {
-    const [{ default: pg }, { drizzle }, orm, { pgSchema, text, timestamp }] = await Promise.all([
+    const [{ default: pg }, { drizzle }, orm, { boolean, pgSchema, text, timestamp }] = await Promise.all([
       import("pg"), import("drizzle-orm/node-postgres"), import("drizzle-orm"), import("drizzle-orm/pg-core"),
     ]);
     const { eq, sql } = orm;
@@ -291,7 +291,8 @@ for (const change of ["close", "archive"]) {
     });
     const keyResults = fixture.table("key_results", {
       id: text("id").primaryKey(), objectiveId: text("objective_id"),
-      archivedAt: timestamp("archived_at"), updatedAt: timestamp("updated_at"),
+      archivedAt: timestamp("archived_at"), archivedWithObjective: boolean("archived_with_objective"),
+      updatedAt: timestamp("updated_at"),
     });
     const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
     const db = drizzle(pool);
@@ -323,7 +324,7 @@ for (const change of ["close", "archive"]) {
           id text PRIMARY KEY, company_id text, cycle_id text, archived_at timestamp, updated_at timestamp
         )`);
         await transaction.execute(sql`CREATE TABLE ${keyResults} (
-          id text PRIMARY KEY, objective_id text, archived_at timestamp, updated_at timestamp
+          id text PRIMARY KEY, objective_id text, archived_at timestamp, archived_with_objective boolean, updated_at timestamp
         )`);
         await transaction.insert(okrCycles).values({ id: "cycle", companyId: "company", status: "open" });
         await transaction.insert(objectives).values({ id: "goal", companyId: "company", cycleId: "cycle" });
