@@ -197,7 +197,11 @@ test('existing profiles require a managed association before sign-in', async t =
   assert.equal(historical.managedUid, null);
   assert.equal((await post('request-password-reset', { email: historical.email })).status, 200);
   assert.equal(fixture.sent.to, historical.email);
-  assert.ok(fixture.sent.text.includes(`${origin}/reset-password?oobCode=${resetCode}`));
+  const resetPage = `${origin}/reset-password`;
+  assert.deepEqual(fixture.sent.text.match(/https?:\/\/[^\s]+/g), [resetPage]);
+  assert.deepEqual([...fixture.sent.html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), [resetPage]);
+  assert.ok(fixture.sent.text.includes(`Reset code:\n${resetCode}\n`));
+  assert.ok(fixture.sent.html.includes(`>${resetCode}</p>`));
   const recovered = await post('reset-password', { token: resetCode, newPassword: recoveryPassword });
   assert.equal(recovered.status, 200);
   assert.equal(recovered.headers.has('set-cookie'), false);

@@ -181,7 +181,10 @@ try {
       [uid, name || "Staff User", email, image]
     );
 
-    credentialsManifest.push({ userId: uid, name: name || "Staff User", email });
+    credentialsManifest.push({
+      userId: uid, name: name || "Staff User", email,
+      recoveryRequired: !existing.rows[0]?.managed_uid,
+    });
 
     usersRestored++;
   }
@@ -815,7 +818,7 @@ try {
       {
         restoredAt: new Date().toISOString(),
         company: backup.company?.name,
-        recovery: "Sign in with your verified work address or create and verify that address in the destination tenant. Use managed password recovery for existing credentials.",
+        recovery: "Sign in with your existing verified account if its profile is already linked to that account in this tenant. For an unlinked profile, create and verify the account in the destination tenant if needed, then request a password reset from Alineo. Use the code emailed to your verified work address to choose a new password before signing in.",
         users: credentialsManifest,
       },
       null,

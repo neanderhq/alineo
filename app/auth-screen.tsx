@@ -60,10 +60,10 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
         body: JSON.stringify({ email }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Could not create a reset link.");
+      if (!response.ok) throw new Error(data.error ?? "Could not request a password reset email.");
       setMessage(data.message);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not create a reset link.");
+      setError(caught instanceof Error ? caught.message : "Could not request a password reset email.");
     } finally {
       setBusy(false);
     }

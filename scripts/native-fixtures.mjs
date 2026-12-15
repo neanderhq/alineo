@@ -40,14 +40,21 @@ function currentFixtureTenant() {
 }
 
 let admin;
-export function fixtureAuth() {
-  const { projectId, tenantId } = currentFixtureTenant();
+export function fixtureAuth(tenantId = currentFixtureTenant().tenantId) {
+  const { projectId } = currentFixtureTenant();
   admin ??= initializeApp({ projectId }, authAppName);
   return getAuth(admin).tenantManager().authForTenant(tenantId);
 }
 
-export async function createFixtureIdentity(email, password, displayName) {
-  const auth = fixtureAuth();
+export async function createFixtureTenant() {
+  currentFixtureTenant();
+  return getAuth(admin).tenantManager().createTenant({
+    displayName: 'Alineo recovery fixtures', emailSignInConfig: { enabled: true, passwordRequired: true },
+  });
+}
+
+export async function createFixtureIdentity(email, password, displayName, tenantId) {
+  const auth = fixtureAuth(tenantId);
   try { return await auth.createUser({ email, password, displayName, emailVerified: true }); }
   catch (error) {
     if (error.code !== 'auth/email-already-exists') throw error;
@@ -55,8 +62,8 @@ export async function createFixtureIdentity(email, password, displayName) {
   }
 }
 
-export async function fixtureEmailCode(email, requestType) {
-  const { projectId, tenantId, host } = currentFixtureTenant();
+export async function fixtureEmailCode(email, requestType, tenantId = currentFixtureTenant().tenantId) {
+  const { projectId, host } = currentFixtureTenant();
   const response = await fetch(`http://${host}/emulator/v1/projects/${projectId}/tenants/${tenantId}/oobCodes`);
   assert.ok(response.ok, 'Auth emulator exposes its disposable inbox');
   const match = (await response.json()).oobCodes.findLast(entry => entry.email === email && entry.requestType === requestType);
@@ -64,9 +71,9 @@ export async function fixtureEmailCode(email, requestType) {
   return match;
 }
 
-export async function verifyFixtureEmail(email) {
-  const { tenantId, host } = currentFixtureTenant();
-  const { oobCode } = await fixtureEmailCode(email, 'VERIFY_EMAIL');
+export async function verifyFixtureEmail(email, tenantId = currentFixtureTenant().tenantId) {
+  const { host } = currentFixtureTenant();
+  const { oobCode } = await fixtureEmailCode(email, 'VERIFY_EMAIL', tenantId);
   const response = await fetch(`http://${host}/identitytoolkit.googleapis.com/v1/accounts:update?key=alineo-test`, {
     method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({oobCode, tenantId}),
   });

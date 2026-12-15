@@ -76,8 +76,7 @@ export async function requestPasswordReset(email: string) {
   const code = new URL(link).searchParams.get("oobCode");
   if (!code) throw new IdentityError("AUTH_UNAVAILABLE", 503);
   const url = new URL("/reset-password", process.env.ALINEO_APP_URL);
-  url.searchParams.set("oobCode", code);
-  const delivery = await sendEmail({ to: email, ...buildResetPasswordEmail({ url: url.href, email }) });
+  const delivery = await sendEmail({ to: email, ...buildResetPasswordEmail({ url: url.href, email, code }) });
   if (delivery.status !== "sent") throw new IdentityError("AUTH_UNAVAILABLE", 503);
 }
 

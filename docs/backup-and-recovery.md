@@ -26,12 +26,12 @@ history. Restoring the workspace clears its batch retry receipts.
 
 Identity Platform owns credentials. The restore revokes affected application
 sessions and writes a private handover identifying the restored profiles. On
-the original tenant, users can sign back in with their existing verified work
-addresses. For a fresh tenant, users create accounts and verify those same
-addresses before Alineo links the restored profile. Use the app's password
-recovery action for existing native credentials. Unrelated sessions are
-preserved. Native credential secrets and account bindings stay outside the
-portable JSON.
+the original tenant, users with an existing account binding can sign back in
+with their verified work addresses. A portable restore into a fresh database
+creates unlinked profiles. Those users must prove mailbox access through
+Alineo’s password recovery before Alineo links their profiles. Unrelated
+sessions are preserved. Native credential secrets and account bindings stay
+outside the portable JSON.
 
 Database restore changes run in a transaction. A SQL failure before commit rolls
 back business and identity changes and leaves the previous handover manifest
@@ -58,14 +58,19 @@ operator recovery plan.
    ```
 
 4. Review the utility's completion output and the private account handover.
-   Ask staff to sign in again with their verified work addresses. In a fresh
-   tenant, they need to create and verify their accounts first. Confirm that
-   affected sessions were revoked and restored users can open their workspace.
+   Ask staff whose profiles are already linked to their accounts in the
+   destination tenant to sign in again. For each unlinked profile
+   (`recoveryRequired` in the handover), have the user create and verify an account
+   with the same work address in the destination tenant if needed. Then have the
+   user request a password reset from Alineo’s sign-in screen, open the reset page,
+   enter the code from the email, and choose a new password. Sign in with that
+   password and confirm that the workspace still shows the original role and that
+   affected sessions were revoked.
 5. Check workspace memberships/roles, reporting lines, ACLs, IDs, records and
    effective progress/history. Verify unrelated accounts still work. Retain or
    securely dispose of backups/manifests according to your organization policy.
 
-Never paste a backup, bearer reset URL, handover manifest or database URL into
+Never paste a backup, reset code, bearer reset URL, handover manifest or database URL into
 public issues, logs, screenshots or chat. A new template project is initialized
 with `pnpm db:seed`; restoring a backup is a separate, explicit operator action.
 Seeding is not a password recovery tool and must not overwrite existing passwords.

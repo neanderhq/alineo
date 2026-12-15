@@ -103,7 +103,7 @@ export async function POST(request: Request) {
     if (["INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND", "USER_DISABLED", "auth/user-disabled"].includes(code ?? "")) {
       return reply("Could not sign in with those details.", 401);
     }
-    if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE"].includes(code ?? "")) return reply("This reset link is invalid or expired. Request a new one.", 400);
+    if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE", "TENANT_ID_MISMATCH"].includes(code ?? "")) return reply("This password reset is invalid or expired. Request a new email.", 400);
     if (["EMAIL_CHANGED", "IDENTITY_CONFLICT"].includes(code ?? "")) return reply("This account no longer matches the workspace profile. Contact your administrator.", 409);
     if (["TOO_MANY_ATTEMPTS_TRY_LATER", "QUOTA_EXCEEDED"].includes(code ?? "")) return reply("Too many requests. Try again later.", 429);
     return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);

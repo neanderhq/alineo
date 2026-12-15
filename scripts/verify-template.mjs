@@ -15,7 +15,7 @@ import { verifyCoreQuality } from './verify-core-quality.mjs';
 import { verifyWorkflows } from './verify-workflows.mjs';
 import { verifyFirstUse } from './verify-first-use.mjs';
 import { verifyEmailQuality } from './verify-email-quality.mjs';
-import { createFixtureIdentity, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
+import { createFixtureIdentity, createFixtureTenant, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
 const exec=promisify(execFile);
 const COMPANY='a11e0000-0000-4000-8000-000000000001', ROOT='c11e0000-0000-4000-8000-000000000001', PRIVATE='c11e0000-0000-4000-8000-000000000003', KR='d11e0000-0000-4000-8000-000000000004';
 async function run(command,args,options={}) {
@@ -27,6 +27,7 @@ async function json(r,status=200){assert.equal(r.status(),status,await r.text())
 async function main(){
   const image=process.env.NEANDER_TEMPLATE_IMAGE,url=process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL;
   const standalone=process.env.ALINEO_TEST_STANDALONE==='1';
+  const recoveryOnly=process.argv.includes('--recovery-only');
   const password=randomBytes(30).toString('base64url');
   assert.ok((image||standalone)&&url,'Supply the built image and explicitly disposable database');
   assert.equal(process.env.DATABASE_URL,url);
@@ -57,12 +58,12 @@ async function main(){
       await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});
     }
   }
-  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12),priorityWorkspace=''){
+  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12),priorityWorkspace='',tenantId=fixtures.environment.NEANDER_AUTH_TENANT_ID){
     const runtimeUrl=new URL(connection);
     if(!standalone&&process.platform==='darwin') runtimeUrl.hostname='host.docker.internal';
     const environment={
       ...(standalone ? fixtures.environment : fixtures.containerEnvironment),
-      DATABASE_URL:runtimeUrl.href, ALINEO_APP_URL:address,
+      DATABASE_URL:runtimeUrl.href, ALINEO_APP_URL:address, NEANDER_AUTH_TENANT_ID:tenantId,
       ALINEO_PRIORITY_INVITATION_WORKSPACES:priorityWorkspace,
     };
     const port=new URL(address).port||80;
@@ -89,10 +90,35 @@ async function main(){
   const contexts=[];
   async function apiClient(address=origin.origin){const c=await request.newContext({baseURL:address,extraHTTPHeaders:{origin:address,'x-forwarded-for':`2001:db8:${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}::1`}});contexts.push(c);return c;}
   async function login(role){const c=await apiClient();await json(await c.post('/api/auth/sign-in/email',{data:{email:role+'@alineo.test',password}}));return c;}
+  async function verifyRestoredWorkspace(backup) {
+    recoveryDatabase='alineo_recovery_'+randomUUID().replaceAll('-','');
+    await db.query(`CREATE DATABASE "${recoveryDatabase}"`);
+    const recoveryUrl=new URL(url);
+    recoveryUrl.pathname='/'+recoveryDatabase;
+    const recoveryOrigin=new URL(origin);
+    recoveryOrigin.port=String(Number(origin.port||80)+1);
+    const tenant=await createFixtureTenant();
+    await verifyRecovery({
+      backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,
+      request,start:(connection,address)=>start(connection,address,undefined,'',tenant.tenantId),
+      run,password,tenantId:tenant.tenantId,inbox:fixtures.inbox,recoveryOnly,
+    });
+    return recoveryUrl.href;
+  }
   try{
     fixtures=await startNativeFixtures();
     for (const [role,name] of Object.entries({admin:'Alex Morgan',manager:'Jordan Lee',member:'Casey Rivera',inactive:'Riley Brooks'})) {
-      await createFixtureIdentity(role+'@alineo.test',password,name);
+      const account=await createFixtureIdentity(role+'@alineo.test',password,name);
+      // The seeded source workspace represents staff already linked in the original tenant.
+      const bound=await db.query('UPDATE "user" SET managed_uid=$1 WHERE id=$2 AND email=$3',
+        [account.uid,'alineo-demo-'+role,account.email]);
+      assert.equal(bound.rowCount,1,'Seed the disposable source database before verification');
+    }
+    if(recoveryOnly) {
+      await start(url,origin.origin);
+      const admin=await login('admin');
+      await verifyRestoredWorkspace(await json(await admin.get('/api/exports/backup')));
+      return;
     }
     if(!standalone) await run('pnpm',['exec','playwright','install',...(process.platform==='linux'?['--with-deps']:[]),'chromium']);
     browser=await chromium.launch();
@@ -144,13 +170,12 @@ async function main(){
     await verifyWorkflows({ browser, origin: origin.origin, admin, manager: roles.get('manager'), member, stranger, login, db, anonymous, inactive: roles.get('inactive') });
     await context.close();
 
-    // Existing profiles retain their IDs when a verified tenant identity binds.
+    // Already linked profiles retain their IDs on sign-in.
     assert.equal((await db.query('SELECT id FROM "user" WHERE managed_uid=$1',[(await fixtureAuth().getUserByEmail('member@alineo.test')).uid])).rows[0].id,'alineo-demo-member');
     const backup=await json(await admin.get('/api/exports/backup'));assert.equal(backup.company.id,COMPANY);
-    recoveryDatabase='alineo_recovery_'+randomUUID().replaceAll('-','');await db.query(`CREATE DATABASE "${recoveryDatabase}"`);const recoveryUrl=new URL(url);recoveryUrl.pathname='/'+recoveryDatabase;const recoveryOrigin=new URL(origin);recoveryOrigin.port=String(Number(origin.port||80)+1);
-    await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run,password});
+    const recoveryDatabaseUrl=await verifyRestoredWorkspace(backup);
     await run(process.execPath,['--experimental-transform-types','--test','tests/invitation-membership.test.mjs'],{
-      env:{...process.env,ALINEO_INVITATION_TEST_DATABASE_URL:url,ALINEO_INVITATION_RESTORE_DATABASE_URL:recoveryUrl.href},
+      env:{...process.env,ALINEO_INVITATION_TEST_DATABASE_URL:url,ALINEO_INVITATION_RESTORE_DATABASE_URL:recoveryDatabaseUrl},
     });
     await verifyEmailQuality({
       browser, origin:origin.origin, db, fixtures, admin, member, manager:roles.get('manager'), stranger,
