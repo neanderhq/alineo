@@ -159,7 +159,9 @@ export async function startNativeFixtures() {
     previous.FIREBASE_AUTH_EMULATOR_HOST=process.env.FIREBASE_AUTH_EMULATOR_HOST;
     process.env.FIREBASE_AUTH_EMULATOR_HOST=localHost;
     admin=initializeApp({projectId},authAppName);
-    const tenant=await getAuth(admin).tenantManager().createTenant({displayName:'Alineo isolated tests',emailSignInConfig:{enabled:true,passwordRequired:true}});
+    const tenants = getAuth(admin).tenantManager();
+    const createTenant = async () => tenants.createTenant({displayName:'Alineo isolated tests',emailSignInConfig:{enabled:true,passwordRequired:true}});
+    const tenant = await createTenant();
     aws=await startAWS();
     const environment={
       FIREBASE_AUTH_EMULATOR_HOST:localHost,NEANDER_AUTH_PROJECT_ID:projectId,
@@ -176,7 +178,9 @@ export async function startNativeFixtures() {
       process.env[key]=value;
     }
     const host=process.platform==='darwin' ? 'host.docker.internal' : '127.0.0.1';
-    return { ...aws, close, environment, containerEnvironment:{
+    return { ...aws, close, environment, async otherTenantAuth() {
+      return tenants.authForTenant((await createTenant()).tenantId);
+    }, containerEnvironment:{
       ...environment,FIREBASE_AUTH_EMULATOR_HOST:host+':'+authPort,ALINEO_TEST_AWS_ENDPOINT:'http://'+host+':'+aws.port,
     }};
   } catch (error) { await close();throw error; }

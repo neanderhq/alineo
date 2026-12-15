@@ -92,7 +92,10 @@ async function main(){
   try{
     fixtures=await startNativeFixtures();
     for (const [role,name] of Object.entries({admin:'Alex Morgan',manager:'Jordan Lee',member:'Casey Rivera',inactive:'Riley Brooks'})) {
-      await createFixtureIdentity(role+'@alineo.test',password,name);
+      const email = role+'@alineo.test';
+      const identity = await createFixtureIdentity(email,password,name);
+      const fixture = await db.query('UPDATE "user" SET managed_uid=$1 WHERE id=$2 AND email=$3', [identity.uid, 'alineo-demo-'+role, email]);
+      assert.equal(fixture.rowCount, 1, 'The seeded fixture has an explicitly bound managed identity');
     }
     if(!standalone) await run('pnpm',['exec','playwright','install',...(process.platform==='linux'?['--with-deps']:[]),'chromium']);
     browser=await chromium.launch();
@@ -144,11 +147,11 @@ async function main(){
     await verifyWorkflows({ browser, origin: origin.origin, admin, manager: roles.get('manager'), member, stranger, login, db, anonymous, inactive: roles.get('inactive') });
     await context.close();
 
-    // Existing profiles retain their IDs when a verified tenant identity binds.
+    // The pre-linked fixture keeps its profile ID after sign-in and reseed.
     assert.equal((await db.query('SELECT id FROM "user" WHERE managed_uid=$1',[(await fixtureAuth().getUserByEmail('member@alineo.test')).uid])).rows[0].id,'alineo-demo-member');
     const backup=await json(await admin.get('/api/exports/backup'));assert.equal(backup.company.id,COMPANY);
     recoveryDatabase='alineo_recovery_'+randomUUID().replaceAll('-','');await db.query(`CREATE DATABASE "${recoveryDatabase}"`);const recoveryUrl=new URL(url);recoveryUrl.pathname='/'+recoveryDatabase;const recoveryOrigin=new URL(origin);recoveryOrigin.port=String(Number(origin.port||80)+1);
-    await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run,password});
+    await verifyRecovery({backup,directory,sourceRoot:root,databaseUrl:recoveryUrl.href,origin:recoveryOrigin.origin,request,start,run,password,fixtures});
     await run(process.execPath,['--experimental-transform-types','--test','tests/invitation-membership.test.mjs'],{
       env:{...process.env,ALINEO_INVITATION_TEST_DATABASE_URL:url,ALINEO_INVITATION_RESTORE_DATABASE_URL:recoveryUrl.href},
     });
