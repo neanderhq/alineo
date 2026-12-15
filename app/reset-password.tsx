@@ -15,16 +15,18 @@ export function ResetPasswordScreen({
   tokenError: string | null;
 }) {
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const linkInvalid = Boolean(tokenError) || !token;
+  const linkInvalid = Boolean(tokenError);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!token) {
-      setError("The reset link is missing or invalid.");
+    const resetCode = token || code.trim();
+    if (!resetCode) {
+      setError("Enter the reset code from your email.");
       return;
     }
     if (password !== confirmPassword) {
@@ -37,7 +39,7 @@ export function ResetPasswordScreen({
       const response = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newPassword: password, token }),
+        body: JSON.stringify({ newPassword: password, token: resetCode }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message ?? data.error ?? "The reset link is invalid or expired.");
@@ -69,6 +71,12 @@ export function ResetPasswordScreen({
               </Alert>
             ) : (
               <form className="grid gap-3" onSubmit={submit}>
+                {!token && (
+                  <Field>
+                    <FieldLabel htmlFor="reset-code">Reset code</FieldLabel>
+                    <Input id="reset-code" value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" maxLength={256} required />
+                  </Field>
+                )}
                 <Field>
                   <FieldLabel htmlFor="new-password">New password</FieldLabel>
                   <Input id="new-password" type="password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" />

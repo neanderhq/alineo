@@ -72,16 +72,15 @@ try {
   ]);
 
   for (const u of Object.values(users)) {
+    const identity = await createFixtureIdentity(u.email, testPassword, u.name);
     await pg.query(
-      `INSERT INTO "user" (id, name, email, email_verified) VALUES ($1, $2, $3, true)`,
-      [u.id, u.name, u.email],
+      `INSERT INTO "user" (id, name, email, email_verified, managed_uid) VALUES ($1, $2, $3, true, $4)`,
+      [u.id, u.name, u.email, identity.uid],
     );
     await pg.query(
       `INSERT INTO company_memberships (id, company_id, user_id, role, is_active) VALUES ($1, $2, $3, $4, true)`,
       [crypto.randomUUID(), u.companyId, u.id, u.role],
     );
-    await createFixtureIdentity(u.email, testPassword, u.name);
-
     // Sign in via HTTP to obtain valid signed session token cookie
     const signInRes = await fetch(`${ORIGIN}/api/auth/sign-in/email`, {
       method: "POST",
