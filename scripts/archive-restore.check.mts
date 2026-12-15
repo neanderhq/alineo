@@ -133,9 +133,10 @@ try {
     assert.deepEqual(byId(restored.krRows), byId(before.krRows));
   });
 
-  await check("restore does not unarchive another goal's KR", () => {
-    const otherKr = afterArchive.krRows.find((row) => row.id === guardKrs[0].id);
-    assert.notEqual(otherKr?.archivedAt, null);
+  await check("restore does not unarchive another goal's KR", async () => {
+    const restored = await snapshotRows();
+    const otherKr = restored.krRows.find((row) => row.id === guardKrs[0].id);
+    assert.ok(otherKr?.archivedAt);
   });
 
   const beforeActiveRestore = await snapshotRows();

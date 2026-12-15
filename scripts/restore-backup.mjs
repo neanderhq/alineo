@@ -413,6 +413,7 @@ try {
 
   // 8. Restore Objectives (Pass 1: base objectives; Pass 2: parent alignment & copied goals)
   const objectives = backup.objectives || [];
+  const restoredArchivedObjectives = new Map();
   let objectivesRestored = 0;
   for (const obj of objectives) {
     if (!obj.id || !obj.companyId || !obj.cycleId || !obj.title) continue;
@@ -434,7 +435,7 @@ try {
 
     // Both parent_objective_id and copied_from_objective_id are set to NULL in Pass 1
     // to prevent foreign key violations regardless of objective ordering in the JSON payload.
-    await client.query(
+    const { rows: [restoredGoal] } = await client.query(
       `INSERT INTO objectives (
          id, company_id, cycle_id, title, description, progress, level, team_id,
          owner_id, due_date, status, approval_status, approved_by, approved_at,
@@ -462,7 +463,8 @@ try {
          visibility = EXCLUDED.visibility,
          archived_at = EXCLUDED.archived_at,
          version = EXCLUDED.version,
-         updated_at = COALESCE(EXCLUDED.updated_at, objectives.updated_at)`,
+         updated_at = COALESCE(EXCLUDED.updated_at, objectives.updated_at)
+       RETURNING company_id, archived_at`,
       [
         obj.id, obj.companyId, obj.cycleId, obj.title, obj.description || "",
         progressVal, obj.level || "company", teamId,
@@ -473,6 +475,9 @@ try {
         obj.createdAt || null, obj.updatedAt || null
       ]
     );
+    if (restoredGoal.archived_at && restoredGoal.company_id === obj.companyId) {
+      restoredArchivedObjectives.set(obj.id, obj.companyId);
+    }
     objectivesRestored++;
   }
 
@@ -535,6 +540,7 @@ try {
 
   // 10. Restore Key Results
   const keyResults = backup.keyResults || [];
+  const legacyArchiveIds = [];
   let keyResultsRestored = 0;
   for (const kr of keyResults) {
     if (!kr.id || !kr.companyId || !kr.objectiveId || !kr.title) continue;
@@ -550,7 +556,7 @@ try {
 
     const krProgressVal = (kr.progress !== null && kr.progress !== undefined) ? kr.progress : "0";
 
-    await client.query(
+    const { rows: [restoredResult] } = await client.query(
       `INSERT INTO key_results (
          id, company_id, objective_id, title, metric_type, direction, unit,
          baseline, target, current, progress, owner_id, due_date, confidence,
@@ -578,7 +584,8 @@ try {
          archived_at = EXCLUDED.archived_at,
          archived_with_objective = EXCLUDED.archived_with_objective,
          version = EXCLUDED.version,
-         updated_at = COALESCE(EXCLUDED.updated_at, key_results.updated_at)`,
+         updated_at = COALESCE(EXCLUDED.updated_at, key_results.updated_at)
+       RETURNING company_id, objective_id, archived_at`,
       [
         kr.id, kr.companyId, kr.objectiveId, kr.title, kr.metricType || "numeric",
         kr.direction || "increasing", kr.unit || "", kr.baseline || "0", kr.target || "100",
@@ -588,6 +595,11 @@ try {
         Boolean(kr.archivedAt) && kr.archivedWithObjective === true
       ]
     );
+    if (restoredResult.archived_at && !Object.hasOwn(kr, "archivedWithObjective") &&
+        restoredResult.company_id === kr.companyId && restoredResult.objective_id === kr.objectiveId &&
+        restoredArchivedObjectives.get(kr.objectiveId) === kr.companyId) {
+      legacyArchiveIds.push(kr.id);
+    }
     keyResultsRestored++;
   }
   console.log(`✓ Restored ${keyResultsRestored} Key Results`);
@@ -796,6 +808,14 @@ try {
     auditLogsRestored++;
   }
   console.log(`✓ Restored ${auditLogsRestored} Audit Trail entries`);
+
+  if (legacyArchiveIds.length) {
+    const archiveHistory = auditLogs.filter((entry) => entry.id && entry.companyId &&
+      ["objective_archived", "objective_restored", "key_result_archived", "key_result_restored"].includes(entry.action));
+    await client.query("SELECT backfill_legacy_key_result_archives($1::uuid[], $2::jsonb)", [
+      legacyArchiveIds, JSON.stringify(archiveHistory),
+    ]);
+  }
 
   // Receipts are local retry state. A portable restore starts a new submission session.
   if (backup.company?.id) {

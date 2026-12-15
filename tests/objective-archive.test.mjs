@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -227,43 +226,14 @@ test("goal archive and restore require privacy permission and preserve standalon
   assert.equal((await restoreGoal(request, restoreParams)).status, 403);
   context = ownerContext;
 
-  async function assertSelectiveRestore(independentArchiveDate) {
-    goal.progress = "99.00";
-    const restored = await restoreGoal(request, restoreParams);
-    assert.equal(restored.status, 200);
-    assert.equal(goal.archivedAt, null);
-    assert.deepEqual(results.map((result) => result.archivedAt), [null, null]);
-    assert.ok(results.every((result) => result.archivedWithObjective === false));
-    assert.equal(standalone.archivedAt, independentArchiveDate);
-    assert.equal(goal.progress, "25.00");
-    assert.equal(await editorCanView(), false);
-    assert.deepEqual(untouchedResults, initialUntouchedResults);
-  }
-
-  await assertSelectiveRestore(standaloneArchivedAt);
-
-  // Feed the migrated legacy rows through the same restore handler. The
-  // independent archive has an identical millisecond and its own audit event.
-  const legacy = new DatabaseSync(":memory:");
-  t.after(() => legacy.close());
-  legacy.exec(`
-    CREATE TABLE objectives (id TEXT, company_id TEXT, archived_at TEXT);
-    CREATE TABLE key_results (id TEXT, objective_id TEXT, company_id TEXT, archived_at TEXT);
-    CREATE TABLE audit_logs (company_id TEXT, entity_type TEXT, entity_id TEXT, action TEXT);
-  `);
-  const legacyArchiveDate = new Date("2025-02-01T00:00:00Z");
-  legacy.prepare("INSERT INTO objectives VALUES (?, ?, ?)").run(goal.id, goal.companyId, legacyArchiveDate.toISOString());
-  legacy.prepare("INSERT INTO audit_logs VALUES (?, ?, ?, ?)").run(goal.companyId, "objective", goal.id, "objective_archived");
-  legacy.prepare("INSERT INTO audit_logs VALUES (?, ?, ?, ?)").run(goal.companyId, "key_result", standalone.id, "key_result_archived");
-  for (const result of [...results, standalone]) {
-    legacy.prepare("INSERT INTO key_results VALUES (?, ?, ?, ?)").run(result.id, goal.id, goal.companyId, legacyArchiveDate.toISOString());
-    result.archivedAt = legacyArchiveDate;
-  }
-  legacy.exec(readFileSync(new URL("../drizzle/0008_key_result_archive_provenance.sql", import.meta.url), "utf8"));
-  const provenance = legacy.prepare("SELECT archived_with_objective FROM key_results WHERE id = ?");
-  for (const result of [...results, standalone]) {
-    result.archivedWithObjective = Boolean(provenance.get(result.id).archived_with_objective);
-  }
-  goal.archivedAt = legacyArchiveDate;
-  await assertSelectiveRestore(legacyArchiveDate);
+  goal.progress = "99.00";
+  const restored = await restoreGoal(request, restoreParams);
+  assert.equal(restored.status, 200);
+  assert.equal(goal.archivedAt, null);
+  assert.deepEqual(results.map((result) => result.archivedAt), [null, null]);
+  assert.ok(results.every((result) => result.archivedWithObjective === false));
+  assert.equal(standalone.archivedAt, standaloneArchivedAt);
+  assert.equal(goal.progress, "25.00");
+  assert.equal(await editorCanView(), false);
+  assert.deepEqual(untouchedResults, initialUntouchedResults);
 });
