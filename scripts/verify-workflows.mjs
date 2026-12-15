@@ -610,20 +610,33 @@ export async function verifyWorkflows({ browser, origin, admin, manager, member,
 
   const { team: assigned } = await json(await admin.post('/api/teams', { data: { name: 'Assigned privacy fixture' } }), 201);
   const { team: destination } = await json(await admin.post('/api/teams', { data: { name: 'Destination privacy fixture' } }), 201);
+  const individualGoal = await createGoal(member, cycle.id, 'Prepare onboarding notes', { level: 'individual' });
+  const individualGoalPath = '/api/objectives/' + individualGoal.id;
+  const teamTransition = { version: individualGoal.version, level: 'team', teamId: assigned.id };
+  const readGoalLevel = async () => (await db.query(
+    'SELECT level, team_id FROM objectives WHERE id=$1', [individualGoal.id],
+  )).rows[0];
+  assert.equal((await member.patch(individualGoalPath, { data: teamTransition })).status(), 403);
+  assert.deepEqual(await readGoalLevel(), { level: 'individual', team_id: null });
+  await json(await manager.patch(individualGoalPath, { data: teamTransition }));
+  assert.deepEqual(await readGoalLevel(), { level: 'team', team_id: assigned.id });
+  console.log('PASS: a member cannot convert a goal to team level, and an authorized manager can.');
+
   const teamGoal = await createGoal(admin, cycle.id, 'Edit a team goal', {
     level: 'team', visibility: 'team', teamId: assigned.id, editorIds: [memberId],
   });
   const teamGoalPath = '/api/objectives/' + teamGoal.id;
   const edited = (await json(await member.patch(teamGoalPath, {
-    data: { version: teamGoal.version, teamId: assigned.id.toUpperCase(), description: 'Updated by the named editor' },
+    data: { version: teamGoal.version, level: 'team', teamId: assigned.id.toUpperCase(), description: 'Updated by the named editor' },
   }))).objective;
+  assert.equal(edited.level, 'team');
   assert.equal(edited.teamId, assigned.id);
   assert.equal(edited.description, 'Updated by the named editor');
   assert.equal((await member.patch(teamGoalPath, {
     data: { version: edited.version, teamId: destination.id, description: 'Forbidden change' },
   })).status(), 403);
-  const unchanged = (await db.query('SELECT team_id,description,version FROM objectives WHERE id=$1', [teamGoal.id])).rows[0];
-  assert.deepEqual(unchanged, { team_id: assigned.id, description: edited.description, version: edited.version });
+  const unchanged = (await db.query('SELECT level,team_id,description,version FROM objectives WHERE id=$1', [teamGoal.id])).rows[0];
+  assert.deepEqual(unchanged, { level: 'team', team_id: assigned.id, description: edited.description, version: edited.version });
   console.log('PASS: ordinary goal edits accept the current team UUID in either letter case.');
   await verifyAssignmentAfterPrivacyChange({ db, admin, member, cycleId: cycle.id });
   await verifyAssignmentAfterTeamRevocation({ db, admin, member, cycleId: cycle.id });
