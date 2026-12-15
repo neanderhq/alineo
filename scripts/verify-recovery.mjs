@@ -149,8 +149,13 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const goalId = randomUUID();
     const companyId = backup.company.id;
     const cycleId = backup.cycles.find(cycle => cycle.status === 'open' && !cycle.archivedAt).id;
+    const priorRestore = '2026-01-09T00:00:00.000Z';
+    // Both archive transactions started before the first one stamped the
+    // results. The retry waited for the lock and stamped the goal afterward.
+    const archiveStarted = '2026-01-09T23:59:59.000Z';
+    const retryStarted = '2026-01-09T23:59:59.500Z';
     const first = '2026-01-10T00:00:00.000Z';
-    const retry = '2026-01-11T00:00:00.000Z';
+    const retry = '2026-01-10T00:00:00.500Z';
     legacy.objectives.push({
       id: goalId, companyId, cycleId, title: 'Legacy archived goal', level: 'individual',
       ownerId: admin.userId, createdBy: admin.userId, visibility: 'restricted', archivedAt: retry,
@@ -168,22 +173,30 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       });
     }
     const reopened = addResult('Previously reopened result', first, 40);
+    const reopenedWithGoal = addResult('Result reopened by an earlier goal restore', first, 30);
     const cascaded = addResult('Result from first goal archive', first, 20);
     const matched = addResult('Result with the final archive timestamp', retry, 30);
     const standalone = addResult('Independent archive at the same millisecond', retry, 90);
     const ambiguous = addResult('Archive from an earlier goal archive period', '2026-01-08T00:00:00.000Z', 80);
+    const tiedRestore = addResult('Standalone archive tied with the earlier goal restore', first, 100);
     event('key_result', reopened, 'key_result_archived', '2026-01-07T00:00:00.000Z');
     event('key_result', reopened, 'key_result_restored', '2026-01-09T12:00:00.000Z');
+    event('key_result', reopenedWithGoal, 'key_result_archived', '2026-01-07T00:00:00.000Z');
+    event('key_result', tiedRestore, 'key_result_archived', priorRestore);
     event('key_result', standalone, 'key_result_archived', '2026-01-07T00:00:00.000Z');
     event('key_result', standalone, 'key_result_restored', '2026-01-09T12:00:00.000Z');
     event('key_result', standalone, 'key_result_archived', retry);
     event('objective', goalId, 'objective_archived', '2026-01-08T00:00:00.000Z');
-    event('objective', goalId, 'objective_restored', '2026-01-09T00:00:00.000Z');
-    event('objective', goalId, 'objective_archived', first);
-    event('objective', goalId, 'objective_archived', retry);
-    legacy.keyResultEditors.push({ id: randomUUID(), companyId, keyResultId: standalone, userId: member.userId });
+    event('objective', goalId, 'objective_restored', priorRestore);
+    event('objective', goalId, 'objective_archived', archiveStarted);
+    event('objective', goalId, 'objective_archived', retryStarted);
+    const restoredIds = [cascaded, reopened, reopenedWithGoal, matched];
+    const archivedIds = [standalone, ambiguous, tiedRestore];
+    for (const keyResultId of archivedIds) {
+      legacy.keyResultEditors.push({ id: randomUUID(), companyId, keyResultId, userId: member.userId });
+    }
 
-    async function assertSelectiveRestore(label, restoredIds, archivedIds) {
+    async function assertSelectiveRestore(label, expectedRestored, expectedArchived) {
       const manager = await signIn(admin.email, password);
       const editor = await signIn(member.email, password);
       try {
@@ -191,14 +204,14 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
         check(response.status() === 200, label + ' allows an authorized goal restore');
         const { rows } = await db.query('SELECT id, archived_at FROM key_results WHERE objective_id=$1', [goalId]);
         const byId = new Map(rows.map(row => [row.id, row.archived_at]));
-        for (const id of restoredIds) assert.equal(byId.get(id), null, label + ' restores a cascade result');
-        for (const id of archivedIds) assert.ok(byId.get(id), label + ' preserves an independent or ambiguous archive');
+        for (const id of expectedRestored) assert.equal(byId.get(id), null, label + ' restores a cascade result');
+        for (const id of expectedArchived) assert.ok(byId.get(id), label + ' preserves an independent or ambiguous archive');
         const { rows: [goal] } = await db.query('SELECT progress FROM objectives WHERE id=$1', [goalId]);
         assert.equal(Number(goal.progress), 30, label + ' rolls up only active results');
         const workspace = await editor.get('/api/workspace');
         assert.equal(workspace.status(), 200);
         assert.ok(!(await workspace.json()).cycles.some(cycle => cycle.objectives.some(goal => goal.id === goalId)),
-          label + ' keeps the independently archived result editor out of the goal');
+          label + ' keeps the editor of independent or ambiguous archives out of the goal');
       } finally {
         await Promise.all([manager.dispose(), editor.dispose()]);
       }
@@ -222,7 +235,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       await db.query('ROLLBACK');
       throw error;
     }
-    await assertSelectiveRestore('Legacy migration', [reopened, cascaded, matched], [standalone, ambiguous]);
+    await assertSelectiveRestore('Legacy migration', restoredIds, archivedIds);
 
     // The destination now contains a later goal restore. The import must use
     // the backup's own audit history and leave explicit flags authoritative.
@@ -231,7 +244,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const legacyFixture = join(directory, 'legacy-archive-backup.json');
     await writeFile(legacyFixture, JSON.stringify(legacy), { mode: 0o600 });
     await restore(legacyFixture);
-    await assertSelectiveRestore('Legacy backup recovery', [reopened, cascaded, matched, explicitTrue], [standalone, ambiguous, explicitFalse]);
+    await assertSelectiveRestore('Legacy backup recovery', [...restoredIds, explicitTrue], [...archivedIds, explicitFalse]);
   }
   try {
     await run(process.execPath,[join(sourceRoot,'.neander/migrate.mjs')],{cwd:sourceRoot,env});

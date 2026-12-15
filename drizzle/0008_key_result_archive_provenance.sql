@@ -23,8 +23,9 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
     AND result.company_id = goal.company_id
     AND (result_ids IS NULL OR result.id = ANY(result_ids))
     AND result.archived_at <= goal.archived_at
-    -- A prior standalone archive only stops counting after an explicit result
-    -- restore before the current archive. Timestamp ties stay archived.
+    -- Legacy goal restores also cleared their children's standalone archives.
+    -- A restore must be clearly ordered before the current archive, and a
+    -- goal restore must also precede the archive period identified below.
     AND NOT EXISTS (
       SELECT 1 FROM archive_events AS standalone
       WHERE standalone.company_id = result.company_id
@@ -34,9 +35,14 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
         AND NOT EXISTS (
           SELECT 1 FROM archive_events AS reopened
           WHERE reopened.company_id = standalone.company_id
-            AND reopened.entity_type = standalone.entity_type
-            AND reopened.entity_id = standalone.entity_id
-            AND reopened.action = 'key_result_restored'
+            AND (
+              (reopened.entity_type = 'key_result'
+                AND reopened.entity_id = result.id::text
+                AND reopened.action = 'key_result_restored')
+              OR (reopened.entity_type = 'objective'
+                AND reopened.entity_id = goal.id::text
+                AND reopened.action = 'objective_restored')
+            )
             AND reopened.created_at >= date_trunc('milliseconds', standalone.created_at) + interval '1 millisecond'
             AND reopened.created_at < result.archived_at
         )
@@ -58,20 +64,21 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
             AND reopened.action = 'objective_restored'
             AND (reopened.created_at IS NULL OR reopened.created_at >= date_trunc('milliseconds', first_archive.created_at))
         )
-    )
-    AND (
-      result.archived_at = goal.archived_at
-      OR EXISTS (
-        -- A retry replaces the goal timestamp while its cascade stays in
-        -- place. Require a later archive in the same period to explain it.
-        SELECT 1 FROM archive_events AS retry
-        WHERE retry.company_id = goal.company_id
-          AND retry.entity_type = 'objective'
-          AND retry.entity_id = goal.id::text
-          AND retry.action = 'objective_archived'
-          AND retry.created_at >= result.archived_at + interval '1 millisecond'
-          AND retry.created_at < goal.archived_at + interval '1 millisecond'
-      )
+        AND (
+          result.archived_at = goal.archived_at
+          OR EXISTS (
+            -- The retry can start before the cascade writes its timestamp
+            -- while waiting for the cycle lock. Require two distinguishable
+            -- archive starts after the last restore in this period.
+            SELECT 1 FROM archive_events AS retry
+            WHERE retry.company_id = first_archive.company_id
+              AND retry.entity_type = first_archive.entity_type
+              AND retry.entity_id = first_archive.entity_id
+              AND retry.action = first_archive.action
+              AND retry.created_at >= date_trunc('milliseconds', first_archive.created_at) + interval '1 millisecond'
+              AND retry.created_at < goal.archived_at + interval '1 millisecond'
+          )
+        )
     );
 $$;
 --> statement-breakpoint
