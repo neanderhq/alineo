@@ -1,17 +1,23 @@
 // Run only from the built-image test harness, with a synthetic backup and own DB.
 import assert from 'node:assert/strict';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import pg from 'pg';
-import { createFixtureIdentity } from './native-fixtures.mjs';
+import { createFixtureIdentity, fixtureAuth, verifyFixtureEmail } from './native-fixtures.mjs';
 import { createInvitationToken } from '../server/invitation-token.ts';
 pg.types.setTypeParser(1082, value => value);
 const collections = { users:'user',companyMemberships:'company_memberships',teamMemberships:'team_memberships',teams:'teams',cycles:'okr_cycles',objectives:'objectives',keyResults:'key_results',checkIns:'kr_check_ins',comments:'goal_comments',auditLogs:'audit_logs',objectiveAccess:'objective_access',keyResultEditors:'key_result_editors',invitations:'invitations',notifications:'notifications' };
 const tables = ['companies','user','account','session','verification','company_memberships','team_memberships','teams','okr_cycles','objectives','key_results','kr_check_ins','goal_comments','audit_logs','objective_access','key_result_editors','invitations','notifications'];
-export async function verifyRecovery({ backup, directory, sourceRoot, databaseUrl, origin, request, start, run, password }) {
+export async function verifyRecovery({ backup, directory, sourceRoot, databaseUrl, origin, request, start, run, password, fixtures }) {
+  backup = structuredClone(backup);
+  const adminId = backup.companyMemberships.find(m => m.isActive && m.role === 'admin').userId;
+  // Use a distinct tenant identity so provider revocation cannot affect the source workspace's fixture.
+  const historicalEmail = `historical-${randomUUID()}@alineo.test`;
+  backup.users.find(profile => profile.id === adminId).email = historicalEmail;
+  backup.staff.find(profile => profile.userId === adminId).email = historicalEmail;
   const db = new pg.Client({ connectionString:databaseUrl }); await db.connect();
   const fixture = join(directory,'fictional-backup.json'), cwd = join(directory,'restore-work'); await mkdir(cwd);
   await writeFile(fixture,JSON.stringify(backup),{mode:0o600});
@@ -29,6 +35,96 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
   async function restore(path=fixture,allowFailure=false) { return run(process.execPath,[join(sourceRoot,'scripts/restore-backup.mjs'),path],{cwd,env,allowFailure}); }
   async function client() { return request.newContext({baseURL:origin,extraHTTPHeaders:{origin,'x-forwarded-for':`2001:db8:${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}::1`}}); }
   async function signIn(email,password) { const c=await client();const r=await c.post('/api/auth/sign-in/email',{data:{email,password}});check(r.status()===200,'Verified native account authenticates after restore');return c; }
+  async function verifyHistoricalAccount() {
+    const recovery = await client(), oldSignIn = await client();
+    const oldPassword = randomBytes(24).toString('base64url');
+    const credentials = { email: historicalEmail, password: oldPassword };
+    const signInPath = '/api/auth/sign-in/email';
+    const resetPath = '/api/auth/reset-password';
+    const profileState = async () => (await db.query(
+      'SELECT managed_uid, (SELECT count(*)::int FROM session WHERE user_id=$1) AS sessions FROM "user" WHERE id=$1',
+      [adminId],
+    )).rows[0];
+    try {
+      check((await recovery.post('/api/auth/sign-up/email', { data: { ...credentials, name: 'Historical fixture' } })).status() === 202,
+        'Signup requires mailbox verification');
+      await verifyFixtureEmail(historicalEmail);
+      const denied = await oldSignIn.post(signInPath, { data: credentials });
+      check(denied.status() === 409 && !denied.headers()['set-cookie'], 'Verified signup cannot open a historical session');
+      check((await oldSignIn.get('/api/workspace')).status() === 401, 'Historical workspace requires an authorized session');
+      assert.deepEqual(await profileState(), { managed_uid: null, sessions: 0 });
+
+      const legacyCookie = randomBytes(32).toString('base64url');
+      const hash = createHash('sha256').update(legacyCookie).digest('hex');
+      await db.query(`INSERT INTO session (id, token, user_id, expires_at, created_at, updated_at)
+        VALUES ($1, $1, $2, now() + interval '1 day', now(), now())`, [hash, adminId]);
+
+      const otherTenant = await fixtures.otherTenantAuth();
+      await otherTenant.createUser({ email: historicalEmail, password: oldPassword });
+      const wrongCode = new URL(await otherTenant.generatePasswordResetLink(historicalEmail)).searchParams.get('oobCode');
+      assert.ok(wrongCode, 'The unrelated tenant issued a disposable code');
+      check((await recovery.post(resetPath, { data: { token: wrongCode, newPassword: password } })).status() === 400,
+        'A different tenant cannot authorize historical recovery');
+      assert.deepEqual(await profileState(), { managed_uid: null, sessions: 1 });
+
+      check((await recovery.post('/api/recovery-link', { data: { email: historicalEmail } })).status() === 200,
+        'Public recovery requests a reset email');
+      const mail = fixtures.inbox.findLast(message => message.Destination.ToAddresses.includes(historicalEmail));
+      const body = mail?.Content.Simple.Body;
+      const code = body?.Text.Data.match(/^Code: (\S+)$/m)?.[1];
+      assert.ok(code, 'The managed email fixture delivered a one-time code');
+      check(body.Html.Data.includes(`href="${origin}/reset-password"`)
+        && [...(body.Text.Data + body.Html.Data).matchAll(/https?:\/\/[^\s"<>]+/g)].every(([url]) => !url.includes(code)),
+        'The recovery email keeps the code out of links');
+
+      async function waitForAdvisoryLocks(count) {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const { rows: [row] } = await db.query(`SELECT count(*)::int AS waiting FROM pg_locks
+            WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              AND locktype = 'advisory' AND NOT granted`);
+          if (row.waiting >= count) return true;
+          await pause(50);
+        }
+        return false;
+      }
+      await db.query('BEGIN');
+      let reset, racing, resetWaiting, signInWaiting;
+      try {
+        await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [historicalEmail]);
+        reset = recovery.post(resetPath, { data: { token: code, newPassword: password }, timeout: 15000 });
+        resetWaiting = await waitForAdvisoryLocks(1);
+        if (resetWaiting) {
+          racing = oldSignIn.post(signInPath, { data: credentials, timeout: 15000 });
+          signInWaiting = await waitForAdvisoryLocks(2);
+        }
+      } finally {
+        await db.query('ROLLBACK');
+      }
+      const [resetResponse, racingResponse] = await Promise.all([reset, racing]);
+      check(resetWaiting, 'Recovery waits for the profile lock');
+      check(signInWaiting, 'The sign-in establishes provider authentication before recovery');
+      check(resetResponse.status() === 200 && !resetResponse.headers()['set-cookie'], 'Mailbox recovery changes the credential without opening a session');
+      check(racingResponse.status() === 401 && !racingResponse.headers()['set-cookie'], 'Recovery rejects sign-in authenticated before revocation');
+      check((await recovery.get('/api/workspace', { headers: { cookie: 'alineo.session=' + legacyCookie } })).status() === 401,
+        'An old app cookie cannot open the restored workspace');
+      const uid = (await fixtureAuth().getUserByEmail(historicalEmail)).uid;
+      assert.deepEqual(await profileState(), { managed_uid: uid, sessions: 0 });
+      check((await recovery.post(resetPath, { data: { token: code, newPassword: oldPassword } })).status() === 400,
+        'The reset code cannot be replayed');
+      assert.deepEqual(await profileState(), { managed_uid: uid, sessions: 0 });
+      check((await oldSignIn.post(signInPath, { data: credentials })).status() === 401, 'The signup password is invalid after recovery');
+
+      const fresh = await signIn(historicalEmail, password);
+      try {
+        const session = await (await fresh.get('/api/auth/get-session')).json();
+        const workspace = await (await fresh.get('/api/workspace')).json();
+        check(session.user.id === adminId && workspace.company.id === backup.company.id && workspace.company.role === 'admin',
+          'Fresh sign-in restores the original profile and administrator role');
+      } finally { await fresh.dispose(); }
+    } finally {
+      await Promise.all([recovery.dispose(), oldSignIn.dispose()]);
+    }
+  }
   async function compareDomain() {
     for(const [key,table] of Object.entries(collections)) {
       const actual=(await db.query(`SELECT * FROM "${table}"`)).rows, expected=backup[key]||[];
@@ -55,10 +151,14 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       check(portableState.rows[0].count === 0, 'Portable workspace export omits ' + table);
     }
     check(handover.users.length===backup.users.length && handover.users.every(entry=>!entry.temporaryPassword&&!entry.resetToken),'Private handover identifies profiles without portable credentials');
-    for(const profile of handover.users) await createFixtureIdentity(profile.email,password,profile.name);
+    for (const profile of handover.users.filter(entry => entry.userId !== adminId)) {
+      const identity = await createFixtureIdentity(profile.email, password, profile.name);
+      await db.query('UPDATE "user" SET managed_uid=$1 WHERE id=$2', [identity.uid, profile.userId]);
+    }
     check(['objectiveAccess','keyResultEditors','invitations','notifications'].every(k=>backup[k].length>0),'Nonempty ACL/editor/invite/notification fixtures');
     await compareDomain();
     await start(databaseUrl,origin);
+    await verifyHistoricalAccount();
     const sessions=new Map(), roleUsers=new Map();
     for(const role of ['admin','manager','member','inactive']) {
       const membership=backup.companyMemberships.find(x=>role==='inactive'?!x.isActive:x.isActive&&x.role===role);

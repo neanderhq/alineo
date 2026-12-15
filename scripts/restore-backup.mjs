@@ -815,7 +815,7 @@ try {
       {
         restoredAt: new Date().toISOString(),
         company: backup.company?.name,
-        recovery: "Sign in with your verified work address or create and verify that address in the destination tenant. Use managed password recovery for existing credentials.",
+        recovery: "Sign in with the existing managed binding when available. For an unbound profile, verify your work address in the destination tenant, then use Forgot password and the emailed code to choose a new password.",
         users: credentialsManifest,
       },
       null,

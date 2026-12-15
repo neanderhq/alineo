@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { setTimeout as delay } from "node:timers/promises";
+import { requestPasswordReset, resetPassword } from "@/server/account-recovery";
 import { closeSession, cookieOptions, getSession, openSession, publicUser, sessionCookieName } from "@/server/auth";
-import { checkIdentity, identityRequest, IdentityError, sendPasswordReset } from "@/server/identity-provider";
+import { checkIdentity, identityRequest, IdentityError } from "@/server/identity-provider";
 import { sameOrigin } from "@/server/request-origin";
 import { isEmail, normalizeEmail } from "@/server/api-utils";
 
@@ -43,12 +44,12 @@ export async function POST(request: Request) {
       if (typeof code !== "string" || code.length < 1 || code.length > 256 || typeof next !== "string" || next.length < 8 || next.length > 128) {
         return reply("Enter a valid reset code and a new password of 8–128 characters.", 400);
       }
-      await identityRequest("resetPassword", { oobCode: code, newPassword: next });
+      await resetPassword(code, next);
       return reply("Your password was changed. Sign in again.", 200);
     }
     if (!isEmail(email) || email.length > 254) return reply("Enter a valid work email.", 400);
     if (action === "request-password-reset") {
-      await sendPasswordReset(email);
+      await requestPasswordReset(email);
       return reply(recoveryMessage, 200);
     }
     if (!["sign-up/email", "sign-in/email"].includes(action)) return reply("Not found.", 404);
@@ -102,7 +103,10 @@ export async function POST(request: Request) {
     if (["INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND", "USER_DISABLED", "auth/user-disabled"].includes(code ?? "")) {
       return reply("Could not sign in with those details.", 401);
     }
-    if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE"].includes(code ?? "")) return reply("This reset link is invalid or expired. Request a new one.", 400);
+    if (code === "SESSION_EXPIRED") return reply("Your session has expired. Sign in again.", 401);
+    if (["EXPIRED_OOB_CODE", "INVALID_OOB_CODE", "TENANT_ID_MISMATCH"].includes(code ?? "")) return reply("This reset is invalid or expired. Request a new email.", 400);
+    if (code === "EMAIL_UNVERIFIED") return reply("Verify your email before recovering your account.", 403);
+    if (code === "RECOVERY_REQUIRED") return reply("Use Forgot password to recover your workspace profile.", 409);
     if (["EMAIL_CHANGED", "IDENTITY_CONFLICT"].includes(code ?? "")) return reply("This account no longer matches the workspace profile. Contact your administrator.", 409);
     if (["TOO_MANY_ATTEMPTS_TRY_LATER", "QUOTA_EXCEEDED"].includes(code ?? "")) return reply("Too many requests. Try again later.", 429);
     return reply("Sign-in is temporarily unavailable. Try again shortly.", 503);
