@@ -108,7 +108,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       if (archiving) {
-        const [archived] = await transaction.update(keyResults).set({ archivedAt: new Date(), version: keyResult.version + 1, updatedAt: new Date() })
+        const [archived] = await transaction.update(keyResults).set({
+          archivedAt: new Date(), archivedWithObjective: false, version: keyResult.version + 1, updatedAt: new Date(),
+        })
           .where(eq(keyResults.id, id)).returning();
         await refreshObjectiveProgress(transaction, objective.id, context.companyId);
         await recordAudit(transaction, {

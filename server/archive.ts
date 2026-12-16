@@ -12,7 +12,7 @@ export async function archiveObjectiveAndKeyResults(transaction: Transaction, ob
   const archivedAt = new Date();
   await transaction.update(objectives).set({ archivedAt, updatedAt: archivedAt })
     .where(eq(objectives.id, objectiveId));
-  await transaction.update(keyResults).set({ archivedAt, updatedAt: archivedAt })
+  await transaction.update(keyResults).set({ archivedAt, archivedWithObjective: true, updatedAt: archivedAt })
     .where(and(eq(keyResults.objectiveId, objectiveId), isNull(keyResults.archivedAt)));
 }
 
@@ -21,8 +21,8 @@ export async function restoreObjectiveAndKeyResults(transaction: Transaction, ob
   const restoredObjectives = await transaction.update(objectives).set({ archivedAt: null, updatedAt: restoredAt })
     .where(and(eq(objectives.id, objectiveId), isNotNull(objectives.archivedAt)));
   if (restoredObjectives.rowCount !== 1) return;
-  await transaction.update(keyResults).set({ archivedAt: null, updatedAt: restoredAt })
-    .where(and(eq(keyResults.objectiveId, objectiveId), isNotNull(keyResults.archivedAt)))
+  await transaction.update(keyResults).set({ archivedAt: null, archivedWithObjective: false, updatedAt: restoredAt })
+    .where(and(eq(keyResults.objectiveId, objectiveId), eq(keyResults.archivedWithObjective, true), isNotNull(keyResults.archivedAt)));
 }
 
 export async function loadArchivableObjective(transaction: Transaction, context: RequestContext, objectiveId: string) {

@@ -143,6 +143,119 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       }
     }
   }
+  async function verifyLegacyArchives(admin, member) {
+    const legacy = structuredClone(backup);
+    for (const result of legacy.keyResults) delete result.archivedWithObjective;
+    const goalId = randomUUID();
+    const companyId = backup.company.id;
+    const cycleId = backup.cycles.find(cycle => cycle.status === 'open' && !cycle.archivedAt).id;
+    const priorRestore = '2026-01-09T00:00:00.000Z';
+    // Both archive transactions started before the first one stamped the
+    // results. The retry waited for the lock and stamped the goal afterward.
+    const archiveStarted = '2026-01-09T23:59:59.000Z';
+    const retryStarted = '2026-01-09T23:59:59.500Z';
+    const first = '2026-01-10T00:00:00.000Z';
+    const retry = '2026-01-10T00:00:00.500Z';
+    legacy.objectives.push({
+      id: goalId, companyId, cycleId, title: 'Legacy archived goal', level: 'individual',
+      ownerId: admin.userId, createdBy: admin.userId, visibility: 'restricted', archivedAt: retry,
+    });
+    function addResult(title, archivedAt, progress, provenance) {
+      const result = { id: randomUUID(), companyId, objectiveId: goalId, title, archivedAt, progress };
+      if (provenance !== undefined) result.archivedWithObjective = provenance;
+      legacy.keyResults.push(result);
+      return result.id;
+    }
+    function event(entityType, entityId, action, createdAt) {
+      legacy.auditLogs.push({
+        id: randomUUID(), companyId, cycleId, entityType, entityId, action,
+        actorId: admin.userId, reason: 'Fictional legacy history', createdAt,
+      });
+    }
+    const reopened = addResult('Previously reopened result', first, 40);
+    const reopenedWithGoal = addResult('Result reopened by an earlier goal restore', first, 30);
+    const cascaded = addResult('Result from first goal archive', first, 20);
+    const matched = addResult('Result with the final archive timestamp', retry, 30);
+    const standalone = addResult('Independent archive at the same millisecond', retry, 90);
+    const ambiguous = addResult('Archive from an earlier goal archive period', '2026-01-08T00:00:00.000Z', 80);
+    const tiedRestore = addResult('Standalone archive tied with the earlier goal restore', first, 100);
+    const overlapping = addResult('Standalone archive with overlapping restore history', first, 100);
+    event('key_result', reopened, 'key_result_archived', '2026-01-07T00:00:00.000Z');
+    event('key_result', reopened, 'key_result_restored', '2026-01-09T12:00:00.000Z');
+    event('key_result', reopenedWithGoal, 'key_result_archived', '2026-01-07T00:00:00.000Z');
+    event('key_result', tiedRestore, 'key_result_archived', priorRestore);
+    // The standalone archive started before the restore, but could have
+    // written afterward. The audit starts alone cannot order those writes.
+    event('key_result', overlapping, 'key_result_archived', '2026-01-08T23:59:59.999Z');
+    event('key_result', standalone, 'key_result_archived', '2026-01-07T00:00:00.000Z');
+    event('key_result', standalone, 'key_result_restored', '2026-01-09T12:00:00.000Z');
+    event('key_result', standalone, 'key_result_archived', retry);
+    event('objective', goalId, 'objective_archived', '2026-01-08T00:00:00.000Z');
+    event('objective', goalId, 'objective_restored', priorRestore);
+    event('objective', goalId, 'objective_archived', archiveStarted);
+    event('objective', goalId, 'objective_archived', retryStarted);
+    const restoredIds = [cascaded, matched];
+    const archivedIds = [standalone, ambiguous, tiedRestore, overlapping, reopened, reopenedWithGoal];
+    for (const keyResultId of archivedIds) {
+      legacy.keyResultEditors.push({ id: randomUUID(), companyId, keyResultId, userId: member.userId });
+    }
+
+    async function assertSelectiveRestore(label, expectedRestored, expectedArchived) {
+      const manager = await signIn(admin.email, password);
+      const editor = await signIn(member.email, password);
+      try {
+        const response = await manager.post('/api/objectives/' + goalId + '/restore', { data: {} });
+        check(response.status() === 200, label + ' allows an authorized goal restore');
+        const { rows } = await db.query('SELECT id, archived_at FROM key_results WHERE objective_id=$1', [goalId]);
+        const byId = new Map(rows.map(row => [row.id, row.archived_at]));
+        for (const id of expectedRestored) assert.equal(byId.get(id), null, label + ' restores a cascade result');
+        for (const id of expectedArchived) assert.ok(byId.get(id), label + ' preserves an independent or ambiguous archive');
+        const { rows: [goal] } = await db.query('SELECT progress FROM objectives WHERE id=$1', [goalId]);
+        assert.equal(Number(goal.progress), 25, label + ' rolls up only active results');
+        const workspace = await editor.get('/api/workspace');
+        assert.equal(workspace.status(), 200);
+        assert.ok(!(await workspace.json()).cycles.some(cycle => cycle.objectives.some(goal => goal.id === goalId)),
+          label + ' keeps the editor of independent or ambiguous archives out of the goal');
+      } finally {
+        await Promise.all([manager.dispose(), editor.dispose()]);
+      }
+    }
+
+    // Load the fixture into the recovery database, then run the committed
+    // migration against its legacy table shape and history.
+    const beforeMigration = structuredClone(legacy);
+    for (const result of beforeMigration.keyResults) result.archivedWithObjective = false;
+    const migrationFixture = join(directory, 'before-archive-migration.json');
+    await writeFile(migrationFixture, JSON.stringify(beforeMigration), { mode: 0o600 });
+    await restore(migrationFixture);
+    // A legacy restore could rewind rows while retaining a later goal
+    // restore in the live audit log. It belongs to a different archive state.
+    await db.query(`
+      INSERT INTO audit_logs (company_id, cycle_id, actor_id, entity_type, entity_id, action, reason, created_at)
+      VALUES ($1, $2, $3, 'objective', $4, 'objective_restored', 'Fictional later restore', $5)
+    `, [companyId, cycleId, admin.userId, goalId, '2026-01-11T00:00:00.000Z']);
+    const migration = await readFile(join(sourceRoot, 'drizzle/0008_key_result_archive_provenance.sql'), 'utf8');
+    await db.query('BEGIN');
+    try {
+      await db.query('DROP FUNCTION backfill_legacy_key_result_archives(uuid[], jsonb)');
+      await db.query('ALTER TABLE key_results DROP COLUMN archived_with_objective');
+      for (const statement of migration.split('--> statement-breakpoint')) await db.query(statement);
+      await db.query('COMMIT');
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    }
+    await assertSelectiveRestore('Legacy migration', restoredIds, archivedIds);
+
+    // The destination now contains a later goal restore. The import must use
+    // the backup's own audit history and leave explicit flags authoritative.
+    const explicitTrue = addResult('Explicit cascade flag', '2026-01-06T00:00:00.000Z', 25, true);
+    const explicitFalse = addResult('Explicit standalone flag', retry, 100, false);
+    const legacyFixture = join(directory, 'legacy-archive-backup.json');
+    await writeFile(legacyFixture, JSON.stringify(legacy), { mode: 0o600 });
+    await restore(legacyFixture);
+    await assertSelectiveRestore('Legacy backup recovery', [...restoredIds, explicitTrue], [...archivedIds, explicitFalse]);
+  }
   try {
     await run(process.execPath,[join(sourceRoot,'.neander/migrate.mjs')],{cwd:sourceRoot,env});
     await restore(); let handover=await readPrivateHandover('Account handover is 0600');
@@ -262,6 +375,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     } finally {
       await Promise.all([restoredAdmin.dispose(),recipient.dispose()]);
     }
+    await verifyLegacyArchives(admin, roleUsers.get('member'));
     for(const c of [...sessions.values(),other,control,wrong])await c.dispose();
     console.log(`PASS: ${assertions} synthetic recovery assertions plus field/ID comparisons; native identity relinking, app session revocation, unrelated-session preservation, SQL rollback and 0600 handover.`);
   } finally {await db.end();}
