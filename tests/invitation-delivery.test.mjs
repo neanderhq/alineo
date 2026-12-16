@@ -49,19 +49,24 @@ test('invitation entry points share the delivery budget and skip limited sends',
         return;
       }
       assert.ok(lock.release);
-      assert.match(sql, /and ("[^"]+"\."[^"]+") > statement_timestamp\(\) - interval '1 minute'\), false\) as recipient_recent,[\s\S]+?\n\s+and \1 > statement_timestamp\(\) - interval '24 hours'\s*$/);
-      assert.match(sql, /bool_or\([^\n]+\n\s+and \(([^\n]+) = \$2 or ([^\n]+) = \$3\)\n[\s\S]+?filter \(where \1 = \$4\)[\s\S]+?filter \(where \2 = \$5\)/);
+      assert.match(sql, /and\s+"audit_logs"\."created_at"\s*>\s*statement_timestamp\(\)\s*-\s*interval '1 minute'\),\s*false\)\s+as recipient_recent/);
+      assert.match(sql, /where\s+\("audit_logs"\."action"\s+in\s+\(\$11,\s*\$12\)\s+and\s+"audit_logs"\."created_at"\s*>\s*statement_timestamp\(\)\s*-\s*interval '24 hours'\)/);
+      assert.match(sql, /filter \(where not \("audit_logs"\."action" = \$9 and "audit_logs"\."company_id" in \(\$10\)\)\)/);
       const [recipient, companyId, inviterId] = params;
-      assert.deepEqual(params.slice(2), ['fictional-admin', companyId, inviterId, priorityCompany, 'invitation_delivery_attempt']);
+      const invitationAction = 'invitation_delivery_attempt';
+      const notificationAction = 'notification_delivery_attempt';
+      assert.deepEqual(params.slice(2), ['fictional-admin', invitationAction, companyId, invitationAction,
+        inviterId, invitationAction, invitationAction, priorityCompany, invitationAction, notificationAction]);
       const dailyAttempts = attempts.filter(attempt => attempt.createdAt > now - day);
-      const workspaceAttempts = dailyAttempts.filter(attempt => attempt.companyId === companyId);
+      const invitationAttempts = dailyAttempts.filter(attempt => attempt.action !== notificationAction);
+      const workspaceAttempts = invitationAttempts.filter(attempt => attempt.companyId === companyId);
       return { rows: [{
-        recipient_recent: dailyAttempts.some(attempt => attempt.recipient === recipient && attempt.createdAt > now - minute
+        recipient_recent: invitationAttempts.some(attempt => attempt.recipient === recipient && attempt.createdAt > now - minute
           && (attempt.companyId === companyId || attempt.actorId === inviterId)),
         workspace_count: workspaceAttempts.length,
-        inviter_count: dailyAttempts.filter(attempt => attempt.actorId === inviterId).length,
+        inviter_count: invitationAttempts.filter(attempt => attempt.actorId === inviterId).length,
         sender_count: dailyAttempts.length,
-        public_count: dailyAttempts.filter(attempt => attempt.companyId !== priorityCompany).length,
+        public_count: dailyAttempts.filter(attempt => attempt.action === notificationAction || attempt.companyId !== priorityCompany).length,
       }] };
     },
     select: (fields) => ({ from: table => getTableName(table) === 'companies' ? {
@@ -126,7 +131,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
       if (context.parentURL === peopleUrl && fixture) {
         return nextResolve(`data:text/javascript,export const ${fixture}=globalThis.invitationDeliveryFixture.${fixture}`, context);
       }
-      if (context.parentURL?.includes('/server/') && (['./schema', './auth-schema', './invitation-token'].includes(specifier))) {
+      if (context.parentURL?.includes('/server/') && (['./schema', './auth-schema', './invitation-token', './email-budget'].includes(specifier))) {
         return nextResolve(specifier + '.ts', context);
       }
       return nextResolve(specifier, context);
@@ -147,6 +152,7 @@ test('invitation entry points share the delivery budget and skip limited sends',
     for (let i = 0; i < 296; i++) {
       attempts.push({ companyId: i < 27 ? priorityCompany : `workspace-${i % 3}`, createdAt: now });
     }
+    attempts[27] = { companyId: priorityCompany, createdAt: now, action: 'notification_delivery_attempt' };
 
     const created = addInvitation('create', priorityCompany, 'Invitee@example.test');
     const resend = { id: created.id, companyId: created.companyId };
