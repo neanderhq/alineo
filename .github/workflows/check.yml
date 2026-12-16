@@ -79,6 +79,7 @@ jobs:
       - name: Build the production runtime
         run: docker build --pull -f .neander/Dockerfile -t "$NEANDER_TEMPLATE_IMAGE" .
       - name: Install checksum-verified Trivy
+        id: trivy
         run: |
           curl --fail --silent --show-error --location --retry 3 \
             https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz \
@@ -86,11 +87,6 @@ jobs:
           echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/trivy"
           tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
-      - name: Scan the built runtime for vulnerabilities and secrets
-        run: >-
-          "$RUNNER_TEMP/trivy/trivy" image --image-src docker
-          --scanners vuln,secret --exit-code 1 --format json
-          --output "$RUNNER_TEMP/image-security.json" "$NEANDER_TEMPLATE_IMAGE"
       - run: python3 scripts/test_entrypoint.py
       - run: node .neander/migrate.mjs
       - run: pnpm run db:seed
@@ -98,6 +94,12 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Verify the built application and seeded data
         run: pnpm run test:production
+      - name: Scan the built runtime for vulnerabilities and secrets
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
+        run: >-
+          "$RUNNER_TEMP/trivy/trivy" image --image-src docker
+          --scanners vuln,secret --exit-code 1 --format json
+          --output "$RUNNER_TEMP/image-security.json" "$NEANDER_TEMPLATE_IMAGE"
       - name: Upload runtime security report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
