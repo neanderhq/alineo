@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { hasManagedEmail, sendEmail, type EmailResult } from "./email";
+import {
+  NOTIFICATION_EMAIL_ATTEMPT, NOTIFICATION_RECIPIENT_DAILY_LIMIT, NOTIFICATION_WORKSPACE_DAILY_LIMIT,
+  PUBLIC_SENDER_DAILY_LIMIT, SENDER_DAILY_LIMIT, lockEmailSender, notificationEmailAttempt,
+  priorityInvitationWorkspaces, publicSenderAttempt, recentSenderAttempts,
+} from "./email-budget";
 import { renderEmail } from "./email-template";
 import { canViewObjective, loadAccessIndex, viewerFromChart } from "./org-access";
 import type { Transaction } from "./people";
-import { keyResults, notifications, objectives, user } from "./schema";
+import { auditLogs, keyResults, notifications, objectives, user } from "./schema";
 
 type Executor = ReturnType<typeof getDb> | Transaction;
 
@@ -134,7 +140,47 @@ async function recipientCanViewGoal(database: Executor, { companyId, recipientId
   return viewer !== null && canViewObjective(objective, viewer, index.factsFor(objective));
 }
 
-/** Checks the recipient's current goal access, then records the delivery outcome. */
+async function reserveNotificationEmail(
+  database: ReturnType<typeof getDb>, notification: typeof notifications.$inferSelect, email: string,
+): Promise<EmailResult | "reserved"> {
+  const { companyId, recipientId, actorId, id } = notification;
+  const mailbox = createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+  return database.transaction<EmailResult | "reserved">(async (tx) => {
+    await tx.execute(lockEmailSender);
+    // Read access after the lock wait so a queued send sees committed access changes.
+    try {
+      if (!await recipientCanViewGoal(tx, notification)) return { status: "in_app_only" };
+    } catch {
+      return { status: "failed", error: "Could not verify recipient goal access" };
+    }
+    const priorityWorkspaces = await priorityInvitationWorkspaces(tx);
+    const { rows: [usage] } = await tx.execute<{
+      workspace_count: number; recipient_count: number; sender_count: number; public_count: number;
+    }>(sql`
+      select
+        (count(*) filter (where ${notificationEmailAttempt} and ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
+        (count(*) filter (where ${notificationEmailAttempt} and ${auditLogs.details}->>'mailbox' = ${mailbox}))::int as recipient_count,
+        count(*)::int as sender_count,
+        (count(*) filter (where ${publicSenderAttempt(priorityWorkspaces)}))::int as public_count
+      from ${auditLogs}
+      where ${recentSenderAttempts}
+    `);
+    if (usage.workspace_count >= NOTIFICATION_WORKSPACE_DAILY_LIMIT || usage.recipient_count >= NOTIFICATION_RECIPIENT_DAILY_LIMIT ||
+        usage.sender_count >= SENDER_DAILY_LIMIT || usage.public_count >= PUBLIC_SENDER_DAILY_LIMIT) {
+      return { status: "in_app_only" };
+    }
+
+    // The attempt counts once committed, even if the provider rejects it.
+    await tx.insert(auditLogs).values({
+      companyId, actorId: actorId ?? recipientId, action: NOTIFICATION_EMAIL_ATTEMPT,
+      entityType: "notification", entityId: id, reason: "Reserved a notification email delivery",
+      details: { mailbox }, createdAt: sql`statement_timestamp()`,
+    });
+    return "reserved";
+  }, { isolationLevel: "read committed" });
+}
+
+/** Checks current goal access and reserves capacity before attempting email. */
 export async function deliverNotificationEmail(notificationId: string) {
   const database = getDb();
   const [row] = await database.select({ notification: notifications, email: user.email })
@@ -143,14 +189,15 @@ export async function deliverNotificationEmail(notificationId: string) {
     .where(eq(notifications.id, notificationId))
     .limit(1);
   if (!row) return null;
-  let result: EmailResult = { status: "in_app_only" };
-  let canViewGoal = false;
-  try {
-    canViewGoal = await recipientCanViewGoal(database, row.notification);
-  } catch {
-    result = { status: "failed", error: "Could not verify recipient goal access" };
+  let result: EmailResult | "reserved" = { status: "in_app_only" };
+  if (hasManagedEmail()) {
+    try {
+      result = await reserveNotificationEmail(database, row.notification, row.email);
+    } catch {
+      result = { status: "failed", error: "Could not reserve notification email delivery" };
+    }
   }
-  if (canViewGoal) {
+  if (result === "reserved") {
     const link = absoluteLink(row.notification.linkPath);
     result = await sendEmail({
       to: row.email,

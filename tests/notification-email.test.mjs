@@ -24,6 +24,9 @@ let notification;
 let access;
 let rejectObjectiveLookup = false;
 let emailStatusAtLookup;
+let senderCount = 0;
+let reservations = 0;
+let waitForSenderLock;
 
 function matchesGoalLookup(tableName, row, predicate) {
   if (!predicate) return true;
@@ -50,7 +53,22 @@ export const sendEmail = async (message) => {
 };
 export const hasManagedEmail = () => true;
 
-export const getDb = () => ({
+const database = {
+  async transaction(callback, options) {
+    assert.equal(options.isolationLevel, "read committed");
+    return callback({
+      select: database.select,
+      async execute(query) {
+        const { sql } = dialect.sqlToQuery(query);
+        if (sql === "select pg_advisory_xact_lock(781361075, 1)") {
+          await waitForSenderLock?.();
+          return;
+        }
+        return { rows: [{ workspace_count: 0, recipient_count: 0, sender_count: senderCount, public_count: 0 }] };
+      },
+      insert: () => ({ values: () => { reservations += 1; } }),
+    });
+  },
   select(fields) {
     return {
       from(table) {
@@ -99,7 +117,8 @@ export const getDb = () => ({
       },
     };
   },
-});
+};
+export const getDb = () => database;
 
 test("notification retries use the recipient's current goal access", async (t) => {
   const root = new URL("../", import.meta.url).href;
@@ -149,6 +168,53 @@ test("notification retries use the recipient's current goal access", async (t) =
     assert.deepEqual(await delivered.json(), { emailStatus: "sent", emailError: null, emailAttempts: 2 });
     assert.equal(emailCalls.length, 1);
     assert.equal(emailCalls[0].to, email);
+
+    await t.test("a queued retry skips reservation and email when goal access is revoked", async () => {
+      notification = { ...failed };
+      emailCalls.length = 0;
+      const previousAccess = access;
+      const previousReservations = reservations;
+      const waiting = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      waitForSenderLock = async () => {
+        waiting.resolve();
+        await release.promise;
+      };
+      const delivery = retry();
+      try {
+        await Promise.race([
+          waiting.promise,
+          delivery.then(() => assert.fail("Retry completed before waiting for the sender lock")),
+        ]);
+        access = [];
+        release.resolve();
+        const response = await delivery;
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { emailStatus: "in_app_only", emailError: null, emailAttempts: 2 });
+        assert.equal(reservations, previousReservations);
+        assert.equal(emailCalls.length, 0);
+      } finally {
+        release.resolve();
+        waitForSenderLock = undefined;
+        access = previousAccess;
+      }
+    });
+
+    await t.test("a retry at sender capacity stays in-app", async () => {
+      const { SENDER_DAILY_LIMIT } = await import("../server/email-budget.ts");
+      notification = { ...failed };
+      emailCalls.length = 0;
+      senderCount = SENDER_DAILY_LIMIT;
+      try {
+        const response = await retry();
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { emailStatus: "in_app_only", emailError: null, emailAttempts: 2 });
+        assert.equal(notification.body, failed.body);
+        assert.equal(emailCalls.length, 0);
+      } finally {
+        senderCount = 0;
+      }
+    });
 
     await t.test("a goal retry remains retryable when the authorization lookup fails", async () => {
       notification = { ...failed };

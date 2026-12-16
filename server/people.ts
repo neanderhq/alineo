@@ -1,9 +1,13 @@
-import { and, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
 import { hasManagedEmail } from "./email";
+import {
+  INVITATION_EMAIL_ATTEMPT, PUBLIC_SENDER_DAILY_LIMIT, SENDER_DAILY_LIMIT, invitationEmailAttempt,
+  lockEmailSender, priorityInvitationWorkspaces, publicSenderAttempt, recentSenderAttempts,
+} from "./email-budget";
 import { canAcceptInvitation, renewInvitationToken } from "./invitation-token";
 import { sendInvitationEmail } from "./mailer";
-import { auditLogs, companies, companyMemberships, invitations, teamMemberships, teams, user } from "./schema";
+import { auditLogs, companyMemberships, invitations, teamMemberships, teams, user } from "./schema";
 
 export { createInvitationToken } from "./invitation-token";
 
@@ -136,11 +140,8 @@ export async function acceptInvitation(transaction: Transaction, invitation: typ
   return true;
 }
 
-const DELIVERY_ATTEMPT = "invitation_delivery_attempt";
 const WORKSPACE_DAILY_LIMIT = 100;
 const INVITER_DAILY_LIMIT = 150;
-const SENDER_DAILY_LIMIT = 300;
-const RESERVED_SENDER_CAPACITY = 30;
 
 export class InvitationRevokedError extends Error {}
 
@@ -176,36 +177,32 @@ export async function deliverInvitation(
     let limited = false;
     if (managed) {
       // Wait for workspace rows before reserving capacity on the shared sender.
-      await tx.execute(sql`select pg_advisory_xact_lock(781361075, 1)`);
+      await tx.execute(lockEmailSender);
       const recipient = invitation.email.trim().toLowerCase();
-      const configuredPriority = (process.env.ALINEO_PRIORITY_INVITATION_WORKSPACES ?? "").toLowerCase().split(",")
-        .map(value => value.trim()).filter(value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value));
-      const priorityWorkspaces = configuredPriority.length ? (await tx.select({ id: companies.id }).from(companies)
-        .where(inArray(companies.id, configuredPriority))).map(({ id }) => id) : [];
-      const priorityWorkspace = inArray(auditLogs.companyId, priorityWorkspaces);
+      const priorityWorkspaces = await priorityInvitationWorkspaces(tx);
       const { rows: [usage] } = await tx.execute<{
         recipient_recent: boolean; workspace_count: number; inviter_count: number; sender_count: number; public_count: number;
       }>(sql`
         select
           coalesce(bool_or(${auditLogs.details}->>'recipient' = ${recipient}
             and (${auditLogs.companyId} = ${companyId} or ${auditLogs.actorId} = ${inviter.id})
+            and ${invitationEmailAttempt}
             and ${auditLogs.createdAt} > statement_timestamp() - interval '1 minute'), false) as recipient_recent,
-          (count(*) filter (where ${auditLogs.companyId} = ${companyId}))::int as workspace_count,
-          (count(*) filter (where ${auditLogs.actorId} = ${inviter.id}))::int as inviter_count,
+          (count(*) filter (where ${auditLogs.companyId} = ${companyId} and ${invitationEmailAttempt}))::int as workspace_count,
+          (count(*) filter (where ${auditLogs.actorId} = ${inviter.id} and ${invitationEmailAttempt}))::int as inviter_count,
           count(*)::int as sender_count,
-          (count(*) filter (where not (${priorityWorkspace})))::int as public_count
+          (count(*) filter (where ${publicSenderAttempt(priorityWorkspaces)}))::int as public_count
         from ${auditLogs}
-        where ${auditLogs.action} = ${DELIVERY_ATTEMPT}
-          and ${auditLogs.createdAt} > statement_timestamp() - interval '24 hours'
+        where ${recentSenderAttempts}
       `);
       const publicLimitReached = !priorityWorkspaces.includes(companyId) &&
-        usage.public_count >= SENDER_DAILY_LIMIT - RESERVED_SENDER_CAPACITY;
+        usage.public_count >= PUBLIC_SENDER_DAILY_LIMIT;
       limited = usage.recipient_recent || usage.workspace_count >= WORKSPACE_DAILY_LIMIT ||
         usage.inviter_count >= INVITER_DAILY_LIMIT || usage.sender_count >= SENDER_DAILY_LIMIT || publicLimitReached;
       if (!limited) {
         // Count attempts even when the provider fails or its acknowledgement is lost.
         await tx.insert(auditLogs).values({
-          companyId, actorId: inviter.id, action: DELIVERY_ATTEMPT, entityType: "invitation", entityId: id,
+          companyId, actorId: inviter.id, action: INVITATION_EMAIL_ATTEMPT, entityType: "invitation", entityId: id,
           reason: "Reserved an invitation email delivery", details: { recipient }, createdAt: sql`statement_timestamp()`,
         });
       }
