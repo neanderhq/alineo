@@ -301,7 +301,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
         )}
 
         <Tabs value={tab} onValueChange={setTab}>
-          <div className="overflow-x-auto border-b">
+          <div className="border-b [&_[data-slot=tabs-list]]:h-auto [&_[data-slot=tabs-list]]:w-full [&_[data-slot=tabs-list]]:flex-wrap [&_[data-slot=tabs-list]]:justify-start [&_[data-slot=tabs-trigger]]:min-h-11">
             <TabsList variant="line" className="h-12 gap-3 sm:gap-7">
               <TabsTrigger value="members" className="px-4">Users</TabsTrigger>
               <TabsTrigger value="permissions" className="px-4">Permissions</TabsTrigger>
