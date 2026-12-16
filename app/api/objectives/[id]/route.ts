@@ -80,8 +80,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!canUpdateObjectivePrivacy(objective, viewer, facts, input, archiving)) {
         throw new InputError("Only the goal owner, managers and admins can change ownership, privacy or archive a goal.", 403);
       }
-      if (input.level === "company" && objective.level !== "company" && !hasRole(context.role, ["admin", "manager"])) {
-        throw new InputError("Only managers and admins can create company goals.", 403);
+      const level = input.level;
+      if ((level === "company" || level === "team") && level !== objective.level && !hasRole(context.role, ["admin", "manager"])) {
+        throw new InputError(`Only managers and admins can create ${level} goals.`, 403);
       }
 
       if (archiving) {

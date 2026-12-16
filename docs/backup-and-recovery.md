@@ -25,13 +25,15 @@ them. The portable export includes every committed batch check-in in ordinary
 history. Restoring the workspace clears its batch retry receipts.
 
 Identity Platform owns credentials. The restore revokes affected application
-sessions and writes a private handover identifying the restored profiles. On
-the original tenant, users can sign back in with their existing verified work
-addresses. For a fresh tenant, users create accounts and verify those same
-addresses before Alineo links the restored profile. Use the app's password
-recovery action for existing native credentials. Unrelated sessions are
-preserved. Native credential secrets and account bindings stay outside the
-portable JSON.
+sessions and writes a private handover identifying the restored profiles.
+Profiles with an existing managed identity binding can sign back in on the
+original tenant. For an unbound profile, the mailbox owner first verifies an
+account at the restored work address, then selects **Forgot password** and
+enters the emailed code on Alineo's reset page. Choosing a new password with
+that code links the managed identity and revokes its earlier provider and
+application sessions. Sign in again to regain the original workspace roles.
+Unrelated sessions are preserved. Native credential secrets and account
+bindings stay outside the portable JSON.
 
 Database restore changes run in a transaction. A SQL failure before commit rolls
 back business and identity changes and leaves the previous handover manifest
@@ -58,9 +60,9 @@ operator recovery plan.
    ```
 
 4. Review the utility's completion output and the private account handover.
-   Ask staff to sign in again with their verified work addresses. In a fresh
-   tenant, they need to create and verify their accounts first. Confirm that
-   affected sessions were revoked and restored users can open their workspace.
+   Ask staff to sign in again or complete the password recovery procedure for
+   an unbound profile. Confirm that affected sessions were revoked and
+   restored users can open their workspace.
 5. Check workspace memberships/roles, reporting lines, ACLs, IDs, records and
    effective progress/history. Verify unrelated accounts still work. Retain or
    securely dispose of backups/manifests according to your organization policy.
