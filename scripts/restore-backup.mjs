@@ -413,6 +413,7 @@ try {
 
   // 8. Restore Objectives (Pass 1: base objectives; Pass 2: parent alignment & copied goals)
   const objectives = backup.objectives || [];
+  const restoredObjectiveIds = [];
   const restoredArchivedObjectives = new Map();
   let objectivesRestored = 0;
   for (const obj of objectives) {
@@ -475,10 +476,24 @@ try {
         obj.createdAt || null, obj.updatedAt || null
       ]
     );
-    if (restoredGoal.archived_at && restoredGoal.company_id === obj.companyId) {
-      restoredArchivedObjectives.set(obj.id, obj.companyId);
+    if (restoredGoal.company_id === obj.companyId) {
+      restoredObjectiveIds.push(obj.id);
+      if (restoredGoal.archived_at) restoredArchivedObjectives.set(obj.id, obj.companyId);
     }
     objectivesRestored++;
+  }
+
+  // Replacing a goal's archive state invalidates its old cascade flags.
+  // The child import below reinstates provenance for rows in the backup.
+  if (restoredObjectiveIds.length) {
+    await client.query(`
+      UPDATE key_results AS result
+      SET archived_with_objective = false
+      FROM objectives AS goal
+      WHERE goal.id = ANY($1::uuid[])
+        AND result.objective_id = goal.id AND result.company_id = goal.company_id
+        AND result.archived_with_objective
+    `, [restoredObjectiveIds]);
   }
 
   // Pass 2: Parent objective linking & Copied objective references

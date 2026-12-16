@@ -7,13 +7,13 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
   backup_audit jsonb DEFAULT NULL
 ) RETURNS void LANGUAGE sql AS $$
   WITH archive_events AS NOT MATERIALIZED (
-    SELECT company_id, entity_type, entity_id, action, created_at
+    SELECT id, company_id, entity_type, entity_id, action, created_at
     FROM audit_logs
     WHERE backup_audit IS NULL
     UNION ALL
-    SELECT "companyId", "entityType", "entityId", action, "createdAt"
+    SELECT id, "companyId", "entityType", "entityId", action, "createdAt"
     FROM jsonb_to_recordset(backup_audit) AS event(
-      "companyId" uuid, "entityType" varchar, "entityId" text, action varchar, "createdAt" timestamptz
+      id uuid, "companyId" uuid, "entityType" varchar, "entityId" text, action varchar, "createdAt" timestamptz
     )
   )
   UPDATE key_results AS result
@@ -23,9 +23,10 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
     AND result.company_id = goal.company_id
     AND (result_ids IS NULL OR result.id = ANY(result_ids))
     AND result.archived_at <= goal.archived_at
-    -- Audit times mark transaction starts. Even a later restore start cannot
-    -- establish that a standalone archive wrote before the restore. Keep
-    -- plausible standalone archives on the explicit result-restore path.
+    -- An explicit result restore locks an archived result under an active
+    -- goal. Legacy goal restore cleared every child, so that archived row
+    -- needed a standalone archive. Only pair the events when there is a
+    -- single plausible standalone archive and the starts are distinct.
     AND NOT EXISTS (
       SELECT 1 FROM archive_events AS standalone
       WHERE standalone.company_id = result.company_id
@@ -34,6 +35,28 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
         AND standalone.action = 'key_result_archived'
         AND (standalone.created_at IS NULL
           OR standalone.created_at < result.archived_at + interval '1 millisecond')
+        AND NOT (
+          standalone.created_at IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM archive_events AS reopened
+            WHERE reopened.company_id = standalone.company_id
+              AND reopened.entity_type = standalone.entity_type
+              AND reopened.entity_id = standalone.entity_id
+              AND reopened.action = 'key_result_restored'
+              AND reopened.created_at >= date_trunc('milliseconds', standalone.created_at) + interval '1 millisecond'
+              AND reopened.created_at < result.archived_at
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM archive_events AS other
+            WHERE other.company_id = standalone.company_id
+              AND other.entity_type = standalone.entity_type
+              AND other.entity_id = standalone.entity_id
+              AND other.action = standalone.action
+              AND other.id <> standalone.id
+              AND (other.created_at IS NULL
+                OR other.created_at < result.archived_at + interval '1 millisecond')
+          )
+        )
     )
     AND EXISTS (
       SELECT 1 FROM archive_events AS first_archive
@@ -44,19 +67,9 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
         -- Audit timestamps come from PostgreSQL's transaction start. The
         -- application's archive timestamps have millisecond precision.
         AND first_archive.created_at < result.archived_at + interval '1 millisecond'
-        AND NOT EXISTS (
-          SELECT 1 FROM archive_events AS reopened
-          WHERE reopened.company_id = first_archive.company_id
-            AND reopened.entity_type = first_archive.entity_type
-            AND reopened.entity_id = first_archive.entity_id
-            AND reopened.action = 'objective_restored'
-            -- A legacy import could retain audit events newer than the saved
-            -- goal. Those events cannot delimit its stored archive period.
-            AND (reopened.created_at IS NULL OR (
-              reopened.created_at >= date_trunc('milliseconds', first_archive.created_at)
-              AND reopened.created_at < goal.archived_at + interval '1 millisecond'
-            ))
-        )
+        -- Matching writes can follow a restore that started after the
+        -- archive transaction. Different write times need retry evidence
+        -- from the current archive period.
         AND (
           result.archived_at = goal.archived_at
           OR EXISTS (
@@ -68,8 +81,22 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
               AND retry.entity_type = first_archive.entity_type
               AND retry.entity_id = first_archive.entity_id
               AND retry.action = first_archive.action
-              AND retry.created_at >= date_trunc('milliseconds', first_archive.created_at) + interval '1 millisecond'
+              AND retry.id <> first_archive.id
+              AND retry.created_at >= first_archive.created_at
               AND retry.created_at < goal.archived_at + interval '1 millisecond'
+              AND NOT EXISTS (
+                SELECT 1 FROM archive_events AS reopened
+                WHERE reopened.company_id = first_archive.company_id
+                  AND reopened.entity_type = first_archive.entity_type
+                  AND reopened.entity_id = first_archive.entity_id
+                  AND reopened.action = 'objective_restored'
+                  -- An earlier backup import may have retained newer audit
+                  -- events unrelated to the currently stored archive.
+                  AND (reopened.created_at IS NULL OR (
+                    reopened.created_at >= date_trunc('milliseconds', first_archive.created_at)
+                    AND reopened.created_at < goal.archived_at + interval '1 millisecond'
+                  ))
+              )
           )
         )
     );
