@@ -23,10 +23,11 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
     AND result.company_id = goal.company_id
     AND (result_ids IS NULL OR result.id = ANY(result_ids))
     AND result.archived_at <= goal.archived_at
-    -- An explicit result restore locks an archived result under an active
-    -- goal. Legacy goal restore cleared every child, so that archived row
-    -- needed a standalone archive. Only pair the events when there is a
-    -- single plausible standalone archive and the starts are distinct.
+    -- A legacy import could leave a cascade-archived child under an active
+    -- goal. An explicit restore proves the child was archived, but does not
+    -- identify the archive it cleared. Pair it with a sole standalone event
+    -- only if the one recorded goal archive accounts for the matching current
+    -- stamps and no earlier goal archive could explain the restored row.
     AND NOT EXISTS (
       SELECT 1 FROM archive_events AS standalone
       WHERE standalone.company_id = result.company_id
@@ -37,6 +38,7 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
           OR standalone.created_at < result.archived_at + interval '1 millisecond')
         AND NOT (
           standalone.created_at IS NOT NULL
+          AND result.archived_at = goal.archived_at
           AND EXISTS (
             SELECT 1 FROM archive_events AS reopened
             WHERE reopened.company_id = standalone.company_id
@@ -45,6 +47,17 @@ CREATE FUNCTION backfill_legacy_key_result_archives(
               AND reopened.action = 'key_result_restored'
               AND reopened.created_at >= date_trunc('milliseconds', standalone.created_at) + interval '1 millisecond'
               AND reopened.created_at < result.archived_at
+              AND (
+                SELECT count(*) = 1
+                  AND count(*) FILTER (WHERE goal_archive.created_at > reopened.created_at) = 1
+                FROM archive_events AS goal_archive
+                WHERE goal_archive.company_id = goal.company_id
+                  AND goal_archive.entity_type = 'objective'
+                  AND goal_archive.entity_id = goal.id::text
+                  AND goal_archive.action = 'objective_archived'
+                  AND (goal_archive.created_at IS NULL
+                    OR goal_archive.created_at < goal.archived_at + interval '1 millisecond')
+              )
           )
           AND NOT EXISTS (
             SELECT 1 FROM archive_events AS other

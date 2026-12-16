@@ -148,6 +148,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     for (const result of legacy.keyResults) delete result.archivedWithObjective;
     const goalId = randomUUID();
     const concurrentGoalId = randomUUID();
+    const reopenedGoalId = randomUUID();
     const companyId = backup.company.id;
     const cycleId = backup.cycles.find(cycle => cycle.status === 'open' && !cycle.archivedAt).id;
     const priorRestore = '2026-01-09T00:00:00.000Z';
@@ -165,6 +166,10 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       id: concurrentGoalId, companyId, cycleId, title: 'Legacy goal archived after a concurrent restore',
       level: 'individual', ownerId: admin.userId, createdBy: admin.userId, visibility: 'restricted', archivedAt: retry,
     });
+    legacy.objectives.push({
+      id: reopenedGoalId, companyId, cycleId, title: 'Legacy goal with a previously reopened result',
+      level: 'individual', ownerId: admin.userId, createdBy: admin.userId, visibility: 'restricted', archivedAt: retry,
+    });
     function addResult(title, archivedAt, progress, provenance, objectiveId = goalId) {
       const result = { id: randomUUID(), companyId, objectiveId, title, archivedAt, progress };
       if (provenance !== undefined) result.archivedWithObjective = provenance;
@@ -177,7 +182,8 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
         actorId: admin.userId, reason: 'Fictional legacy history', createdAt,
       });
     }
-    const reopened = addResult('Previously reopened result', first, 40);
+    const reopened = addResult('Previously reopened result', retry, 30, undefined, reopenedGoalId);
+    const retained = addResult('Standalone archive with a retained cascade in its history', retry, 100);
     const reopenedWithGoal = addResult('Result reopened by an earlier goal restore', first, 30);
     const cascaded = addResult('Result from first goal archive', first, 20);
     const matched = addResult('Result with the final archive timestamp', retry, 30);
@@ -189,6 +195,12 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     const concurrentStandalone = addResult('Standalone archive with matching write timestamp', retry, 100, undefined, concurrentGoalId);
     event('key_result', reopened, 'key_result_archived', '2026-01-07T00:00:00.000Z');
     event('key_result', reopened, 'key_result_restored', '2026-01-09T12:00:00.000Z');
+    event('objective', reopenedGoalId, 'objective_archived', retryStarted);
+    // The explicit restore could have cleared a cascade left under an active
+    // goal by an old import. Preserve the standalone archive in that case,
+    // even with the same stored timestamp as the current goal archive.
+    event('key_result', retained, 'key_result_archived', '2026-01-09T11:59:59.999Z');
+    event('key_result', retained, 'key_result_restored', '2026-01-09T12:00:00.000Z');
     event('key_result', reopenedWithGoal, 'key_result_archived', '2026-01-07T00:00:00.000Z');
     event('key_result', tiedRestore, 'key_result_archived', priorRestore);
     // The standalone archive started before the restore, but could have
@@ -205,13 +217,13 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     event('objective', concurrentGoalId, 'objective_archived', archiveStarted);
     event('objective', concurrentGoalId, 'objective_restored', first);
     event('key_result', concurrentStandalone, 'key_result_archived', retry);
-    const restoredIds = [cascaded, matched, reopened];
-    const archivedIds = [standalone, ambiguous, tiedRestore, overlapping, reopenedWithGoal];
+    const restoredIds = [cascaded, matched];
+    const archivedIds = [standalone, ambiguous, tiedRestore, overlapping, reopenedWithGoal, retained];
     for (const keyResultId of [...archivedIds, concurrentStandalone]) {
       legacy.keyResultEditors.push({ id: randomUUID(), companyId, keyResultId, userId: member.userId });
     }
 
-    async function assertSelectiveRestore(label, targetGoalId, expectedRestored, expectedArchived) {
+    async function assertSelectiveRestore(label, targetGoalId, expectedRestored, expectedArchived, expectedProgress) {
       const manager = await signIn(admin.email, password);
       const editor = await signIn(member.email, password);
       try {
@@ -222,7 +234,7 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
         for (const id of expectedRestored) assert.equal(byId.get(id), null, label + ' restores a cascade result');
         for (const id of expectedArchived) assert.ok(byId.get(id), label + ' preserves an independent or ambiguous archive');
         const { rows: [goal] } = await db.query('SELECT progress FROM objectives WHERE id=$1', [targetGoalId]);
-        assert.equal(Number(goal.progress), 30, label + ' rolls up only active results');
+        assert.equal(Number(goal.progress), expectedProgress, label + ' rolls up only active results');
         const workspace = await editor.get('/api/workspace');
         assert.equal(workspace.status(), 200);
         assert.ok(!(await workspace.json()).cycles.some(cycle => cycle.objectives.some(goal => goal.id === targetGoalId)),
@@ -256,8 +268,9 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
       await db.query('ROLLBACK');
       throw error;
     }
-    await assertSelectiveRestore('Legacy migration', goalId, restoredIds, archivedIds);
-    await assertSelectiveRestore('Legacy migration with concurrent restore', concurrentGoalId, [concurrentCascade], [concurrentStandalone]);
+    await assertSelectiveRestore('Legacy migration', goalId, restoredIds, archivedIds, 25);
+    await assertSelectiveRestore('Legacy migration with concurrent restore', concurrentGoalId, [concurrentCascade], [concurrentStandalone], 30);
+    await assertSelectiveRestore('Legacy migration with explicit restore', reopenedGoalId, [reopened], [], 30);
 
     // Archive a destination-only child with the current goal. Importing an
     // earlier goal snapshot must prevent that child from joining its cascade.
@@ -278,14 +291,15 @@ export async function verifyRecovery({ backup, directory, sourceRoot, databaseUr
     }
 
     // Import uses the backup's history and preserves its explicit flags.
-    const explicitTrue = addResult('Explicit cascade flag', '2026-01-06T00:00:00.000Z', 30, true);
+    const explicitTrue = addResult('Explicit cascade flag', '2026-01-06T00:00:00.000Z', 25, true);
     const explicitFalse = addResult('Explicit standalone flag', retry, 100, false);
     const legacyFixture = join(directory, 'legacy-archive-backup.json');
     await writeFile(legacyFixture, JSON.stringify(legacy), { mode: 0o600 });
     await restore(legacyFixture);
     await assertSelectiveRestore('Legacy backup recovery', goalId, [...restoredIds, explicitTrue],
-      [...archivedIds, explicitFalse, destinationOnly]);
-    await assertSelectiveRestore('Legacy backup with concurrent restore', concurrentGoalId, [concurrentCascade], [concurrentStandalone]);
+      [...archivedIds, explicitFalse, destinationOnly], 25);
+    await assertSelectiveRestore('Legacy backup with concurrent restore', concurrentGoalId, [concurrentCascade], [concurrentStandalone], 30);
+    await assertSelectiveRestore('Legacy backup with explicit restore', reopenedGoalId, [reopened], [], 30);
   }
   try {
     await run(process.execPath,[join(sourceRoot,'.neander/migrate.mjs')],{cwd:sourceRoot,env});
