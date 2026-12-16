@@ -330,3 +330,33 @@
 .auth-hint { font-size: 12px; color: var(--muted-foreground); }
 .auth-secondary { display: grid; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
 .auth-footer { margin: 0; text-align: center; font-size: 12px; color: var(--muted-foreground); }
+
+/* Account form resilience for long addresses and narrow screens. */
+.auth-card :where(form, fieldset, [role="alert"], [role="status"], p, h1, label) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.auth-card :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .auth-card :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, select) {
+    min-height: 44px;
+    font-size: 16px;
+    max-width: 100%;
+  }
+  .auth-card :is(button, a):not([aria-label]) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 44px;
+  }
+  .auth-card a:not([aria-label]):not([data-slot="button"]) {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .auth-label-row { flex-wrap: wrap; row-gap: 4px; }
+}

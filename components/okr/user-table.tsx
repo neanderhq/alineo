@@ -65,7 +65,7 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-sm text-muted-foreground" role="status">
-        <span>{loading ? "Loading users…" : `${filtered.length} users · ${selected.length} selected`}</span>
+        <span>{loading ? "Loading users…" : `${filtered.length} ${filtered.length === 1 ? "user" : "users"} · ${selected.length} selected`}</span>
         {selection.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelection([])}>Clear selection</Button>}
         <span className="text-xs">Export includes {selected.length ? "selected users only" : "all filtered users"}. Changing filters clears selection.</span>
       </div>
