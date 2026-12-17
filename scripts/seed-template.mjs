@@ -1,6 +1,7 @@
 // Explicit, fictional initialization. Never called from application requests.
 import { Client } from 'pg';
 import { randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
 export const COMPANY = 'a11e0000-0000-4000-8000-000000000001';
 export const CYCLE = 'b11e0000-0000-4000-8000-000000000001';
 export const TEAM = 'e11e0000-0000-4000-8000-000000000001';
@@ -9,6 +10,12 @@ export const TEAM_GOAL = 'c11e0000-0000-4000-8000-000000000002';
 export const PRIVATE_GOAL = 'c11e0000-0000-4000-8000-000000000003';
 export const PRIVATE_KR = 'd11e0000-0000-4000-8000-000000000004';
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
+const [seedDate] = process.argv.slice(2);
+const now = seedDate === undefined ? new Date() : new Date(seedDate + 'T12:00:00Z');
+if (seedDate !== undefined) {
+  assert.ok(Number.isFinite(now.getTime()) && now.toISOString().slice(0, 10) === seedDate,
+    'Use a valid YYYY-MM-DD for the seed date');
+}
 const db = new Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 try {
@@ -32,7 +39,7 @@ try {
     await db.query("UPDATE company_memberships SET manager_id='alineo-demo-manager' WHERE user_id='alineo-demo-member' AND company_id=$1",[COMPANY]);
     await db.query("INSERT INTO teams (id,company_id,name,description,lead_user_id) VALUES ($1,$2,'Product','A fictional product team.','alineo-demo-manager')",[TEAM,COMPANY]);
     await db.query("INSERT INTO team_memberships (company_id,team_id,user_id,is_lead) VALUES ($1,$2,'alineo-demo-manager',true),($1,$2,'alineo-demo-member',false)",[COMPANY,TEAM]);
-    const now = new Date(), year = now.getUTCFullYear(), quarter = Math.floor(now.getUTCMonth()/3);
+    const year = now.getUTCFullYear(), quarter = Math.floor(now.getUTCMonth()/3);
     const start = new Date(Date.UTC(year,quarter*3,1)).toISOString().slice(0,10);
     const end = new Date(Date.UTC(year,quarter*3+3,0)).toISOString().slice(0,10), today = now.toISOString().slice(0,10);
     await db.query("INSERT INTO okr_cycles (id,company_id,name,start_date,end_date,status,created_by) VALUES ($1,$2,$3,$4,$5,'open','alineo-demo-admin')",[CYCLE,COMPANY,`Q${quarter+1} ${year}`,start,end]);

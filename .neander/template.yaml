@@ -28,7 +28,7 @@ included:
   - PostgreSQL migrations and Neander-managed identity, email and scheduling
   - Fictional staff, cycle, objectives and key-result history
   - Operator backup/recovery tools and configuration guide
-thumbnail: .neander/thumbnail.png
+thumbnail: .neander/screenshots/cover.png
 screenshots:
   - .neander/screenshots/check-in-queue.png
   - .neander/screenshots/saved-report-view.png

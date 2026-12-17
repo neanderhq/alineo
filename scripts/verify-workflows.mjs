@@ -28,15 +28,15 @@ async function json(response, status = 200) {
   return response.json();
 }
 
-function dateFromToday(days) {
-  const date = new Date();
+function dateFromToday(days, reference = Date.now()) {
+  const date = new Date(reference);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
 
-async function createCycle(admin, name) {
+async function createCycle(admin, name, reference) {
   const { cycle } = await json(await admin.post(api.cycles, {
-    data: { name, startDate: dateFromToday(-20), endDate: dateFromToday(20), checkInCadence: 'weekly' },
+    data: { name, startDate: dateFromToday(-20, reference), endDate: dateFromToday(20, reference), checkInCadence: 'weekly' },
   }), 201);
   return (await json(await admin.patch(api.cycles, { data: { id: cycle.id, version: cycle.version } }))).cycle;
 }
@@ -290,6 +290,99 @@ async function capture(page, name) {
   await page.screenshot({ path: join(directory, name + '.png'), animations: 'disabled' });
 }
 
+export async function signInToDemoHome(page, origin, password) {
+  await page.goto(origin);
+  assert.match(await page.title(), /Alineo/i);
+  await page.getByLabel('Email address', { exact: true }).fill('admin@alineo.test');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor();
+  await page.getByText('Alineo Demo · Alineo workspace', { exact: true }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function openQueue(page, origin, cycle, first) {
+  await page.goto(origin + '/dashboard/check-in-queue');
+  await select(page, 'Queue cycle', cycle.name);
+  const review = page.getByRole('button', { name: 'Review ' + first.title, exact: true });
+  await review.waitFor();
+  return review;
+}
+
+async function openReportView(page, origin, cycle) {
+  await page.goto(origin + '/dashboard/reports');
+  await select(page, 'Report cycle', cycle.name);
+  await page.getByRole('link', { name: 'Export OKRs', exact: true })
+    .and(page.locator(`[href*="cycleId=${cycle.id}"]`)).waitFor();
+  const save = page.getByRole('button', { name: 'Save as new view', exact: true });
+  await save.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Save report view', exact: true });
+  return { save, dialog };
+}
+
+async function openBatchDraft(page, origin, cycle, first, binary, phone = false) {
+  await page.goto(origin + '/dashboard/goals');
+  if (phone) await phoneFits(page);
+  await page.getByRole('link', { name: 'Batch check-ins', exact: true }).press('Enter');
+  await select(page, 'Batch cycle', cycle.name);
+  assert.equal(await page.getByRole('checkbox', { name: 'Include Validate central controls', exact: true }).count(), 0);
+  await page.getByRole('checkbox', { name: 'Include ' + first.title, exact: true }).press('Space');
+  await page.getByRole('checkbox', { name: 'Include ' + binary.title, exact: true }).press('Space');
+  const value = page.getByRole('spinbutton', { name: 'Value for ' + first.title, exact: true });
+  await value.fill(phone ? '74' : '70');
+  await select(page, 'Confidence for ' + first.title, 'At risk');
+  await select(page, 'Value for ' + binary.title, 'Yes');
+  const previewButton = page.getByRole('button', { name: 'Preview batch', exact: true });
+  if (phone) await phoneFits(page);
+  await page.evaluate(() => scrollTo(0, 0));
+  return { value, previewButton };
+}
+
+export async function captureGalleryWorkflows({ origin, admin, managerPage, memberPage, member, db, date, capture }) {
+  const cycle = await createCycle(admin, title.cycle, date.getTime());
+  const goal = await createGoal(member, cycle.id, title.goal);
+  const first = await createResult(member, goal.id, title.first);
+  const binary = await createResult(member, goal.id, title.binary, { metricType: 'binary', target: 1, ownerId: null, current: 1 });
+  const healthy = await createResult(member, goal.id, title.healthy);
+  await createResult(member, goal.id, 'Complete launch practice', { current: 100 });
+  const adminGoal = await createGoal(admin, cycle.id, 'Check central controls');
+  await createResult(admin, adminGoal.id, 'Validate central controls');
+  // The create-result route dates its initial ledger entries using the running app clock.
+  // Put that initial history before the two fixed check-ins in this disposable cycle.
+  await db.query('UPDATE kr_check_ins SET effective_date=$1 WHERE cycle_id=$2', [
+    dateFromToday(-1, date.getTime()), cycle.id,
+  ]);
+  await db.query(`UPDATE key_results SET last_effective_date=$1
+    WHERE objective_id IN (SELECT id FROM objectives WHERE cycle_id=$2)`, [
+    dateFromToday(-1, date.getTime()), cycle.id,
+  ]);
+  const effectiveDate = date.toISOString().slice(0, 10);
+  await checkIn(member, first, 65, 'at_risk', effectiveDate);
+  await checkIn(member, healthy, 20, 'on_track', effectiveDate);
+  // Keep the two freshness categories stable while the real auth and server clocks run.
+  await db.query("UPDATE key_results SET last_check_in_at=now()-interval '16 days' WHERE id=$1", [healthy.id]);
+
+  await openQueue(managerPage, origin, cycle, first);
+  await managerPage.getByText('Casey Rivera', { exact: true }).waitFor();
+  await managerPage.getByRole('button', { name: 'Review ' + healthy.title, exact: true }).waitFor();
+  await managerPage.getByText('At risk', { exact: true }).waitFor();
+  await managerPage.getByText('Check-in overdue', { exact: true }).waitFor();
+  await capture(managerPage, 'check-in-queue');
+
+  const { dialog } = await openReportView(memberPage, origin, cycle);
+  const viewName = dialog.getByLabel('View name', { exact: true });
+  await viewName.fill('Weekly launch progress');
+  assert.equal(await viewName.inputValue(), 'Weekly launch progress');
+  await capture(memberPage, 'saved-report-view');
+
+  const { previewButton, value } = await openBatchDraft(memberPage, origin, cycle, first, binary);
+  await previewButton.waitFor();
+  await memberPage.getByText('2 of 20 selected', { exact: true }).waitFor();
+  assert.equal(await memberPage.getByLabel('Effective date', { exact: true }).inputValue(), effectiveDate);
+  assert.equal(await value.inputValue(), '70');
+  await capture(memberPage, 'batch-check-ins');
+}
+
 async function verifyBrowser({ browser, origin, manager, member, cycle, first, binary }) {
   for (const width of [1440, 375]) {
     const phone = width === 375;
@@ -299,10 +392,7 @@ async function verifyBrowser({ browser, origin, manager, member, cycle, first, b
     const managerContext = await browser.newContext({ storageState: await manager.storageState(), viewport });
     try {
       const page = await managerContext.newPage();
-      await page.goto(origin + '/dashboard/check-in-queue');
-      await select(page, 'Queue cycle', cycle.name);
-      const review = page.getByRole('button', { name: 'Review ' + first.title, exact: true });
-      await review.waitFor();
+      const review = await openQueue(page, origin, cycle, first);
       await capture(page, prefix + 'queue');
       await review.press('Enter');
       const dialog = page.getByRole('dialog', { name: first.title, exact: true });
@@ -326,11 +416,7 @@ async function verifyBrowser({ browser, origin, manager, member, cycle, first, b
     const memberContext = await browser.newContext({ storageState: await member.storageState(), viewport });
     try {
       const page = await memberContext.newPage();
-      await page.goto(origin + '/dashboard/reports');
-      await select(page, 'Report cycle', cycle.name);
-      const save = page.getByRole('button', { name: 'Save as new view', exact: true });
-      await save.press('Enter');
-      const saveDialog = page.getByRole('dialog', { name: 'Save report view', exact: true });
+      const { save, dialog: saveDialog } = await openReportView(page, origin, cycle);
       const viewName = phone ? 'Launch progress on mobile' : 'Weekly launch progress';
       await saveDialog.getByRole('button', { name: 'Save view', exact: true }).press('Enter');
       await saveDialog.getByRole('alert').getByText('Enter a view name.', { exact: true }).waitFor();
@@ -358,21 +444,7 @@ async function verifyBrowser({ browser, origin, manager, member, cycle, first, b
         await page.getByRole('link', { name: 'Export OKRs', exact: true }).waitFor();
       }
 
-      await page.goto(origin + '/dashboard/goals');
-      const entryPoint = page.getByRole('link', { name: 'Batch check-ins', exact: true });
-      if (phone) await phoneFits(page);
-      await entryPoint.press('Enter');
-      await select(page, 'Batch cycle', cycle.name);
-      assert.equal(await page.getByRole('checkbox', { name: 'Include Validate central controls', exact: true }).count(), 0);
-      await page.getByRole('checkbox', { name: 'Include ' + first.title, exact: true }).press('Space');
-      await page.getByRole('checkbox', { name: 'Include ' + binary.title, exact: true }).press('Space');
-      const value = page.getByRole('spinbutton', { name: 'Value for ' + first.title, exact: true });
-      await value.fill(phone ? '74' : '70');
-      await select(page, 'Confidence for ' + first.title, 'At risk');
-      await select(page, 'Value for ' + binary.title, 'Yes');
-      const previewButton = page.getByRole('button', { name: 'Preview batch', exact: true });
-      if (phone) await phoneFits(page);
-      await page.evaluate(() => scrollTo(0, 0));
+      const { value, previewButton } = await openBatchDraft(page, origin, cycle, first, binary, phone);
       await capture(page, prefix + 'batch');
       await previewButton.press('Enter');
       const batchDialog = page.getByRole('dialog', { name: 'Preview batch check-ins', exact: true });

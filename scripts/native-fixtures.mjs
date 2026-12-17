@@ -120,7 +120,7 @@ export async function expireFixtureInvitationCooldown(db, invitationId) {
   assert.ok(result.rowCount, "The fixture invitation reserved a delivery attempt");
 }
 
-export async function startNativeFixtures() {
+export async function startNativeFixtures(baseEnvironment = process.env) {
   const directory = await mkdtemp(join(tmpdir(), 'alineo-native-'));
   const authPort = await unusedPort(), hubPort = await unusedPort(), loggingPort = await unusedPort();
   const projectId = 'demo-alineo-' + randomUUID().slice(0, 8);
@@ -130,7 +130,7 @@ export async function startNativeFixtures() {
     logging:{host:'127.0.0.1',port:loggingPort},ui:{enabled:false},singleProjectMode:true,
   }}));
   const child=spawn(process.execPath,[require.resolve('firebase-tools/lib/bin/firebase.js'),'emulators:start','--only','auth','--project',projectId,'--config',path],{
-    cwd:directory,env:{...process.env,CI:'true',FIREBASE_CLI_DISABLE_UPDATE_CHECK:'true'},stdio:['ignore','pipe','pipe'],
+    cwd:directory,env:{...baseEnvironment,CI:'true',FIREBASE_CLI_DISABLE_UPDATE_CHECK:'true'},stdio:['ignore','pipe','pipe'],
   });
   let startupOutput='';
   const appendOutput=chunk => { startupOutput=(startupOutput+chunk).slice(-1800); };

@@ -11,6 +11,7 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build && node .neander/prepare-standalone.mjs",
     "start": "node .next/standalone/server.js",
+    "gallery": "node scripts/gallery.mjs",
     "check": "next typegen && tsc --noEmit --incremental false",
     "check:archive-restore": "node --env-file=.env.local --experimental-transform-types --import ./scripts/register-loader.mjs scripts/archive-restore.check.mts",
     "db:generate": "drizzle-kit generate",
