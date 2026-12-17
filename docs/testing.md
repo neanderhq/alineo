@@ -54,3 +54,19 @@ Store reports/browser captures outside source or in ignored `.cache/`. Only
 sanitized, deliberately reviewed screenshots belong in the committed gallery.
 Scanners cannot prove absence of vulnerabilities. Local checks do not certify
 managed Neon rollout, external email delivery or a live customer deployment.
+
+## Template gallery
+
+Run `pnpm gallery` from a clean checkout with the locked dependencies,
+Playwright Chromium and the PostgreSQL server tools (`pg_config`, `initdb` and
+`pg_ctl`) already available. The command builds and starts the loopback app,
+migrates its own temporary database, and signs in as fictional seed users with
+the local Auth emulator. It generates the Home cover, check-in queue, saved
+report view and batch check-ins at 1440 × 960 in `.neander/screenshots/`.
+The app, database and fixtures are shut down on exit.
+
+The **Deterministic gallery** job captures the candidate twice in clean copies,
+compares the PNGs, and uploads the four captures. Review them at full size and
+commit the hosted PNGs on the same app PR before clearance. The release runner
+replays the exact revision, compares decoded pixels with the committed captures,
+and checks the public assets before changing the serving registration.
