@@ -1,7 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse, readJson } from "@/server/api-utils";
-import { enableManagedSweep, scheduleToken, sweepToken } from "@/server/reminder-scheduling";
+import {
+  companySweepToken, enableManagedSweep, isCompanyId, scheduleCompanySweep, scheduleToken, sweepToken,
+} from "@/server/reminder-scheduling";
 import { runReminderSweep } from "@/server/reminders";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +17,9 @@ function bearerMatches(request: Request, secret: string | null) {
 }
 
 /**
- * Creates due reminders. The declared managed scheduler function calls this route
- * (all companies); an admin can also run it from the Cycles page for their own company.
+ * Creates due reminders. The declared managed scheduler function calls this route for all
+ * companies, or for one company when a workspace admin scheduled that run. An admin can also run
+ * it directly from the Cycles page for their own company.
  */
 export async function POST(request: Request) {
   if (bearerMatches(request, scheduleToken())) {
@@ -30,11 +33,23 @@ export async function POST(request: Request) {
   if (bearerMatches(request, sweepToken())) {
     return NextResponse.json(await runReminderSweep(null));
   }
+  const company = new URL(request.url).searchParams.get("company");
+  if (isCompanyId(company) && bearerMatches(request, companySweepToken(company))) {
+    return NextResponse.json(await runReminderSweep(company));
+  }
   const context = await contextOr401(request);
   if (isResponse(context)) return context;
   if (context.role !== "admin") return errorResponse("Only admins can run reminders.", 403);
-  if ((await readJson(request))?.enableDaily === true) {
+  const body = await readJson(request);
+  if (body?.enableDaily === true) {
     return errorResponse("Only deployment operators can enable daily reminders.", 403);
+  }
+  if (body?.scheduleSweep === true) {
+    // One run for this workspace only, through the managed Scheduler and the declared function.
+    const scheduled = await scheduleCompanySweep(context.companyId);
+    if (scheduled.status === "unavailable") return errorResponse("Managed scheduling is still being provisioned.", 503);
+    if (scheduled.status === "failed") return errorResponse("Could not schedule reminders. Try again.", 502);
+    return NextResponse.json(scheduled);
   }
   return NextResponse.json(await runReminderSweep(context.companyId));
 }
