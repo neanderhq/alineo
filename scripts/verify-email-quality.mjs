@@ -167,6 +167,15 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
   assert.equal((await setupSchedule.json()).status,'enabled');
   assert.equal((await enableFixtureSchedule(origin)).status,200);
   assert.equal(fixtures.schedules.size,existingSchedules,'Operator retries update the same schedule');
+
+  const scheduled = await json(await send(admin, '/api/reminders/sweep', { scheduleSweep: true }), 200);
+  assert.equal(scheduled.status, 'scheduled');
+  const workspaceSchedules = [...fixtures.schedules.values()].filter(item => item.ActionAfterCompletion === 'DELETE');
+  assert.equal(workspaceSchedules.length, 1, 'The built runtime creates one workspace schedule');
+  const [workspaceSchedule] = workspaceSchedules;
+  assert.equal(workspaceSchedule.ScheduleExpression, `at(${scheduled.at.slice(0, 19)})`);
+  assert.equal(JSON.parse(workspaceSchedule.Target.Input).company, companyId);
+
   const { token } = JSON.parse(schedule.Target.Input);
   const sweep = () => admin.post('/api/reminders/sweep', { headers:{ authorization:'Bearer '+token } });
   await json(await sweep(), 200);
