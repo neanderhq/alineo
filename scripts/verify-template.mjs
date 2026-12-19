@@ -57,7 +57,7 @@ async function main(){
       await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});
     }
   }
-  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12),priorityWorkspace=''){
+  async function start(connection,address,name='alineo-check-'+randomUUID().slice(0,12),priorityWorkspace='',managedScheduler=false){
     const runtimeUrl=new URL(connection);
     if(!standalone&&process.platform==='darwin') runtimeUrl.hostname='host.docker.internal';
     const environment={
@@ -65,18 +65,33 @@ async function main(){
       DATABASE_URL:runtimeUrl.href, ALINEO_APP_URL:address,
       ALINEO_PRIORITY_INVITATION_WORKSPACES:priorityWorkspace,
     };
+    const inheritedEnvironment = { ...process.env };
+    const schedulerPreload = join(root, 'scripts', 'fixture-managed-scheduler.cjs');
+    if (managedScheduler) {
+      for (const key of Object.keys(inheritedEnvironment)) {
+        if (key.startsWith('AWS_') || key === 'NODE_OPTIONS') delete inheritedEnvironment[key];
+      }
+      delete environment.AWS_ACCESS_KEY_ID;
+      delete environment.AWS_SECRET_ACCESS_KEY;
+      environment.AWS_EC2_METADATA_DISABLED = 'true';
+      environment.AWS_CONFIG_FILE = '/dev/null';
+      environment.AWS_SHARED_CREDENTIALS_FILE = '/dev/null';
+    }
     const port=new URL(address).port||80;
     if(standalone){
       const log=await open(join(directory,name+'.log'),'a',0o600);
-      const child=spawn(process.execPath,['.next/standalone/server.js'],{
-        cwd:root,env:{...process.env,...environment,PORT:String(port),HOSTNAME:'127.0.0.1'},stdio:['ignore',log.fd,log.fd],
+      const preload = managedScheduler ? ['--require', schedulerPreload] : [];
+      const child=spawn(process.execPath,[...preload,'.next/standalone/server.js'],{
+        cwd:root,env:{...inheritedEnvironment,...environment,PORT:String(port),HOSTNAME:'127.0.0.1'},stdio:['ignore',log.fd,log.fd],
       });
       runtimes.set(name,{child,log});
     }else{
       const bundle=join(directory,name+'.env');
+      const preload = managedScheduler ? ['--mount', `type=bind,src=${schedulerPreload},dst=/run/secrets/fixture-managed-scheduler.cjs,readonly`] : [];
+      if (managedScheduler) environment.NODE_OPTIONS = '--require=/run/secrets/fixture-managed-scheduler.cjs';
       await writeFile(bundle,Object.entries(environment).map(([key,value])=>key+'='+value).join('\n')+'\n',{mode:0o644});
       const network=process.platform==='linux'?['--network','host','--env',`PORT=${port}`]:['--publish',`127.0.0.1:${port}:8080`];
-      await exec('docker',['run','--detach','--name',name,'--mount',`type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`,...network,image],{timeout:60000});
+      await exec('docker',['run','--detach','--name',name,'--mount',`type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`,...preload,...network,image],{timeout:60000});
       runtimes.set(name,{});
     }
     try { await ready(address); }
@@ -157,6 +172,20 @@ async function main(){
       browser, origin:origin.origin, db, fixtures, admin, member, manager:roles.get('manager'), stranger,
       restart:async(priorityWorkspace)=>{await stop(name);await start(url,origin.origin,name,priorityWorkspace);},
     });
+    await stop(name);
+    await start(url, origin.origin, name, '', true);
+    const existingSchedules = new Set(fixtures.schedules.keys());
+    const scheduled = await json(await admin.post('/api/reminders/sweep', { data: { scheduleSweep: true } }));
+    assert.equal(scheduled.status, 'scheduled');
+    const createdSchedules = [...fixtures.schedules.keys()].filter(path => !existingSchedules.has(path));
+    assert.equal(createdSchedules.length, 1, 'The built runtime creates one new workspace schedule');
+    const [schedulePath] = createdSchedules;
+    assert.ok(fixtures.managedSchedules.has(schedulePath), 'The workspace request uses the preloaded Scheduler client');
+    const workspaceSchedule = fixtures.schedules.get(schedulePath);
+    assert.equal(workspaceSchedule.ActionAfterCompletion, 'DELETE');
+    assert.equal(workspaceSchedule.ScheduleExpression, `at(${scheduled.at.slice(0, 19)})`);
+    assert.equal(JSON.parse(workspaceSchedule.Target.Input).company, COMPANY);
+    console.log('PASS built runtime schedules one workspace sweep through the managed Scheduler preload without AWS credentials');
     console.log('PASS Alineo built runtime: '+(standalone?'standalone test process':'production image')+'; native provider fixtures, seeded/restart persistence, archive, notifications and recovery.');
   }finally{
     await browser?.close();
