@@ -76,11 +76,13 @@ export async function verifyFixtureEmail(email) {
 async function startAWS() {
   const inbox = [];
   const schedules = new Map();
+  const managedSchedules = new Set();
   const failures = { email: false, lostEmailAcknowledgement: false, schedule: false };
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json');
     const send = (status, body) => { response.statusCode = status; response.end(JSON.stringify(body)); };
-    if (!request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) return send(401,{ message:'Unsigned request' });
+    const managed = request.url?.startsWith('/managed-scheduler/schedules/');
+    if (!managed && !request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) return send(401,{ message:'Unsigned request' });
     const text = await new Promise(resolve => {
       let data=''; request.on('data',chunk => { data+=chunk; }); request.on('end',() => resolve(data));
     });
@@ -92,15 +94,16 @@ async function startAWS() {
       if (failures.lostEmailAcknowledgement) return response.destroy();
       return send(200,{ MessageId: randomUUID() });
     }
-    if (request.url?.startsWith('/schedules/')) {
+    if (managed || request.url?.startsWith('/schedules/')) {
       if (failures.schedule) return send(403,{ message:'Synthetic scheduler permission denial' });
-      const id = request.url.split('?')[0];
+      const id = request.url.split('?')[0].replace(/^\/managed-scheduler/, '');
       if (request.method === 'POST' && schedules.has(id)) {
         response.setHeader('x-amzn-errortype','ConflictException');
         return send(409,{ message:'Already exists' });
       }
       if (['POST','PUT'].includes(request.method)) {
         schedules.set(id,body);
+        if (managed) managedSchedules.add(id);
         return send(200,{ ScheduleArn:'arn:aws:scheduler:ap-south-1:000000000000:schedule/alineo/fixture' });
       }
     }
@@ -108,7 +111,7 @@ async function startAWS() {
   });
   server.listen(0, '127.0.0.1');
   await once(server,'listening');
-  return { inbox, schedules, failures, port:server.address().port,
+  return { inbox, schedules, managedSchedules, failures, port:server.address().port,
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }
 
