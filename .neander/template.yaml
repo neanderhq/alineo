@@ -1,11 +1,11 @@
 contract_version: 1
 minimum_neander_release: "2026.12.1796554755"
 id: alineo
-title: Alineo
+title: Goals & OKRs
 description: |
   **Connect company priorities with everyday team progress.**
 
-  Alineo is an OKR workspace with company, team and individual objectives. Set quarterly or custom cycles, align goals, track numeric, percentage, currency and binary key results, and keep an effective-dated check-in history with notes and blockers.
+  Goals & OKRs is an OKR workspace with company, team and individual objectives. Set quarterly or custom cycles, align goals, track numeric, percentage, currency and binary key results, and keep an effective-dated check-in history with notes and blockers.
 
   Managers can find overdue and at-risk key results for their direct reports, acknowledge the current at-risk check-in and request an update in the app. Members can save private report filters and export data they have access to. Contributors can preview and post up to 20 check-ins together in one open cycle.
 
@@ -23,7 +23,7 @@ features:
   - Batch check-ins with preview and a single confirmation
   - CSV import, cycle carry-forward and archive/restore
 included:
-  - Alineo goals and team workspace
+  - Goals & OKRs goals and team workspace
   - Manager check-in queue, saved report views and batch check-ins
   - PostgreSQL migrations and Neander-managed identity, email and scheduling
   - Fictional staff, cycle, objectives and key-result history

@@ -15,6 +15,6 @@ export async function handler(event) {
     method: "POST", headers: { Authorization: `Bearer ${event.token}` },
     signal: AbortSignal.timeout(15_000), redirect: "error",
   });
-  if (!response.ok) throw new Error(`Alineo reminder sweep failed (${response.status})`);
+  if (!response.ok) throw new Error(`Goals & OKRs reminder sweep failed (${response.status})`);
   return { status: "completed" };
 }

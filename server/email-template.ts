@@ -28,7 +28,7 @@ export function renderEmail({ title, preview, body, action, note }: EmailTemplat
     <tr><td align="center" style="padding:24px 12px">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:560px;table-layout:fixed;text-align:left;background:#ffffff;border:1px solid #d9e2ea;border-radius:12px">
         <tr><td style="padding:20px 24px;background:#273553;color:#ffffff;border-radius:11px 11px 0 0">
-          <p style="font-size:20px;line-height:26px;font-weight:bold;margin:0">Alineo</p>
+          <p style="font-size:20px;line-height:26px;font-weight:bold;margin:0">Goals &amp; OKRs</p>
         </td></tr>
         <tr><td style="padding:24px;${wrap}">
           <h1 style="font-size:24px;line-height:32px;margin:0 0 12px;${wrap}">${escapeHtml(title)}</h1>
@@ -37,7 +37,7 @@ export function renderEmail({ title, preview, body, action, note }: EmailTemplat
           ${note ? `<p style="font-size:14px;line-height:22px;color:#43546a;margin:14px 0 0;${wrap}">${escapeHtml(note)}</p>` : ""}
         </td></tr>
         <tr><td style="padding:14px 24px;border-top:1px solid #d9e2ea;color:#43546a;font-size:13px;line-height:20px">
-          Sent by Alineo for activity in your workspace.
+          Sent by Goals &amp; OKRs for activity in your workspace.
         </td></tr>
       </table>
     </td></tr>

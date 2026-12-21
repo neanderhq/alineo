@@ -292,12 +292,12 @@ async function capture(page, name) {
 
 export async function signInToDemoHome(page, origin, password) {
   await page.goto(origin);
-  assert.match(await page.title(), /Alineo/i);
+  assert.match(await page.title(), /Goals & OKRs/i);
   await page.getByLabel('Email address', { exact: true }).fill('admin@alineo.test');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('heading', { name: 'Home', exact: true }).waitFor();
-  await page.getByText('Alineo Demo · Alineo workspace', { exact: true }).waitFor();
+  await page.getByText('Northstar Studio · Goals & OKRs workspace', { exact: true }).waitFor();
   await page.evaluate(() => document.fonts.ready);
 }
 

@@ -25,7 +25,7 @@ try {
     await db.query('COMMIT');
     console.log('Existing workspace preserved; no company, user, goal or history changed.');
   } else {
-    await db.query('INSERT INTO companies (id,name) VALUES ($1,$2)', [COMPANY,'Alineo Demo']);
+    await db.query('INSERT INTO companies (id,name) VALUES ($1,$2)', [COMPANY,'Northstar Studio']);
     const staff = [
       ['alineo-demo-admin','Alex Morgan','admin@alineo.test','admin',true],
       ['alineo-demo-manager','Jordan Lee','manager@alineo.test','manager',true],
@@ -70,7 +70,7 @@ try {
     // Fictional, unaccepted invitation; the bearer token is generated per deployment.
     await db.query("INSERT INTO invitations (company_id,email,name,role,team_id,token,status,invited_by,expires_at,email_delivery_status) VALUES ($1,'teammate@alineo.test','Future Teammate','member',$2,$3,'pending','alineo-demo-admin',now()+interval '7 days','in_app_only')",[COMPANY,TEAM,randomBytes(32).toString('hex')]);
     await db.query('COMMIT');
-    console.log('Seeded Alineo Demo: three roles, one inactive fixture, one team/cycle, three goals and five key results. Identity Platform test users are created by the isolated test harness. No email was sent.');
+    console.log('Seeded Northstar Studio: three roles, one inactive fixture, one team/cycle, three goals and five key results. Identity Platform test users are created by the isolated test harness. No email was sent.');
   }
 } catch (error) { await db.query('ROLLBACK'); throw error; }
 finally { await db.end(); }
