@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { contextOr401, errorResponse, isResponse, readJson } from "@/server/api-utils";
 import { getDb } from "@/server/db";
-import { deliverNotificationEmails, notifyNewOwners } from "@/server/notifications";
+import { deliverNotificationEmails, notifyNewOwners, type OwnerAssignmentNotice } from "@/server/notifications";
 import { validateOkrCsv } from "@/server/okr-import";
 import { calculateProgress } from "@/server/okr-math";
 import { refreshObjectiveProgress } from "@/server/okr-mutations";
@@ -33,68 +33,49 @@ export async function POST(request: Request) {
   }
 
   const result = await getDb().transaction(async (transaction) => {
-    const objectiveIdByTitle = new Map<string, string>();
-    const objectivePlans = [...new Map(validation.plans.map((plan) => [plan.objectiveTitle.toLowerCase(), plan])).values()];
-    const importedKeyResults: Array<{ id: string; plan: (typeof validation.plans)[number] }> = [];
-    for (const plan of objectivePlans) {
-      const [objective] = await transaction.insert(objectives).values({
+    const objectiveIds: string[] = [];
+    const objectiveNotices: OwnerAssignmentNotice[] = [];
+    const keyResultNotices: OwnerAssignmentNotice[] = [];
+    for (const { objective, keyResults: resultPlans } of validation.groups) {
+      const [{ id: objectiveId }] = await transaction.insert(objectives).values({
+        ...objective,
         companyId: context.companyId,
-        cycleId: plan.cycleId,
-        title: plan.objectiveTitle,
-        description: plan.objectiveDescription,
-        level: plan.level,
-        teamId: plan.teamId,
-        ownerId: plan.ownerId,
-        dueDate: plan.dueDate,
-        visibility: plan.visibility,
-        parentObjectiveId: plan.parentObjectiveId,
         createdBy: actorId,
       }).returning({ id: objectives.id });
-      objectiveIdByTitle.set(plan.objectiveTitle.toLowerCase(), objective.id);
+      objectiveIds.push(objectiveId);
+      const assignment = { recipientId: objective.ownerId, objectiveId, goalTitle: objective.title };
+      objectiveNotices.push(assignment);
+      for (const plan of resultPlans) {
+        const progress = calculateProgress(plan.baseline, plan.target, plan.current, plan.direction, plan.metricType);
+        const [{ id: keyResultId }] = await transaction.insert(keyResults).values({
+          ...plan,
+          companyId: context.companyId,
+          objectiveId,
+          baseline: plan.baseline.toString(),
+          target: plan.target.toString(),
+          current: plan.current.toString(),
+          progress: progress.toFixed(2),
+          ownerId: objective.ownerId,
+        }).returning({ id: keyResults.id });
+        keyResultNotices.push({ ...assignment, keyResultId, keyResultTitle: plan.title });
+      }
+      await refreshObjectiveProgress(transaction, objectiveId, context.companyId);
     }
-
-    for (const plan of validation.plans) {
-      const progress = calculateProgress(plan.baseline, plan.target, plan.current, plan.direction, plan.metricType);
-      const [created] = await transaction.insert(keyResults).values({
-        companyId: context.companyId,
-        objectiveId: objectiveIdByTitle.get(plan.objectiveTitle.toLowerCase())!,
-        title: plan.krTitle,
-        metricType: plan.metricType,
-        direction: plan.direction,
-        unit: plan.unit,
-        baseline: plan.baseline.toString(),
-        target: plan.target.toString(),
-        current: plan.current.toString(),
-        progress: progress.toFixed(2),
-        ownerId: plan.ownerId,
-      }).returning({ id: keyResults.id });
-      importedKeyResults.push({ id: created.id, plan });
-    }
-    for (const objectiveId of objectiveIdByTitle.values()) await refreshObjectiveProgress(transaction, objectiveId, context.companyId);
+    const { plannedObjectives: objectiveCount, plannedKeyResults: keyResultCount } = validation;
     await recordAudit(transaction, {
       companyId: context.companyId,
       actorId,
       action: "okrs_imported",
       entityType: "import",
       entityId: "okr-import",
-      reason: `Imported ${objectivePlans.length} objectives and ${validation.plans.length} key results from CSV`,
-      details: { objectiveCount: objectivePlans.length, keyResultCount: validation.plans.length },
+      reason: `Imported ${objectiveCount} objectives and ${keyResultCount} key results from CSV`,
+      details: { objectiveCount, keyResultCount },
     });
     const notified = await notifyNewOwners(transaction, context.companyId, actorId, actorName, "import", [
-      ...objectivePlans.map((plan) => ({
-        recipientId: plan.ownerId,
-        objectiveId: objectiveIdByTitle.get(plan.objectiveTitle.toLowerCase())!,
-        goalTitle: plan.objectiveTitle,
-      })),
-      ...importedKeyResults.map(({ id, plan }) => ({
-        recipientId: plan.ownerId,
-        objectiveId: objectiveIdByTitle.get(plan.objectiveTitle.toLowerCase())!,
-        goalTitle: plan.objectiveTitle,
-        keyResultId: id,
-        keyResultTitle: plan.krTitle,
-      })),
+      ...objectiveNotices,
+      ...keyResultNotices,
     ]);
-    return { objectiveIdByTitle, notified };
+    return { objectiveIds, notified };
   });
   await deliverNotificationEmails(result.notified);
 
@@ -104,6 +85,6 @@ export async function POST(request: Request) {
     errors: [],
     plannedObjectives: validation.plannedObjectives,
     plannedKeyResults: validation.plannedKeyResults,
-    objectiveIds: [...result.objectiveIdByTitle.values()],
+    objectiveIds: result.objectiveIds,
   });
 }
