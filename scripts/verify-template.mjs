@@ -178,7 +178,7 @@ async function main(){
     const peerEmail = `scheduler-${randomUUID()}@alineo.test`;
     await createFixtureIdentity(peerEmail, outsiderPassword, 'Scheduler Test Admin');
     await json(await peer.post('/api/auth/sign-in/email', { data: { email: peerEmail, password: outsiderPassword } }));
-    const peerWorkspace = await json(await peer.post('/api/workspaces', { data: { name: 'Scheduler Test Workspace', first: true } }));
+    await json(await peer.post('/api/workspaces', { data: { name: 'Scheduler Test Workspace', first: true } }));
 
     const existingSchedules = new Set(fixtures.schedules.keys());
     const schedule = client => client.post('/api/reminders/sweep', { data: { scheduleSweep: true } });
@@ -211,14 +211,23 @@ async function main(){
         statement_timestamp() + interval '2 minutes', 'failed'
       FROM generate_series(1, 8) AS slots(slot)
     `, [expiringAttemptCompany]);
-    const competing = await Promise.all([schedule(stranger), schedule(peer)]);
-    assert.deepEqual(competing.map(response => response.status()).sort(), [200, 429]);
-    assert.equal(competing.find(response => response.status() === 429).headers()['retry-after'], '60');
+    const competitors = await Promise.all([stranger, peer].map(async client => {
+      const { company } = await json(await client.get('/api/workspace'));
+      assert.equal(company.role, 'admin');
+      return { client, companyId: company.id };
+    }));
+    assert.equal(new Set([COMPANY, ...competitors.map(({ companyId }) => companyId)]).size, 3,
+      'The accepted schedule and both competing sessions belong to distinct workspaces');
+    const competing = await Promise.all(competitors.map(async competitor => ({
+      ...competitor, response: await schedule(competitor.client),
+    })));
+    assert.deepEqual(competing.map(({ response }) => response.status()).sort(), [200, 429]);
+    const winner = competing.find(({ response }) => response.status() === 200);
+    const limited = competing.find(({ response }) => response.status() === 429);
+    assert.equal(limited.response.headers()['retry-after'], '60');
     assert.equal(workspaceCalls().length, 2, 'Only one workspace receives the remaining slot');
-    const winningCompany = competing[0].ok() ? own.company.id : peerWorkspace.company.id;
-    const [limitedClient, limitedCompany] = competing[0].ok() ? [peer, peerWorkspace.company.id] : [stranger, own.company.id];
-    assert.equal(workspaceCalls()[1].company, winningCompany);
-    assert.equal((await schedule(limitedClient)).status(), 429);
+    assert.equal(workspaceCalls()[1].company, winner.companyId);
+    assert.equal((await schedule(limited.client)).status(), 429);
     assert.deepEqual(await json(await schedule(admin)), scheduled, 'Accepted schedules can be retrieved while the shared budget is full');
     assert.equal(workspaceCalls().length, 2);
 
@@ -234,10 +243,10 @@ async function main(){
       WHERE company_id = $1
     `, [expiringAttemptCompany]);
     assert.equal(expired.rowCount, 1, 'Exactly one synthetic attempt ages out');
-    const reopened = await json(await schedule(limitedClient), 200);
+    const reopened = await json(await schedule(limited.client), 200);
     assert.equal(reopened.status, 'scheduled');
     assert.equal(workspaceCalls().length, 3, 'The reopened slot allows exactly one more provider call');
-    assert.equal(workspaceCalls()[2].company, limitedCompany);
+    assert.equal(workspaceCalls()[2].company, limited.companyId);
     console.log('PASS workspace scheduling resumes after one attempt leaves the rolling window');
     console.log('PASS Alineo built runtime: '+(standalone?'standalone test process':'production image')+'; native provider fixtures, seeded/restart persistence, archive, notifications and recovery.');
   }finally{
