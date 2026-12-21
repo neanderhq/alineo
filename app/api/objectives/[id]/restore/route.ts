@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { restoreObjectiveAndKeyResults } from "@/server/archive";
-import { refreshObjectiveProgress } from "@/server/okr-mutations";
+import { assertCycleNotClosed, lockCycleForMutation, refreshObjectiveProgress } from "@/server/okr-mutations";
 import { recordAudit } from "@/server/people";
 import { objectives } from "@/server/schema";
 import { InputError } from "@/server/objectives";
@@ -16,12 +16,15 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (isResponse(context)) return context;
   const { id } = await params;
   try {
-    const [objective] = await getDb().select().from(objectives)
-      .where(and(eq(objectives.id, id), eq(objectives.companyId, context.companyId))).limit(1);
-    if (!objective || !objective.archivedAt) throw new InputError("Archived goal not found.", 404);
-    const facts = await loadObjectiveAccessFacts(getDb(), context.companyId, id, objective.ownerId);
-    if (!canManagePrivacy(objective, viewerFromContext(context), facts)) throw new InputError("Only the goal owner, managers and admins can restore a goal.", 403);
     await getDb().transaction(async (transaction) => {
+      const [objective] = await transaction.select().from(objectives)
+        .where(and(eq(objectives.id, id), eq(objectives.companyId, context.companyId), isNotNull(objectives.archivedAt)))
+        .for("no key update").limit(1);
+      if (!objective) throw new InputError("Archived goal not found.", 404);
+      const facts = await loadObjectiveAccessFacts(transaction, context.companyId, id, objective.ownerId);
+      if (!canManagePrivacy(objective, viewerFromContext(context), facts)) throw new InputError("Only the goal owner, managers and admins can restore a goal.", 403);
+      const cycle = await lockCycleForMutation(transaction, context.companyId, objective.cycleId);
+      assertCycleNotClosed(cycle.status, "goals");
       await restoreObjectiveAndKeyResults(transaction, id);
       await refreshObjectiveProgress(transaction, id, context.companyId);
       await recordAudit(transaction, {

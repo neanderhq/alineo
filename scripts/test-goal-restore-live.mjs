@@ -428,6 +428,57 @@ try {
   assert.ok(getWorkspaceObjectives(adminWs.body).some((g) => g.id === goalId), "Admin has full access to restored goal");
   logCheck("Goal Owner and Admin retain full management access");
 
+  // The control goal is still archived. Archive the assigned result on the active goal before closing.
+  const archiveAssignedResult = await api(`/api/key-results/${kr1Id}/archive`, "POST", {}, users.owner);
+  assert.equal(archiveAssignedResult.status, 200);
+  const closed = await api(`/api/cycles/${cycleId}/close`, "POST", {}, users.admin);
+  assert.equal(closed.status, 200);
+
+  async function readRestoreState() {
+    const objectiveIds = [goalId, controlGoalId];
+    const goals = await pg.query(
+      "SELECT id, archived_at, progress, version FROM objectives WHERE id = ANY($1) ORDER BY id", [objectiveIds],
+    );
+    const results = await pg.query(
+      "SELECT id, archived_at, archived_with_objective FROM key_results WHERE objective_id = ANY($1) ORDER BY id", [objectiveIds],
+    );
+    const audit = await pg.query("SELECT * FROM audit_logs WHERE company_id = $1 ORDER BY id", [companyId]);
+    return { goals: goals.rows, results: results.rows, audit: audit.rows };
+  }
+
+  async function canSeeGoal(goal, user) {
+    const workspace = await api("/api/workspace", "GET", null, user);
+    assert.equal(workspace.status, 200);
+    return getWorkspaceObjectives(workspace.body).some(({ id }) => id === goal);
+  }
+
+  const closedState = await readRestoreState();
+  assert.equal(await canSeeGoal(controlGoalId, users.owner), false);
+  assert.equal(await canSeeGoal(goalId, users.krEditor), false);
+  const restorePaths = [`/api/objectives/${controlGoalId}/restore`, `/api/key-results/${kr1Id}/restore`];
+  for (const path of restorePaths) {
+    const rejected = await api(path, "POST", {}, users.owner);
+    assert.equal(rejected.status, 403);
+    assert.match(rejected.body?.error ?? "", /cycle is closed/);
+  }
+  assert.deepEqual(await readRestoreState(), closedState);
+  assert.equal(await canSeeGoal(controlGoalId, users.owner), false);
+  assert.equal(await canSeeGoal(goalId, users.krEditor), false);
+  logCheck("Closed-cycle restores preserve archive state, progress, visibility, and audit history");
+
+  const reopened = await api(`/api/cycles/${cycleId}/reopen`, "POST", { reason: "Resume fixture cycle" }, users.admin);
+  assert.equal(reopened.status, 200);
+  for (const path of restorePaths) {
+    const result = await api(path, "POST", {}, users.owner);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { restored: true });
+  }
+  assert.equal(await canSeeGoal(controlGoalId, users.owner), true);
+  assert.equal(await canSeeGoal(goalId, users.krEditor), true);
+  const reopenedState = await readRestoreState();
+  assert.equal(Number(reopenedState.goals.find(({ id }) => id === goalId).progress), 65);
+  logCheck("Both restores succeed after an admin reopens the cycle");
+
   console.log(`\n===============================================================`);
   console.log(` ALL ${passedChecks} LIVE MOCK CHECKS PASSED SUCCESSFULLY!`);
   console.log(` - Goals restored: YES`);
