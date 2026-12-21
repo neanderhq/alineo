@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
-import { refreshObjectiveProgress } from "@/server/okr-mutations";
+import { InputError } from "@/server/objectives";
+import { assertCycleNotClosed, lockCycleForMutation, refreshObjectiveProgress } from "@/server/okr-mutations";
 import { canAssignKeyResultUsers, canEditKeyResult, canViewObjective, loadObjectiveAccessFacts, lockActiveGoalActor, viewerFromChart } from "@/server/org-access";
 import { recordAudit } from "@/server/people";
 import { keyResultEditors, keyResults, objectives } from "@/server/schema";
@@ -43,6 +44,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       return errorResponse("You do not have permission to grant access to this goal.", 403);
     }
 
+    const cycle = await lockCycleForMutation(transaction, context.companyId, objective.cycleId);
+    assertCycleNotClosed(cycle.status, "key results");
     await transaction.update(keyResults).set({
       archivedAt: null, archivedWithObjective: false, updatedAt: new Date(),
     }).where(eq(keyResults.id, keyResult.id));
@@ -56,5 +59,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       reason: `Restored key result "${keyResult.title}"`,
     });
     return NextResponse.json({ restored: true });
+  }).catch((error: unknown) => {
+    if (error instanceof InputError) return errorResponse(error.message, error.status);
+    throw error;
   });
 }
