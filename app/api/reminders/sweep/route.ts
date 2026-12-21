@@ -47,8 +47,18 @@ export async function POST(request: Request) {
   if (body?.scheduleSweep === true) {
     // One run for this workspace only, through the managed Scheduler and the declared function.
     const scheduled = await scheduleCompanySweep(context.companyId);
-    if (scheduled.status === "unavailable") return errorResponse("Managed scheduling is still being provisioned.", 503);
+    if (scheduled.status === "unavailable") return errorResponse("Managed scheduling is temporarily unavailable.", 503);
     if (scheduled.status === "failed") return errorResponse("Could not schedule reminders. Try again.", 502);
+    if (scheduled.status === "pending") {
+      const response = errorResponse("A reminder run is already being scheduled.", 409);
+      response.headers.set("Retry-After", "1");
+      return response;
+    }
+    if (scheduled.status === "limited") {
+      const response = errorResponse("The shared reminder scheduling limit was reached. Try again shortly.", 429);
+      response.headers.set("Retry-After", "60");
+      return response;
+    }
     return NextResponse.json(scheduled);
   }
   return NextResponse.json(await runReminderSweep(context.companyId));
