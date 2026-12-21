@@ -8,6 +8,72 @@ async function expectFocus(page, element) {
   await page.waitForFunction(node => document.activeElement === node, handle);
 }
 
+async function verifyImportGroups({ admin, member, cycle, otherCycle }) {
+  const endpoint = '/api/imports/okrs';
+  const title = 'Import grouping ' + randomUUID().slice(0, 8);
+  const row = (cycleName, goalTitle, visibility, resultTitle, owner = 'admin@alineo.test', team = '') =>
+    [cycleName, goalTitle, '', 'company', team, owner, '', visibility, '',
+      resultTitle, 'numeric', 'increasing', 0, 100, 20, 'units'].join(',');
+  const csv = [OKR_HEADERS,
+    row(otherCycle.name, title, 'restricted', 'Restricted milestone'),
+    row(cycle.name, title, 'company', 'Company milestone'),
+    row(cycle.name, title.toUpperCase(), 'company', 'Company follow-up'),
+  ].join('\n');
+
+  const preview = await admin.post(endpoint, { data: { csv, dryRun: true } });
+  assert.equal(preview.status(), 200);
+  const previewData = await preview.json();
+  assert.equal(previewData.plannedObjectives, 2);
+  assert.equal(previewData.plannedKeyResults, 3);
+  assert.equal(previewData.committed, false);
+
+  const commit = await admin.post(endpoint, { data: { csv } });
+  assert.equal(commit.status(), 200);
+  const committed = await commit.json();
+  assert.equal(committed.committed, true);
+  assert.equal(committed.plannedObjectives, previewData.plannedObjectives);
+  assert.equal(committed.plannedKeyResults, previewData.plannedKeyResults);
+  const importedGoals = async (client) => {
+    const response = await client.get('/api/workspace');
+    assert.equal(response.status(), 200);
+    const { cycles } = await response.json();
+    return cycles.flatMap(({ objectives }) => objectives.filter((goal) => committed.objectiveIds.includes(goal.id)));
+  };
+  const [companyGoal, restrictedGoal] = await importedGoals(admin).then((goals) => [
+    goals.find((goal) => goal.cycleId === cycle.id),
+    goals.find((goal) => goal.cycleId === otherCycle.id),
+  ]);
+  assert.equal(committed.objectiveIds.length, 2);
+  assert.equal(companyGoal?.visibility, 'company');
+  assert.equal(restrictedGoal?.visibility, 'restricted');
+  assert.deepEqual(restrictedGoal.keyResults.map((result) => result.title), ['Restricted milestone']);
+  const visibleGoals = await importedGoals(member);
+  assert.deepEqual(visibleGoals.map((goal) => goal.id), [companyGoal.id]);
+  assert.deepEqual(visibleGoals[0].keyResults.map((result) => result.title).sort(), ['Company follow-up', 'Company milestone']);
+
+  const conflictTitle = `${title} conflict`;
+  const conflictingCsv = [OKR_HEADERS,
+    row(cycle.name, conflictTitle, 'restricted', 'Conflicting milestone A'),
+    row(cycle.name, conflictTitle.toUpperCase(), 'company', 'Conflicting milestone B', 'manager@alineo.test', 'Product'),
+  ].join('\n');
+  const importWriteCounts = async () => {
+    const response = await admin.get('/api/exports/backup');
+    assert.equal(response.status(), 200);
+    const { objectives, keyResults, auditLogs } = await response.json();
+    return [objectives.length, keyResults.length, auditLogs.filter((entry) => entry.action === 'okrs_imported').length];
+  };
+  const beforeConflict = await importWriteCounts();
+  for (const dryRun of [true, false]) {
+    const rejected = await admin.post(endpoint, { data: { csv: conflictingCsv, dryRun } });
+    assert.equal(rejected.status(), 400);
+    const body = await rejected.json();
+    assert.equal(body.committed, false);
+    assert.deepEqual(body.errors, [{ row: 3, reason: 'Conflicting goal fields: team_name, owner_email, visibility' }]);
+  }
+  assert.deepEqual(await importWriteCounts(), beforeConflict, 'Conflicting imports leave objectives, key results and import audit entries unchanged');
+  console.log('PASS: OKR import groups preserve cycle and audience, and conflicting goal fields cause no writes.');
+}
+
 async function verifyGoalConflict({ page, origin, admin, workspace, cycle }) {
   const title = 'Concurrent goal edit ' + randomUUID().slice(0, 8);
   const editorUser = workspace.members.find(person => person.email === 'member@alineo.test');
@@ -148,11 +214,13 @@ export async function verifyCoreQuality({ page, origin, admin, member, workspace
   const longName = 'Fictional planning cycle for a cross-functional customer onboarding rollout and quarterly performance review';
   const cycleResponse = await admin.post('/api/cycles', { data: { name: longName, startDate: '2041-04-01', endDate: '2041-06-30' } });
   assert.equal(cycleResponse.status(), 201);
+  const { cycle: otherCycle } = await cycleResponse.json();
   await page.goto(origin + '/dashboard/reports');
   await page.getByRole('heading', { name: 'Reports', exact: true }).waitFor();
   await page.locator('[data-slot="badge"]').filter({ hasText: longName }).first().waitFor();
   const report = await page.evaluate(() => ({ width: window.innerWidth, scroll: document.documentElement.scrollWidth }));
   assert.deepEqual(report, { width: 375, scroll: 375 }, 'Long cycle comparisons remain inside the phone viewport');
   await verifyGoalConflict({ page, origin, admin, workspace, cycle });
+  await verifyImportGroups({ admin, member, cycle, otherCycle });
   console.log('PASS: role-scoped CSV access and preview, goal and check-in keyboard focus, 375px layouts, and goal conflict recovery with concurrent ACLs.');
 }
