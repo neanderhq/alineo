@@ -204,17 +204,21 @@ async function main(){
     console.log('PASS built runtime schedules one workspace sweep through the managed Scheduler preload without AWS credentials');
 
     // Fill all but one slot with synthetic attempts, including failures, on the disposable database.
+    const expiringAttemptCompany = randomUUID();
     await db.query(`
       INSERT INTO reminder_schedule_attempts (company_id, scheduled_for, status)
-      SELECT gen_random_uuid(), statement_timestamp() + interval '2 minutes', 'failed'
-      FROM generate_series(1, 8)
-    `);
+      SELECT CASE WHEN slot = 1 THEN $1::uuid ELSE gen_random_uuid() END,
+        statement_timestamp() + interval '2 minutes', 'failed'
+      FROM generate_series(1, 8) AS slots(slot)
+    `, [expiringAttemptCompany]);
     const competing = await Promise.all([schedule(stranger), schedule(peer)]);
     assert.deepEqual(competing.map(response => response.status()).sort(), [200, 429]);
     assert.equal(competing.find(response => response.status() === 429).headers()['retry-after'], '60');
     assert.equal(workspaceCalls().length, 2, 'Only one workspace receives the remaining slot');
-    assert.equal(workspaceCalls()[1].company, competing[0].ok() ? own.company.id : peerWorkspace.company.id);
-    assert.equal((await schedule(competing[0].ok() ? peer : stranger)).status(), 429);
+    const winningCompany = competing[0].ok() ? own.company.id : peerWorkspace.company.id;
+    const [limitedClient, limitedCompany] = competing[0].ok() ? [peer, peerWorkspace.company.id] : [stranger, own.company.id];
+    assert.equal(workspaceCalls()[1].company, winningCompany);
+    assert.equal((await schedule(limitedClient)).status(), 429);
     assert.deepEqual(await json(await schedule(admin)), scheduled, 'Accepted schedules can be retrieved while the shared budget is full');
     assert.equal(workspaceCalls().length, 2);
 
@@ -223,6 +227,18 @@ async function main(){
     assert.equal(operator.status, 200, await operator.text());
     assert.ok(fixtures.managedScheduleRequests.slice(operatorCalls).some(call => call.name.includes('/alineo-cadence-')));
     console.log('PASS workspace scheduling shares one rolling budget across workspaces and leaves daily operator scheduling available');
+
+    const expired = await db.query(`
+      UPDATE reminder_schedule_attempts
+      SET attempted_at = statement_timestamp() - interval '2 minutes'
+      WHERE company_id = $1
+    `, [expiringAttemptCompany]);
+    assert.equal(expired.rowCount, 1, 'Exactly one synthetic attempt ages out');
+    const reopened = await json(await schedule(limitedClient), 200);
+    assert.equal(reopened.status, 'scheduled');
+    assert.equal(workspaceCalls().length, 3, 'The reopened slot allows exactly one more provider call');
+    assert.equal(workspaceCalls()[2].company, limitedCompany);
+    console.log('PASS workspace scheduling resumes after one attempt leaves the rolling window');
     console.log('PASS Alineo built runtime: '+(standalone?'standalone test process':'production image')+'; native provider fixtures, seeded/restart persistence, archive, notifications and recovery.');
   }finally{
     await browser?.close();
