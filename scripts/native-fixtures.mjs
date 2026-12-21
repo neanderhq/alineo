@@ -96,7 +96,7 @@ async function startAWS() {
       return send(200,{ MessageId: randomUUID() });
     }
     if (managed || request.url?.startsWith('/schedules/')) {
-      if (managed) managedScheduleRequests.push({ method: request.method, name: request.url, target: body.Target?.Input });
+      if (managed) managedScheduleRequests.push({ name: request.url, company: JSON.parse(body.Target.Input).company });
       if (failures.schedule) return send(403,{ message:'Synthetic scheduler permission denial' });
       const id = request.url.split('?')[0].replace(/^\/managed-scheduler/, '');
       if (request.method === 'POST' && schedules.has(id)) {

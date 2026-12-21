@@ -119,6 +119,7 @@ test('an in-flight workspace reservation prevents a duplicate provider call and 
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();
   scheduler.beforeSend = () => {
+    scheduler.beforeSend = null;
     started.resolve();
     return release.promise;
   };
@@ -182,7 +183,6 @@ test('a scheduled run reports provisioning and Scheduler failures', async (t) =>
   scheduler.failure = null;
   assert.equal((await post({ scheduleSweep: true }, { cookie: 'session=admin' })).status, 502);
   assert.equal(retried, false, 'A retry of a failed reservation must not call Scheduler again');
-  scheduler.failure = null;
   delete process.env.AWS_SCHEDULER_GROUP;
   assert.equal((await post({ scheduleSweep: true }, { cookie: 'session=admin' })).status, 503);
 });

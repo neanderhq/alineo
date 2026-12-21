@@ -187,7 +187,9 @@ async function main(){
     for (const response of simultaneous) {
       assert.ok([200, 409].includes(response.status()), await response.text());
     }
-    const scheduled = await json(simultaneous.find(response => response.ok()));
+    const accepted = simultaneous.find(response => response.ok());
+    assert.ok(accepted, 'One concurrent request accepts the workspace schedule');
+    const scheduled = await json(accepted);
     assert.deepEqual(await json(await schedule(admin)), scheduled, 'A retry returns the accepted schedule');
     assert.equal(workspaceCalls().length, 1, 'Concurrent requests and a retry share one provider call');
     assert.equal(scheduled.status, 'scheduled');
@@ -211,7 +213,7 @@ async function main(){
     assert.deepEqual(competing.map(response => response.status()).sort(), [200, 429]);
     assert.equal(competing.find(response => response.status() === 429).headers()['retry-after'], '60');
     assert.equal(workspaceCalls().length, 2, 'Only one workspace receives the remaining slot');
-    assert.equal(JSON.parse(workspaceCalls()[1].target).company, competing[0].ok() ? own.company.id : peerWorkspace.company.id);
+    assert.equal(workspaceCalls()[1].company, competing[0].ok() ? own.company.id : peerWorkspace.company.id);
     assert.equal((await schedule(competing[0].ok() ? peer : stranger)).status(), 429);
     assert.deepEqual(await json(await schedule(admin)), scheduled, 'Accepted schedules can be retrieved while the shared budget is full');
     assert.equal(workspaceCalls().length, 2);

@@ -318,6 +318,7 @@ export const auditLogs = pgTable("audit_logs", {
 ]);
 
 export const reminderScheduleAttempts = pgTable("reminder_schedule_attempts", {
+  // A workspace deletion does not refund attempts from the shared budget.
   companyId: uuid("company_id").notNull(),
   scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
   attemptedAt: timestamp("attempted_at", { withTimezone: true }).default(sql`statement_timestamp()`).notNull(),
