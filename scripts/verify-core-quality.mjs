@@ -19,6 +19,12 @@ async function verifyImportGroups({ admin, member, cycle, otherCycle }) {
     row(cycle.name, title, 'company', 'Company milestone'),
     row(cycle.name, title.toUpperCase(), 'company', 'Company follow-up'),
   ].join('\n');
+  const importedGoals = async (client) => {
+    const response = await client.get('/api/workspace');
+    assert.equal(response.status(), 200);
+    const { cycles } = await response.json();
+    return cycles.flatMap(({ objectives }) => objectives.filter((goal) => goal.title.toLowerCase() === title.toLowerCase()));
+  };
 
   const preview = await admin.post(endpoint, { data: { csv, dryRun: true } });
   assert.equal(preview.status(), 200);
@@ -26,6 +32,7 @@ async function verifyImportGroups({ admin, member, cycle, otherCycle }) {
   assert.equal(previewData.plannedObjectives, 2);
   assert.equal(previewData.plannedKeyResults, 3);
   assert.equal(previewData.committed, false);
+  assert.deepEqual(await importedGoals(admin), [], 'Preview leaves both cycles unchanged');
 
   const commit = await admin.post(endpoint, { data: { csv } });
   assert.equal(commit.status(), 200);
@@ -33,17 +40,11 @@ async function verifyImportGroups({ admin, member, cycle, otherCycle }) {
   assert.equal(committed.committed, true);
   assert.equal(committed.plannedObjectives, previewData.plannedObjectives);
   assert.equal(committed.plannedKeyResults, previewData.plannedKeyResults);
-  const importedGoals = async (client) => {
-    const response = await client.get('/api/workspace');
-    assert.equal(response.status(), 200);
-    const { cycles } = await response.json();
-    return cycles.flatMap(({ objectives }) => objectives.filter((goal) => committed.objectiveIds.includes(goal.id)));
-  };
-  const [companyGoal, restrictedGoal] = await importedGoals(admin).then((goals) => [
-    goals.find((goal) => goal.cycleId === cycle.id),
-    goals.find((goal) => goal.cycleId === otherCycle.id),
-  ]);
-  assert.equal(committed.objectiveIds.length, 2);
+  const goals = await importedGoals(admin);
+  assert.equal(goals.length, 2);
+  assert.deepEqual(goals.map((goal) => goal.id).sort(), [...committed.objectiveIds].sort());
+  const companyGoal = goals.find((goal) => goal.cycleId === cycle.id);
+  const restrictedGoal = goals.find((goal) => goal.cycleId === otherCycle.id);
   assert.equal(companyGoal?.visibility, 'company');
   assert.equal(restrictedGoal?.visibility, 'restricted');
   assert.deepEqual(restrictedGoal.keyResults.map((result) => result.title), ['Restricted milestone']);
