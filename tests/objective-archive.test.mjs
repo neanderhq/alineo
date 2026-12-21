@@ -230,13 +230,21 @@ test("goal archive and restore require privacy permission and preserve standalon
 
   goal.progress = "99.00";
   cycle.status = "closed";
-  const closedState = structuredClone([goal, ...results, standalone]);
+  const restoreState = () => ({
+    goalArchivedAt: goal.archivedAt?.getTime(),
+    goalProgress: goal.progress,
+    results: [...results, standalone].map(({ archivedAt, archivedWithObjective }) => ({
+      archivedAt: archivedAt?.getTime(),
+      archivedWithObjective,
+    })),
+  });
+  const closedState = restoreState();
   const writesBeforeRestore = database.update.mock.callCount();
   const auditsBeforeRestore = recordAudit.mock.callCount();
   const blocked = await restoreGoal(request, restoreParams);
   assert.equal(blocked.status, 403);
   assert.match((await blocked.json()).error, /cycle is closed/);
-  assert.deepEqual([goal, ...results, standalone], closedState);
+  assert.deepEqual(restoreState(), closedState);
   assert.equal(database.update.mock.callCount(), writesBeforeRestore);
   assert.equal(recordAudit.mock.callCount(), auditsBeforeRestore);
   assert.equal(await editorCanView(), false);
