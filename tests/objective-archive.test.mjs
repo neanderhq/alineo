@@ -102,9 +102,10 @@ test("goal archive and restore require privacy permission and preserve standalon
     { ...results[0], id: "unrelated", objectiveId: unrelatedGoal.id },
   ];
   const initialUntouchedResults = untouchedResults.map((result) => ({ ...result }));
+  const cycle = { id: goal.cycleId, companyId: goal.companyId, status: "open", archivedAt: null };
   const rows = new Map([
     [objectives, [goal, foreignGoal, unrelatedGoal]],
-    [okrCycles, [{ id: goal.cycleId, companyId: goal.companyId, status: "open", archivedAt: null }]],
+    [okrCycles, [cycle]],
     [keyResults, [...results, standalone, ...untouchedResults]],
     [companyMemberships, [editor, owner].map((member) => ({ ...member, companyId: goal.companyId }))],
     [objectiveAccess, [{ companyId: goal.companyId, objectiveId: goal.id, userId: editor.userId, permission: "editor" }]],
@@ -135,6 +136,7 @@ test("goal archive and restore require privacy permission and preserve standalon
                 assert.equal(mode, "no key update");
                 assert.equal(options.of, objectives);
               }
+              if (table === okrCycles) assert.equal(mode, "share");
               return query;
             },
             limit(count) {
@@ -227,6 +229,19 @@ test("goal archive and restore require privacy permission and preserve standalon
   context = ownerContext;
 
   goal.progress = "99.00";
+  cycle.status = "closed";
+  const closedState = structuredClone([goal, ...results, standalone]);
+  const writesBeforeRestore = database.update.mock.callCount();
+  const auditsBeforeRestore = recordAudit.mock.callCount();
+  const blocked = await restoreGoal(request, restoreParams);
+  assert.equal(blocked.status, 403);
+  assert.match((await blocked.json()).error, /cycle is closed/);
+  assert.deepEqual([goal, ...results, standalone], closedState);
+  assert.equal(database.update.mock.callCount(), writesBeforeRestore);
+  assert.equal(recordAudit.mock.callCount(), auditsBeforeRestore);
+  assert.equal(await editorCanView(), false);
+
+  cycle.status = "open";
   const restored = await restoreGoal(request, restoreParams);
   assert.equal(restored.status, 200);
   assert.equal(goal.archivedAt, null);
