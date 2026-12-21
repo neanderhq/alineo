@@ -1,8 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "./db";
 import { CsvParseError, parseCsv } from "./csv";
-import { calculateProgress } from "./okr-math";
-import { companyMemberships, keyResults, objectives, okrCycles, teams, user } from "./schema";
+import { companyMemberships, objectives, okrCycles, teams, user } from "./schema";
 
 export const OKR_CSV_HEADERS = [
   "cycle_name", "objective_title", "objective_description", "level", "team_name", "owner_email", "due_date",
@@ -14,21 +13,20 @@ export interface ImportRowError {
   reason: string;
 }
 
-export interface ImportPlan {
+interface ObjectivePlan {
   cycleId: string;
-  cycleName: string;
-  objectiveTitle: string;
-  objectiveDescription: string;
+  title: string;
+  description: string;
   level: "company" | "team" | "individual";
-  teamName: string;
   teamId: string | null;
   ownerId: string;
-  ownerEmail: string;
   dueDate: string | null;
   visibility: "company" | "team" | "restricted";
-  parentTitle: string | null;
   parentObjectiveId: string | null;
-  krTitle: string;
+}
+
+interface KeyResultPlan {
+  title: string;
   metricType: "numeric" | "percentage" | "currency" | "binary";
   direction: "increasing" | "decreasing";
   baseline: number;
@@ -36,6 +34,22 @@ export interface ImportPlan {
   current: number;
   unit: string;
 }
+
+interface ObjectiveGroup {
+  objective: ObjectivePlan;
+  keyResults: KeyResultPlan[];
+}
+
+const OBJECTIVE_FIELDS = {
+  description: "objective_description",
+  level: "level",
+  teamId: "team_name",
+  ownerId: "owner_email",
+  dueDate: "due_date",
+  visibility: "visibility",
+  parentObjectiveId: "parent_objective_title",
+} as const;
+const OBJECTIVE_FIELD_KEYS = Object.keys(OBJECTIVE_FIELDS) as Array<keyof typeof OBJECTIVE_FIELDS>;
 
 const METRIC_TYPES = new Set(["numeric", "percentage", "currency", "binary"]);
 const DIRECTIONS = new Set(["increasing", "decreasing"]);
@@ -46,7 +60,7 @@ export interface OkrImportResult {
   errors: ImportRowError[];
   plannedObjectives: number;
   plannedKeyResults: number;
-  plans: ImportPlan[];
+  groups: ObjectiveGroup[];
 }
 
 export async function validateOkrCsv(companyId: string, csv: string): Promise<OkrImportResult> {
@@ -56,15 +70,15 @@ export async function validateOkrCsv(companyId: string, csv: string): Promise<Ok
   } catch (error) {
     const line = error instanceof CsvParseError ? error.line : 1;
     const reason = error instanceof Error ? error.message : "Malformed CSV";
-    return { errors: [{ row: line, reason }], plannedObjectives: 0, plannedKeyResults: 0, plans: [] };
+    return { errors: [{ row: line, reason }], plannedObjectives: 0, plannedKeyResults: 0, groups: [] };
   }
   const errors: ImportRowError[] = [];
-  if (!records.length) return { errors: [{ row: 1, reason: "CSV is empty" }], plannedObjectives: 0, plannedKeyResults: 0, plans: [] };
+  if (!records.length) return { errors: [{ row: 1, reason: "CSV is empty" }], plannedObjectives: 0, plannedKeyResults: 0, groups: [] };
   const header = records[0].fields.map((field) => field.trim().toLowerCase());
   for (const required of OKR_CSV_HEADERS) {
     if (!header.includes(required)) errors.push({ row: 1, reason: `Missing required column "${required}"` });
   }
-  if (errors.length) return { errors, plannedObjectives: 0, plannedKeyResults: 0, plans: [] };
+  if (errors.length) return { errors, plannedObjectives: 0, plannedKeyResults: 0, groups: [] };
 
   const database = getDb();
   const [cycleRows, teamRows, memberRows, existingObjectiveRows] = await Promise.all([
@@ -79,12 +93,12 @@ export async function validateOkrCsv(companyId: string, csv: string): Promise<Ok
   const cycleByName = new Map(cycleRows.map((cycle) => [cycle.name.toLowerCase(), cycle]));
   const teamByName = new Map(teamRows.map((team) => [team.name.toLowerCase(), team]));
   const memberByEmail = new Map(memberRows.map((member) => [member.email.toLowerCase(), member]));
-  const plans: ImportPlan[] = [];
+  const groupsByCycleAndTitle = new Map<string, ObjectiveGroup>();
   const plannedTitles = new Set<string>();
 
   for (let index = 1; index < records.length; index++) {
     const record = records[index];
-    const rowNumber = index + 1;
+    const rowNumber = record.line;
     if (record.fields.every((field) => field.trim() === "")) continue;
     const values = Object.fromEntries(OKR_CSV_HEADERS.map((name, position) => [name, record.fields[position]?.trim() ?? ""])) as Record<(typeof OKR_CSV_HEADERS)[number], string>;
     const rowErrors: string[] = [];
@@ -131,27 +145,39 @@ export async function validateOkrCsv(companyId: string, csv: string): Promise<Ok
       errors.push(...rowErrors.map((reason) => ({ row: rowNumber, reason })));
       continue;
     }
-    plannedTitles.add(values.objective_title.toLowerCase());
-    plans.push({
+    const objective: ObjectivePlan = {
       cycleId: cycle!.id,
-      cycleName: cycle!.name,
-      objectiveTitle: values.objective_title,
-      objectiveDescription: values.objective_description,
-      level: values.level as ImportPlan["level"],
-      teamName: values.team_name,
+      title: values.objective_title,
+      description: values.objective_description,
+      level: values.level as ObjectivePlan["level"],
       teamId: team?.id ?? null,
       ownerId: owner!.userId,
-      ownerEmail: values.owner_email,
       dueDate: values.due_date || null,
-      visibility: values.visibility as ImportPlan["visibility"],
-      parentTitle: values.parent_objective_title || null,
+      visibility: values.visibility as ObjectivePlan["visibility"],
       parentObjectiveId,
-      krTitle: values.kr_title,
-      metricType: values.metric_type as ImportPlan["metricType"],
-      direction: values.direction as ImportPlan["direction"],
+    };
+    const normalizedTitle = objective.title.toLowerCase();
+    const groupKey = JSON.stringify([objective.cycleId, normalizedTitle]);
+    const existingGroup = groupsByCycleAndTitle.get(groupKey);
+    if (existingGroup) {
+      const conflictingFields = OBJECTIVE_FIELD_KEYS.filter((field) => existingGroup.objective[field] !== objective[field]);
+      if (conflictingFields.length) {
+        errors.push({ row: rowNumber, reason: `Conflicting goal fields: ${conflictingFields.map((field) => OBJECTIVE_FIELDS[field]).join(", ")}` });
+        continue;
+      }
+    }
+
+    const group = existingGroup ?? { objective, keyResults: [] };
+    group.keyResults.push({
+      title: values.kr_title,
+      metricType: values.metric_type as KeyResultPlan["metricType"],
+      direction: values.direction as KeyResultPlan["direction"],
       baseline, target, current,
       unit: values.unit,
     });
+    groupsByCycleAndTitle.set(groupKey, group);
+    plannedTitles.add(normalizedTitle);
   }
-  return { errors, plannedObjectives: new Set(plans.map((plan) => plan.objectiveTitle.toLowerCase())).size, plannedKeyResults: plans.length, plans };
+  const groups = [...groupsByCycleAndTitle.values()];
+  return { errors, plannedObjectives: groups.length, plannedKeyResults: groups.reduce((sum, group) => sum + group.keyResults.length, 0), groups };
 }
