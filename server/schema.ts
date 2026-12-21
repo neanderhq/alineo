@@ -8,6 +8,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -314,4 +315,13 @@ export const auditLogs = pgTable("audit_logs", {
 }, (table) => [
   index("audit_logs_company_cycle_created_idx").on(table.companyId, table.cycleId, table.createdAt),
   index("audit_logs_company_entity_idx").on(table.companyId, table.entityType, table.entityId),
+]);
+
+export const reminderScheduleAttempts = pgTable("reminder_schedule_attempts", {
+  companyId: uuid("company_id").notNull(),
+  scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }).default(sql`statement_timestamp()`).notNull(),
+  status: text("status", { enum: ["pending", "scheduled", "failed"] }).default("pending").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.companyId, table.scheduledFor] }),
 ]);

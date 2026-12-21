@@ -77,6 +77,7 @@ async function startAWS() {
   const inbox = [];
   const schedules = new Map();
   const managedSchedules = new Set();
+  const managedScheduleRequests = [];
   const failures = { email: false, lostEmailAcknowledgement: false, schedule: false };
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json');
@@ -95,6 +96,7 @@ async function startAWS() {
       return send(200,{ MessageId: randomUUID() });
     }
     if (managed || request.url?.startsWith('/schedules/')) {
+      if (managed) managedScheduleRequests.push({ method: request.method, name: request.url, target: body.Target?.Input });
       if (failures.schedule) return send(403,{ message:'Synthetic scheduler permission denial' });
       const id = request.url.split('?')[0].replace(/^\/managed-scheduler/, '');
       if (request.method === 'POST' && schedules.has(id)) {
@@ -111,7 +113,7 @@ async function startAWS() {
   });
   server.listen(0, '127.0.0.1');
   await once(server,'listening');
-  return { inbox, schedules, managedSchedules, failures, port:server.address().port,
+  return { inbox, schedules, managedSchedules, managedScheduleRequests, failures, port:server.address().port,
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }
 

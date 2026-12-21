@@ -31,6 +31,10 @@ const modules = {
     }
   `,
   './provider-fixture': 'export const fixtureAwsEndpoint = () => undefined;',
+  './reminder-schedule-budget': `
+    export function reserveWorkspaceSchedule() { throw new Error('Operator and manual sweeps do not use the workspace schedule budget'); }
+    export function finishWorkspaceSchedule() { throw new Error('Unexpected workspace schedule'); }
+  `,
 };
 
 test('only deployment operators can write the shared schedule and manual runs stay in the active workspace', async () => {

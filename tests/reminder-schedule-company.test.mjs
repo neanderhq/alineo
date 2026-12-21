@@ -21,13 +21,26 @@ const modules = {
       companies: companyId === null ? ['${companyA}', '${companyB}'] : [companyId],
     });
   `,
+  './reminder-schedule-budget': `
+    export const attempts = new Map();
+    export async function reserveWorkspaceSchedule(companyId, at) {
+      const existing = attempts.get(companyId);
+      if (existing) return existing;
+      attempts.set(companyId, { status: 'pending', at: at.toISOString() });
+      return { status: 'reserved' };
+    }
+    export async function finishWorkspaceSchedule(companyId, at, status) {
+      attempts.set(companyId, { status, at: at.toISOString() });
+    }
+  `,
   '@aws-sdk/client-scheduler': `
     export const sent = [];
-    export const scheduler = { failure: null };
+    export const scheduler = { failure: null, beforeSend: null };
     export class CreateScheduleCommand { constructor(input) { this.input = input; } }
     export class UpdateScheduleCommand { constructor(input) { this.input = input; } }
     export class SchedulerClient {
       async send(command) {
+        await scheduler.beforeSend?.();
         if (scheduler.failure) throw Object.assign(new Error(), { name: scheduler.failure });
         sent.push({ command: command.constructor.name, input: command.input });
       }
@@ -48,11 +61,12 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const [{ POST }, scheduling, { sent, scheduler }, { handler }] = await Promise.all([
+const [{ POST }, scheduling, { sent, scheduler }, { handler }, { attempts }] = await Promise.all([
   import('../app/api/reminders/sweep/route.ts'),
   import('../server/reminder-scheduling.ts'),
   import('@aws-sdk/client-scheduler'),
   import('../lambda/reminder-sweep.mjs'),
+  import('./reminder-schedule-budget'),
 ]).finally(() => hooks.deregister());
 
 const origin = 'https://alineo.example.test';
@@ -75,6 +89,7 @@ function post(body, { token, cookie, query = '' } = {}) {
 }
 
 test('a workspace admin schedules one run for its own workspace through the managed Scheduler', async () => {
+  attempts.clear();
   sent.length = 0;
   const response = await post({ scheduleSweep: true }, { cookie: 'session=admin' });
   assert.equal(response.status, 200);
@@ -96,6 +111,37 @@ test('a workspace admin schedules one run for its own workspace through the mana
   assert.deepEqual(scheduled, { token: scheduling.companySweepToken(companyA), company: companyA });
   assert.notEqual(scheduled.token, scheduling.sweepToken(), 'The run is not authorized for every workspace');
   assert.notEqual(scheduled.token, scheduling.companySweepToken(companyB));
+});
+
+test('an in-flight workspace reservation prevents a duplicate provider call and a retry reuses the accepted schedule', async (t) => {
+  attempts.clear();
+  sent.length = 0;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  scheduler.beforeSend = () => {
+    started.resolve();
+    return release.promise;
+  };
+  t.after(() => { scheduler.beforeSend = null; });
+  const schedule = () => post({ scheduleSweep: true }, { cookie: 'session=admin' });
+  const first = schedule();
+  await Promise.race([
+    started.promise,
+    first.then(response => assert.fail(`Expected one provider call before HTTP ${response.status}`)),
+  ]);
+  try {
+    const concurrent = await schedule();
+    assert.equal(concurrent.status, 409);
+    assert.equal(concurrent.headers.get('retry-after'), '1');
+  } finally {
+    release.resolve();
+  }
+  const accepted = await first;
+  assert.equal(accepted.status, 200);
+  const retry = await schedule();
+  assert.equal(retry.status, 200);
+  assert.deepEqual(await retry.json(), await accepted.json());
+  assert.equal(sent.length, 1);
 });
 
 test('the scheduled callback sweeps only the workspace its token was issued for', async () => {
@@ -125,9 +171,17 @@ test('admins still cannot write the shared daily schedule', async () => {
 test('a scheduled run reports provisioning and Scheduler failures', async (t) => {
   t.after(() => { scheduler.failure = null; Object.assign(process.env, environment); });
   scheduler.failure = 'ConflictException';
+  attempts.clear();
   assert.equal((await (await post({ scheduleSweep: true }, { cookie: 'session=admin' })).json()).status, 'scheduled');
+  attempts.clear();
   scheduler.failure = 'ThrottlingException';
   assert.equal((await post({ scheduleSweep: true }, { cookie: 'session=admin' })).status, 502);
+  let retried = false;
+  scheduler.beforeSend = () => { retried = true; };
+  t.after(() => { scheduler.beforeSend = null; });
+  scheduler.failure = null;
+  assert.equal((await post({ scheduleSweep: true }, { cookie: 'session=admin' })).status, 502);
+  assert.equal(retried, false, 'A retry of a failed reservation must not call Scheduler again');
   scheduler.failure = null;
   delete process.env.AWS_SCHEDULER_GROUP;
   assert.equal((await post({ scheduleSweep: true }, { cookie: 'session=admin' })).status, 503);
