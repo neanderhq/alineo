@@ -63,8 +63,11 @@ A workspace admin can schedule one reminder run for their own workspace with
 `POST /api/reminders/sweep` and `{"scheduleSweep":true}`. The response is
 `{"status":"scheduled","at":"…"}`. The run starts about two minutes later
 through the managed Scheduler and the declared `reminder-sweep` function, and it
-only touches that workspace. Admins can still run a manual sweep for their
-workspace from the Cycles page.
+only touches that workspace. A retry returns the same accepted schedule while
+it is still due to run. A request already being scheduled returns HTTP 409.
+Workspace scheduling shares a deployment-wide limit of 10 attempts per rolling
+minute. When it is full, new requests return HTTP 429 with a retry interval.
+Admins can still run a manual sweep for their workspace from the Cycles page.
 
 An operator who holds the deployment's scheduling token can still enable the
 daily sweep, and optionally an immediate run for all workspaces, with

@@ -15,7 +15,7 @@ import { verifyCoreQuality } from './verify-core-quality.mjs';
 import { signInToDemoHome, verifyWorkflows } from './verify-workflows.mjs';
 import { verifyFirstUse } from './verify-first-use.mjs';
 import { verifyEmailQuality } from './verify-email-quality.mjs';
-import { createFixtureIdentity, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
+import { createFixtureIdentity, enableFixtureSchedule, fixtureAuth, startNativeFixtures } from './native-fixtures.mjs';
 const exec=promisify(execFile);
 const COMPANY='a11e0000-0000-4000-8000-000000000001', ROOT='c11e0000-0000-4000-8000-000000000001', PRIVATE='c11e0000-0000-4000-8000-000000000003', KR='d11e0000-0000-4000-8000-000000000004';
 async function run(command,args,options={}) {
@@ -174,10 +174,26 @@ async function main(){
     });
     await stop(name);
     await start(url, origin.origin, name, '', true);
+    const peer = await apiClient();
+    const peerEmail = `scheduler-${randomUUID()}@alineo.test`;
+    await createFixtureIdentity(peerEmail, outsiderPassword, 'Scheduler Test Admin');
+    await json(await peer.post('/api/auth/sign-in/email', { data: { email: peerEmail, password: outsiderPassword } }));
+    await json(await peer.post('/api/workspaces', { data: { name: 'Scheduler Test Workspace', first: true } }));
+
     const existingSchedules = new Set(fixtures.schedules.keys());
-    const scheduled = await json(await admin.post('/api/reminders/sweep', { data: { scheduleSweep: true } }));
+    const schedule = client => client.post('/api/reminders/sweep', { data: { scheduleSweep: true } });
+    const workspaceCalls = () => fixtures.managedScheduleRequests.filter(call => call.name.includes('/alineo-sweep-'));
+    const simultaneous = await Promise.all([schedule(admin), schedule(admin)]);
+    for (const response of simultaneous) {
+      assert.ok([200, 409].includes(response.status()), await response.text());
+    }
+    const accepted = simultaneous.find(response => response.ok());
+    assert.ok(accepted, 'One concurrent request accepts the workspace schedule');
+    const scheduled = await json(accepted);
+    assert.deepEqual(await json(await schedule(admin)), scheduled, 'A retry returns the accepted schedule');
+    assert.equal(workspaceCalls().length, 1, 'Concurrent requests and a retry share one provider call');
     assert.equal(scheduled.status, 'scheduled');
-    const createdSchedules = [...fixtures.schedules.keys()].filter(path => !existingSchedules.has(path));
+    const createdSchedules = [...fixtures.schedules.keys()].filter(path => path.includes('/alineo-sweep-') && !existingSchedules.has(path));
     assert.equal(createdSchedules.length, 1, 'The built runtime creates one new workspace schedule');
     const [schedulePath] = createdSchedules;
     assert.ok(fixtures.managedSchedules.has(schedulePath), 'The workspace request uses the preloaded Scheduler client');
@@ -186,6 +202,52 @@ async function main(){
     assert.equal(workspaceSchedule.ScheduleExpression, `at(${scheduled.at.slice(0, 19)})`);
     assert.equal(JSON.parse(workspaceSchedule.Target.Input).company, COMPANY);
     console.log('PASS built runtime schedules one workspace sweep through the managed Scheduler preload without AWS credentials');
+
+    // Fill all but one slot with synthetic attempts, including failures, on the disposable database.
+    const expiringAttemptCompany = randomUUID();
+    await db.query(`
+      INSERT INTO reminder_schedule_attempts (company_id, scheduled_for, status)
+      SELECT CASE WHEN slot = 1 THEN $1::uuid ELSE gen_random_uuid() END,
+        statement_timestamp() + interval '2 minutes', 'failed'
+      FROM generate_series(1, 8) AS slots(slot)
+    `, [expiringAttemptCompany]);
+    const competitors = await Promise.all([stranger, peer].map(async client => {
+      const { company } = await json(await client.get('/api/workspace'));
+      assert.equal(company.role, 'admin');
+      return { client, companyId: company.id };
+    }));
+    assert.equal(new Set([COMPANY, ...competitors.map(({ companyId }) => companyId)]).size, 3,
+      'The accepted schedule and both competing sessions belong to distinct workspaces');
+    const competing = await Promise.all(competitors.map(async competitor => ({
+      ...competitor, response: await schedule(competitor.client),
+    })));
+    assert.deepEqual(competing.map(({ response }) => response.status()).sort(), [200, 429]);
+    const winner = competing.find(({ response }) => response.status() === 200);
+    const limited = competing.find(({ response }) => response.status() === 429);
+    assert.equal(limited.response.headers()['retry-after'], '60');
+    assert.equal(workspaceCalls().length, 2, 'Only one workspace receives the remaining slot');
+    assert.equal(workspaceCalls()[1].company, winner.companyId);
+    assert.equal((await schedule(limited.client)).status(), 429);
+    assert.deepEqual(await json(await schedule(admin)), scheduled, 'Accepted schedules can be retrieved while the shared budget is full');
+    assert.equal(workspaceCalls().length, 2);
+
+    const operatorCalls = fixtures.managedScheduleRequests.length;
+    const operator = await enableFixtureSchedule(origin.origin);
+    assert.equal(operator.status, 200, await operator.text());
+    assert.ok(fixtures.managedScheduleRequests.slice(operatorCalls).some(call => call.name.includes('/alineo-cadence-')));
+    console.log('PASS workspace scheduling shares one rolling budget across workspaces and leaves daily operator scheduling available');
+
+    const expired = await db.query(`
+      UPDATE reminder_schedule_attempts
+      SET attempted_at = statement_timestamp() - interval '2 minutes'
+      WHERE company_id = $1
+    `, [expiringAttemptCompany]);
+    assert.equal(expired.rowCount, 1, 'Exactly one synthetic attempt ages out');
+    const reopened = await json(await schedule(limited.client), 200);
+    assert.equal(reopened.status, 'scheduled');
+    assert.equal(workspaceCalls().length, 3, 'The reopened slot allows exactly one more provider call');
+    assert.equal(workspaceCalls()[2].company, limited.companyId);
+    console.log('PASS workspace scheduling resumes after one attempt leaves the rolling window');
     console.log('PASS Alineo built runtime: '+(standalone?'standalone test process':'production image')+'; native provider fixtures, seeded/restart persistence, archive, notifications and recovery.');
   }finally{
     await browser?.close();

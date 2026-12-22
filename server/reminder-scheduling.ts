@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { CreateScheduleCommand, SchedulerClient, UpdateScheduleCommand } from "@aws-sdk/client-scheduler";
 import { fixtureAwsEndpoint } from "./provider-fixture";
+import { finishWorkspaceSchedule, reserveWorkspaceSchedule } from "./reminder-schedule-budget";
 
 const companyIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -50,6 +51,15 @@ export async function scheduleCompanySweep(companyId: string) {
   const origin = createHash("sha256").update(new URL(process.env.ALINEO_APP_URL!).origin).digest("hex").slice(0, 20);
   const company = createHash("sha256").update(companyId).digest("hex").slice(0, 12);
   const at = nextMinute();
+  const scheduledFor = new Date(at);
+  try {
+    const reservation = await reserveWorkspaceSchedule(companyId, scheduledFor);
+    if (reservation.status === "scheduled") return { status: "scheduled" as const, at: reservation.at };
+    if (reservation.status !== "reserved") return { status: reservation.status };
+  } catch {
+    return { status: "unavailable" as const };
+  }
+
   const schedule = {
     GroupName: process.env.AWS_SCHEDULER_GROUP, Name: `alineo-sweep-${origin}-${company}-${at.slice(0, 16).replace(/\D/g, "")}`,
     ScheduleExpression: `at(${at.slice(0, 19)})`, ScheduleExpressionTimezone: "UTC",
@@ -57,6 +67,7 @@ export async function scheduleCompanySweep(companyId: string) {
     ActionAfterCompletion: "DELETE" as const, Target,
   };
   let client: SchedulerClient | undefined;
+  let status: "scheduled" | "failed" = "scheduled";
   try {
     client = new SchedulerClient({ region: process.env.AWS_REGION, endpoint: fixtureAwsEndpoint(), maxAttempts: 1 });
     try { await client.send(new CreateScheduleCommand(schedule), { abortSignal: AbortSignal.timeout(10_000) }); }
@@ -64,12 +75,18 @@ export async function scheduleCompanySweep(companyId: string) {
       // The same workspace already has a run scheduled for that minute.
       if ((error as { name?: string }).name !== "ConflictException") throw error;
     }
-    return { status: "scheduled" as const, at };
   } catch {
-    return { status: "failed" as const };
+    status = "failed";
   } finally {
     client?.destroy();
   }
+
+  try {
+    await finishWorkspaceSchedule(companyId, scheduledFor, status);
+  } catch {
+    return { status: "unavailable" as const };
+  }
+  return status === "scheduled" ? { status, at } : { status };
 }
 
 export async function enableManagedSweep(runInitialSweep = false) {
