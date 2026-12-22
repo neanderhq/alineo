@@ -56,7 +56,7 @@ Once the publication is ready and its managed Scheduler resources exist, Neander
 turns on its daily 09:00 UTC reminder sweep by itself. Each server instance
 checks the schedule in the background after it starts and creates or updates it
 idempotently, so startup never waits for the Scheduler. The log line
-`Alineo daily reminders: enabled` confirms it. `unavailable` means managed
+`Neander Goals & OKRs daily reminders: enabled` confirms it. `unavailable` means managed
 scheduling is not provisioned yet; the next start tries again.
 
 A workspace admin can schedule one reminder run for their own workspace with
