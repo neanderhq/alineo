@@ -297,7 +297,7 @@ export async function signInToDemoHome(page, origin, password) {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('heading', { name: 'Home', exact: true }).waitFor();
-  await page.getByText('Northstar Studio · Goals & OKRs workspace', { exact: true }).waitFor();
+  await page.getByText('Northstar Studio · Neander Goals & OKRs workspace', { exact: true }).waitFor();
   await page.evaluate(() => document.fonts.ready);
 }
 

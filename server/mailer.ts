@@ -15,14 +15,14 @@ export async function sendInvitationEmail({ to, url, companyName, inviterName }:
   companyName: string;
   inviterName: string;
 }): Promise<DeliveryResult> {
-  const body = `${inviterName} invited you to join ${companyName} on Goals & OKRs.`;
+  const body = `${inviterName} invited you to join ${companyName} on Neander Goals & OKRs.`;
   const result = await sendEmail({
     to,
-    subject: `${inviterName} invited you to ${companyName} on Goals & OKRs`,
+    subject: `${inviterName} invited you to ${companyName} on Neander Goals & OKRs`,
     text: `${body} Accept the invitation here (valid for 7 days): ${url}`,
     html: renderEmail({
       title: `Join ${companyName}`,
-      preview: "Accept your Goals & OKRs invitation within 7 days.",
+      preview: "Accept your Neander Goals & OKRs invitation within 7 days.",
       body,
       action: { label: "Accept invitation", url },
       note: "This link is valid for 7 days.",

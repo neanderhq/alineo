@@ -85,7 +85,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
       <div className="auth-layout">
         <div className="auth-brand">
           <Image src="/alineo-logo.png" alt="" aria-hidden="true" width={44} height={44} priority />
-          <span>Goals & OKRs</span>
+          <span>Neander Goals & OKRs</span>
         </div>
         <section className="auth-card" aria-labelledby="auth-title">
           <h1 id="auth-title">{isLogin ? "Welcome back" : "Create your account"}</h1>

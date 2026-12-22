@@ -24,7 +24,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
   const output = process.env.ALINEO_EMAIL_CAPTURE;
   if (output) await mkdir(output, { recursive: true, mode: 0o700 });
   const evidence = {};
-  const check = async (kind, message, recipient, snippet, href, { invitation = false, label = 'Open in Goals & OKRs' } = {}) => {
+  const check = async (kind, message, recipient, snippet, href, { invitation = false, label = 'Open in Neander Goals & OKRs' } = {}) => {
     const content = message?.Content.Simple;
     assert.ok(content?.Subject.Data && content.Body.Html.Data && content.Body.Text.Data, kind);
     assert.deepEqual(message.Destination, { ToAddresses: [recipient] });
@@ -58,7 +58,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
         }), { snippet });
         const anchors = await page.getByRole('link').count();
         const textPart = content.Body.Text.Data;
-        const tail = invitation ? ' Accept the invitation here (valid for 7 days): ' : '\n\nOpen in Goals & OKRs: ';
+        const tail = invitation ? ' Accept the invitation here (valid for 7 days): ' : '\n\nOpen in Neander Goals & OKRs: ';
         assert.ok(textPart.endsWith(tail + href), kind);
         assert.equal(await page.locator('[data-email-body]').textContent(), textPart.slice(0, -(tail + href).length), kind);
         assert.equal(await page.getByRole('heading',{level:1}).count(),1,kind);
@@ -89,7 +89,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     assert.ok(saved.token && saved.expires_at - saved.created_at > 604795000 && saved.expires_at - saved.created_at < 604805000);
     const url = new URL('/invite', origin);
     url.searchParams.set('token', saved.token);
-    await check(kind, fixtures.inbox.at(-1), email, 'join ' + workspace + ' on Goals & OKRs', url.href, { invitation: true, label:'Accept invitation' });
+    await check(kind, fixtures.inbox.at(-1), email, 'join ' + workspace + ' on Neander Goals & OKRs', url.href, { invitation: true, label:'Accept invitation' });
     return { created, saved };
   }
   const initial = await invite('invitation', 'launch.invite@alineo.test', 'Northstar Studio');

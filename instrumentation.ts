@@ -3,7 +3,7 @@ export async function register() {
   const { keepDailySweepEnabled } = await import("./server/reminder-scheduling");
   // Never delay or fail startup: managed scheduling may still be provisioning.
   void keepDailySweepEnabled().then(
-    status => console.info(`Goals & OKRs daily reminders: ${status}`),
+    status => console.info(`Neander Goals & OKRs daily reminders: ${status}`),
     () => console.warn("Alineo daily reminders: failed"),
   );
 }

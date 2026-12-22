@@ -202,12 +202,12 @@ export async function deliverNotificationEmail(notificationId: string) {
     result = await sendEmail({
       to: row.email,
       subject: row.notification.title,
-      text: [row.notification.body, link ? `Open in Goals & OKRs: ${link}` : ""].filter(Boolean).join("\n\n"),
+      text: [row.notification.body, link ? `Open in Neander Goals & OKRs: ${link}` : ""].filter(Boolean).join("\n\n"),
       html: renderEmail({
         title: row.notification.title,
         preview: row.notification.body.trim().slice(0, 160) || row.notification.title,
         body: row.notification.body,
-        action: link ? { label: "Open in Goals & OKRs", url: link } : undefined,
+        action: link ? { label: "Open in Neander Goals & OKRs", url: link } : undefined,
       }),
     });
   }
