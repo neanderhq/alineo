@@ -198,7 +198,7 @@ function SidebarFooter({ workspace, expanded, onSignOut, onNavigate }: {
 }
 
 function Logo() {
-  return <Image src="/alineo-logo.png" alt="" aria-hidden="true" width={28} height={28} className="size-7 shrink-0" />;
+  return <Image src="/product-mark.svg" alt="" aria-hidden="true" width={28} height={28} className="size-7 shrink-0" />;
 }
 
 export function AppShell({
