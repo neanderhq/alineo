@@ -320,9 +320,22 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     async function removeReservations(ids){
       await db.query('DELETE FROM audit_logs WHERE id=ANY($1::uuid[])',[ids]);
     }
+    async function senderUsage(priorityId) {
+      const {rows:[publicUsage]}=await db.query(`
+        SELECT count(*) FILTER (WHERE NOT (action='invitation_delivery_attempt' AND company_id=$1))::int AS public_attempts,
+          count(*)::int AS total_attempts
+        FROM audit_logs
+        WHERE action IN ('invitation_delivery_attempt','notification_delivery_attempt') AND created_at>now()-interval '24 hours'
+      `,[priorityId]);
+      return publicUsage;
+    }
     try {
       await restart(fresh.id);
-      const reservations=await reserveFor(ledger.id,270);
+      // Fill the public budget exactly, including attempts from earlier scenarios.
+      const prior=await senderUsage(fresh.id);
+      const remaining=270-prior.public_attempts;
+      assert.ok(remaining>0 && prior.total_attempts+remaining<300);
+      const reservations=await reserveFor(ledger.id,remaining);
       try {
         const before=fixtures.inbox.length;
         const oldest=await json(await send(admin,'/api/invitations',invitationData('oldest.public.capacity@alineo.test')),201);
@@ -352,12 +365,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
       } finally { await removeReservations(finalSlot); }
 
       await restart(companyId);
-      const {rows:[publicUsage]}=await db.query(`
-        SELECT count(*) FILTER (WHERE NOT (action='invitation_delivery_attempt' AND company_id=$1))::int AS public_attempts,
-          count(*)::int AS total_attempts
-        FROM audit_logs
-        WHERE action IN ('invitation_delivery_attempt','notification_delivery_attempt') AND created_at>now()-interval '24 hours'
-      `,[companyId]);
+      const publicUsage=await senderUsage(companyId);
       const padding=269-publicUsage.public_attempts;
       assert.ok(padding>0 && publicUsage.total_attempts+padding+1<300);
       const lastPublicSlot=await reserveFor(ledger.id,padding);
