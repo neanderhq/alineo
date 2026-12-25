@@ -24,7 +24,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
   const output = process.env.ALINEO_EMAIL_CAPTURE;
   if (output) await mkdir(output, { recursive: true, mode: 0o700 });
   const evidence = {};
-  const check = async (kind, message, recipient, snippet, href, { invitation = false, label = 'Open in Alineo' } = {}) => {
+  const check = async (kind, message, recipient, snippet, href, { invitation = false, label = 'Open in Neander Goals & OKRs' } = {}) => {
     const content = message?.Content.Simple;
     assert.ok(content?.Subject.Data && content.Body.Html.Data && content.Body.Text.Data, kind);
     assert.deepEqual(message.Destination, { ToAddresses: [recipient] });
@@ -58,7 +58,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
         }), { snippet });
         const anchors = await page.getByRole('link').count();
         const textPart = content.Body.Text.Data;
-        const tail = invitation ? ' Accept the invitation here (valid for 7 days): ' : '\n\nOpen in Alineo: ';
+        const tail = invitation ? ' Accept the invitation here (valid for 7 days): ' : '\n\nOpen in Neander Goals & OKRs: ';
         assert.ok(textPart.endsWith(tail + href), kind);
         assert.equal(await page.locator('[data-email-body]').textContent(), textPart.slice(0, -(tail + href).length), kind);
         assert.equal(await page.getByRole('heading',{level:1}).count(),1,kind);
@@ -89,10 +89,10 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     assert.ok(saved.token && saved.expires_at - saved.created_at > 604795000 && saved.expires_at - saved.created_at < 604805000);
     const url = new URL('/invite', origin);
     url.searchParams.set('token', saved.token);
-    await check(kind, fixtures.inbox.at(-1), email, 'join ' + workspace + ' on Alineo', url.href, { invitation: true, label:'Accept invitation' });
+    await check(kind, fixtures.inbox.at(-1), email, 'join ' + workspace + ' on Neander Goals & OKRs', url.href, { invitation: true, label:'Accept invitation' });
     return { created, saved };
   }
-  const initial = await invite('invitation', 'launch.invite@alineo.test', 'Alineo Demo');
+  const initial = await invite('invitation', 'launch.invite@alineo.test', 'Northstar Studio');
   await expireFixtureInvitationCooldown(db, initial.created.id);
   const resend = await send(admin, '/api/invitations/' + initial.created.id + '/resend', {});
   await json(resend, 200);
@@ -107,7 +107,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
   const importedRow = (await db.query('SELECT token FROM invitations WHERE email=$1', [imported])).rows[0];
   const importUrl = new URL('/invite', origin);
   importUrl.searchParams.set('token', importedRow.token);
-  await check('invitation-staff-import', fixtures.inbox.at(-1), imported, 'Alineo Demo', importUrl.href, { invitation:true,label:'Accept invitation' });
+  await check('invitation-staff-import', fixtures.inbox.at(-1), imported, 'Northstar Studio', importUrl.href, { invitation:true,label:'Accept invitation' });
   try {
     await db.query('UPDATE companies SET name=$1 WHERE id=$2', [longName, companyId]);
     await invite('invitation-long-workspace', 'long.invite@alineo.test', longName);
@@ -117,7 +117,7 @@ export async function verifyEmailQuality({ browser, origin, db, fixtures, admin,
     const unicodeName = 'Prairie <Team> & 東京';
     await db.query('UPDATE companies SET name=$1 WHERE id=$2', [unicodeName, companyId]);
     await invite('invitation-unicode-workspace', 'unicode.invite@alineo.test', unicodeName);
-  } finally {await db.query('UPDATE companies SET name=$1 WHERE id=$2', ['Alineo Demo', companyId]);}
+  } finally {await db.query('UPDATE companies SET name=$1 WHERE id=$2', ['Northstar Studio', companyId]);}
 
   const { objective } = await json(await send(admin, '/api/objectives', { cycleId, title:longTitle, level:'company', ownerId:memberId }), 201);
   const goalUrl = mainOrigin(origin) + '?goal=' + objective.id;

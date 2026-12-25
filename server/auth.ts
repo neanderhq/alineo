@@ -48,7 +48,7 @@ export async function openSession(identity: DecodedIdToken) {
       id: randomUUID(),
       managedUid: identity.uid,
       email,
-      name: String(identity.name ?? email.split("@")[0]).trim().slice(0, 120) || "Alineo user",
+      name: String(identity.name ?? email.split("@")[0]).trim().slice(0, 120) || "Neander Goals & OKRs user",
       emailVerified: true,
     }).returning();
     if (!profile) throw new IdentityError("IDENTITY_CONFLICT", 409);

@@ -249,7 +249,7 @@ export function AppShell({
           <div className={cn("relative -mt-4 mb-2 flex h-14 shrink-0 items-center gap-2", expanded ? "px-1.5" : "justify-center")}>
             <span className={cn("flex min-w-0 items-center gap-2", !expanded && "transition-opacity group-hover/sidebar:opacity-0 group-has-[:focus-visible]/sidebar:opacity-0")}>
               <Logo />
-              {expanded && <span className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">Alineo</span>}
+              {expanded && <span className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">Neander Goals & OKRs</span>}
             </span>
             <button
               type="button"

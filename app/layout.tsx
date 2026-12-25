@@ -6,7 +6,7 @@ import "./globals.css";
 import type { ReactNode } from "react";
 
 export const metadata = {
-  title: "Alineo · Strategic OKR Platform",
+  title: "Neander Goals & OKRs · Strategic OKR Platform",
   icons: { icon: "/product-mark.svg" },
   description: "Connect strategic vision with everyday execution across your organization.",
 };

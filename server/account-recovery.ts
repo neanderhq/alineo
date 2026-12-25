@@ -24,9 +24,9 @@ export async function requestPasswordReset(email: string) {
   const page = new URL("/reset-password", process.env.ALINEO_APP_URL).href;
   const delivery = await sendEmail({
     to: email,
-    subject: "Recover your Alineo account",
+    subject: "Recover your Neander Goals & OKRs account",
     text: `Enter this one-time code at ${page} to choose a new password.\n\nCode: ${code}\n\nIf you did not request this, ignore this email.`,
-    html: `<p>Enter this one-time code on the <a href="${escapeHtml(page)}">Alineo reset page</a> to choose a new password.</p><p>Code: <code>${escapeHtml(code)}</code></p><p>If you did not request this, ignore this email.</p>`,
+    html: `<p>Enter this one-time code on the <a href="${escapeHtml(page)}">Neander Goals & OKRs reset page</a> to choose a new password.</p><p>Code: <code>${escapeHtml(code)}</code></p><p>If you did not request this, ignore this email.</p>`,
   });
   if (delivery.status !== "sent") throw new IdentityError("AUTH_UNAVAILABLE", 503);
 }

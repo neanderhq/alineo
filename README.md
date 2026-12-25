@@ -1,10 +1,10 @@
-# Alineo
+# Neander Goals & OKRs
 
 An open-source OKR workspace inspired by Betterworks. Connect company, team and
 individual objectives, measure key results and keep a history of progress,
 confidence, notes and corrections.
 
-Alineo is a [Neander](https://neander.ai) template application. Start from its
+Neander Goals & OKRs is a [Neander](https://neander.ai) template application. Start from its
 source, customize your own project and deploy through ordinary Publish. The
 MIT-licensed app is independent of Betterworks and is not affiliated with it.
 
@@ -52,11 +52,11 @@ private invitation links when a delivery limit is reached.
 
 ### Daily reminders after publishing
 
-Once the publication is ready and its managed Scheduler resources exist, Alineo
+Once the publication is ready and its managed Scheduler resources exist, Neander Goals & OKRs
 turns on its daily 09:00 UTC reminder sweep by itself. Each server instance
 checks the schedule in the background after it starts and creates or updates it
 idempotently, so startup never waits for the Scheduler. The log line
-`Alineo daily reminders: enabled` confirms it. `unavailable` means managed
+`Neander Goals & OKRs daily reminders: enabled` confirms it. `unavailable` means managed
 scheduling is not provisioned yet; the next start tries again.
 
 A workspace admin can schedule one reminder run for their own workspace with
