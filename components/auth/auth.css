@@ -6,7 +6,8 @@
   display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow-x: clip;
   background: var(--auth-canvas); color: var(--auth-text);
   font: 400 14px/20px ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: normal; text-align: start;
+  letter-spacing: normal; text-align: start; text-rendering: auto;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
 }
 .dark [data-auth-page] {
   --auth-canvas: #0a0a0a; --auth-card: #171717; --auth-border: #333333;
