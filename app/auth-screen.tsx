@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 type Mode = "login" | "signup";
 
@@ -139,12 +138,8 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
           />
           {!isLogin && <p id="password-hint" data-auth-hint="">Use at least 8 characters.</p>}
         </div>
-        {(error || message) && (
-          <Alert id="auth-message" variant={error ? "destructive" : "default"}>
-            <AlertTitle className="text-xs font-semibold">{emailNeeded ? "Email needed" : error ? "Please try again" : "Notice"}</AlertTitle>
-            <AlertDescription>{error ?? message}</AlertDescription>
-          </Alert>
-        )}
+        {error && <p id="auth-message" data-auth-message="error" role="alert">{error}</p>}
+        {!error && message && <p data-auth-message="notice" role="status">{message}</p>}
         <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>
           {busy ? (isLogin ? "Signing in…" : "Creating account…") : isLogin ? "Sign in" : "Create account"}
         </button>

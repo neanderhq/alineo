@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { SignOutButton } from "../deactivated/sign-out-button";
 
 export interface InviteDetails {
@@ -83,6 +82,9 @@ export function InviteScreen({ token, details, signedInEmail }: {
 
   const pending = details.status === "pending";
   const isLogin = mode === "login";
+  const message = error
+    ? <p data-auth-message="error" role="alert">{error}</p>
+    : notice && <p data-auth-message="notice" role="status">{notice} Return to this invitation after verifying.</p>;
 
   return (
     <AuthFrame
@@ -98,14 +100,6 @@ export function InviteScreen({ token, details, signedInEmail }: {
       <p data-auth-hint="">
         Role: {details.role}{pending && <> · Expires {new Date(details.expiresAt).toLocaleDateString()}</>}
       </p>
-      {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice} Return to this invitation after verifying.</p>}
-      {error && (
-        <Alert variant="destructive">
-          <AlertTitle>Could not continue</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-
       {details.status === "accepted" && (
         <>
           <p className="text-sm">This invitation has already been accepted.</p>
@@ -122,9 +116,12 @@ export function InviteScreen({ token, details, signedInEmail }: {
       )}
 
       {pending && signedInEmail && emailMatches && (
-        <button type="button" data-action="primary" disabled={busy} aria-busy={busy} onClick={() => run(accept)}>
-          {busy ? "Joining…" : `Accept and join ${details.companyName}`}
-        </button>
+        <>
+          {message}
+          <button type="button" data-action="primary" disabled={busy} aria-busy={busy} onClick={() => run(accept)}>
+            {busy ? "Joining…" : `Accept and join ${details.companyName}`}
+          </button>
+        </>
       )}
 
       {pending && signedInEmail && !emailMatches && (
@@ -160,6 +157,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
               autoComplete={isLogin ? "current-password" : "new-password"}
             />
           </div>
+          {message}
           <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>
             {isLogin ? (busy ? "Signing in…" : "Sign in and join") : busy ? "Creating account…" : "Create account and join"}
           </button>

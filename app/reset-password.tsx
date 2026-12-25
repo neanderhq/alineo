@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export function ResetPasswordScreen({
   token,
@@ -57,10 +56,7 @@ export function ResetPasswordScreen({
       options={<a href="/" data-action="secondary">Back to sign in</a>}
     >
       {linkInvalid ? (
-        <Alert variant="destructive">
-          <AlertTitle>Invalid or expired reset link</AlertTitle>
-          <AlertDescription>Request a new password reset link from the sign-in screen.</AlertDescription>
-        </Alert>
+        <p data-auth-message="error" role="alert">Request a new password reset link from the sign-in screen.</p>
       ) : (
         <form data-auth-form="" onSubmit={submit}>
           {!token && (
@@ -77,7 +73,7 @@ export function ResetPasswordScreen({
             <label htmlFor="confirm-password">Confirm new password</label>
             <input id="confirm-password" type="password" required minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" />
           </div>
-          {error && <Alert variant="destructive"><AlertTitle>Check your details</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+          {error && <p data-auth-message="error" role="alert">{error}</p>}
           <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>Update password</button>
         </form>
       )}

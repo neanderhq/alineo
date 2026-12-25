@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { SignOutButton } from "../deactivated/sign-out-button";
 
 export function WorkspaceSetup() {
@@ -44,7 +43,7 @@ export function WorkspaceSetup() {
             autoComplete="organization" minLength={2} maxLength={60} required autoFocus
             aria-invalid={Boolean(error)} aria-describedby={error ? "workspace-error" : undefined} />
         </div>
-        {error && <Alert id="workspace-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        {error && <p id="workspace-error" data-auth-message="error" role="alert">{error}</p>}
         <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>{busy ? "Creating workspace…" : "Create workspace"}</button>
       </form>
       <p data-auth-hint="">Joining another company? Open the invitation from your administrator.</p>
