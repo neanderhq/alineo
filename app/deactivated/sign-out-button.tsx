@@ -2,12 +2,11 @@
 
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 
-export function SignOutButton({ redirectTo = "/", label = "Sign out", variant = "default" }: {
+export function SignOutButton({ redirectTo = "/", label = "Sign out", action = "primary" }: {
   redirectTo?: string;
   label?: string;
-  variant?: "default" | "outline";
+  action?: "primary" | "secondary";
 }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -34,15 +33,15 @@ export function SignOutButton({ redirectTo = "/", label = "Sign out", variant = 
   }
 
   return (
-    <div className="space-y-2">
-      <Button className="w-full" variant={variant} onClick={signOut} disabled={busy}>
+    <>
+      <button type="button" data-action={action} onClick={signOut} disabled={busy} aria-busy={busy}>
         {busy ? "Signing out…" : label}
-      </Button>
+      </button>
       {feedback && (
         <Alert variant="destructive">
           <AlertDescription>{feedback}</AlertDescription>
         </Alert>
       )}
-    </div>
+    </>
   );
 }

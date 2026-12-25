@@ -1,13 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { AuthFrame } from "@/components/auth/auth-frame";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SignOutButton } from "../deactivated/sign-out-button";
 
 export interface InviteDetails {
@@ -77,109 +72,99 @@ export function InviteScreen({ token, details, signedInEmail }: {
 
   const emailMatches = Boolean(details && signedInEmail && signedInEmail.toLowerCase() === details.email);
 
+  if (!details) {
+    return (
+      <AuthFrame
+        title="Invitation not found"
+        description="This invitation link is invalid or has been replaced by a newer one. Ask your admin to resend it."
+      />
+    );
+  }
+
+  const pending = details.status === "pending";
+  const isLogin = mode === "login";
+
   return (
-    <main className="grid min-h-dvh place-items-center bg-auth-canvas px-4 py-8">
-      <Card className="w-full max-w-md gap-6 rounded-xl border-border shadow-none">
-        {!details ? (
-          <CardHeader>
-            <CardTitle className="text-2xl">Invitation not found</CardTitle>
-            <CardDescription>This invitation link is invalid or has been replaced by a newer one. Ask your admin to resend it.</CardDescription>
-          </CardHeader>
-        ) : (
-          <>
-            <CardHeader>
-              <CardTitle className="text-2xl">Join {details.companyName}</CardTitle>
-              <CardDescription>
-                {details.inviterName} invited <span className="font-medium text-foreground">{details.email}</span> to the Neander Goals & OKRs workspace.
-              </CardDescription>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <Badge variant="secondary">Role: {details.role}</Badge>
-                {details.status === "pending" && (
-                  <Badge variant="outline">Expires {new Date(details.expiresAt).toLocaleDateString()}</Badge>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice} Return to this invitation after verifying.</p>}
-              {error && (
-                <Alert variant="destructive">
-                  <AlertTitle>Could not continue</AlertTitle>
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
+    <AuthFrame
+      title={`Join ${details.companyName}`}
+      description={<>{details.inviterName} invited <span className="font-medium text-foreground">{details.email}</span> to the Neander Goals & OKRs workspace.</>}
+      options={pending && !signedInEmail && (
+        <button type="button" data-action="secondary" disabled={busy}
+          onClick={() => { setMode(isLogin ? "signup" : "login"); setError(null); setNotice(null); }}>
+          {isLogin ? "Create an account" : "I have an account"}
+        </button>
+      )}
+    >
+      <p data-auth-hint="">
+        Role: {details.role}{pending && <> · Expires {new Date(details.expiresAt).toLocaleDateString()}</>}
+      </p>
+      {notice && <p role="status" className="rounded-md bg-muted p-3 text-sm">{notice} Return to this invitation after verifying.</p>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>Could not continue</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
 
-              {details.status === "accepted" && (
-                <>
-                  <p className="text-sm text-muted-foreground">This invitation has already been accepted.</p>
-                  <Button className="w-full" onClick={() => { window.location.href = signedInEmail ? "/dashboard" : "/"; }}>
-                    {signedInEmail ? "Go to dashboard" : "Sign in"}
-                  </Button>
-                </>
-              )}
-              {details.status === "revoked" && (
-                <p className="text-sm text-muted-foreground">This invitation was revoked. Ask your admin for a new one.</p>
-              )}
-              {details.status === "expired" && (
-                <p className="text-sm text-muted-foreground">This invitation has expired. Ask your admin to resend it.</p>
-              )}
+      {details.status === "accepted" && (
+        <>
+          <p className="text-sm">This invitation has already been accepted.</p>
+          <button type="button" data-action="primary" onClick={() => { window.location.href = signedInEmail ? "/dashboard" : "/"; }}>
+            {signedInEmail ? "Go to dashboard" : "Sign in"}
+          </button>
+        </>
+      )}
+      {details.status === "revoked" && (
+        <p className="text-sm">This invitation was revoked. Ask your admin for a new one.</p>
+      )}
+      {details.status === "expired" && (
+        <p className="text-sm">This invitation has expired. Ask your admin to resend it.</p>
+      )}
 
-              {details.status === "pending" && signedInEmail && emailMatches && (
-                <Button className="w-full" disabled={busy} onClick={() => run(accept)}>
-                  {busy ? "Joining…" : `Accept and join ${details.companyName}`}
-                </Button>
-              )}
+      {pending && signedInEmail && emailMatches && (
+        <button type="button" data-action="primary" disabled={busy} aria-busy={busy} onClick={() => run(accept)}>
+          {busy ? "Joining…" : `Accept and join ${details.companyName}`}
+        </button>
+      )}
 
-              {details.status === "pending" && signedInEmail && !emailMatches && (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    You are signed in as {signedInEmail}. Sign out, then sign in or create an account with {details.email} to accept.
-                  </p>
-                  <SignOutButton redirectTo={`/invite?token=${encodeURIComponent(token)}`} label="Sign out and switch account" variant="outline" />
-                </>
-              )}
+      {pending && signedInEmail && !emailMatches && (
+        <>
+          <p className="text-sm">
+            You are signed in as {signedInEmail}. Sign out, then sign in or create an account with {details.email} to accept.
+          </p>
+          <SignOutButton redirectTo={`/invite?token=${encodeURIComponent(token)}`} label="Sign out and switch account" action="secondary" />
+        </>
+      )}
 
-              {details.status === "pending" && !signedInEmail && (
-                <Tabs value={mode} onValueChange={value => { setMode(value); setError(null); setNotice(null); }}>
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="signup">Create account</TabsTrigger>
-                    <TabsTrigger value="login">I have an account</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="signup">
-                    <form className="space-y-4 pt-2" onSubmit={(event) => authenticate("signup", event)}>
-                      <Field>
-                        <FieldLabel htmlFor="invite-name">Full name</FieldLabel>
-                        <Input id="invite-name" required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="invite-email">Work email</FieldLabel>
-                        <Input id="invite-email" type="email" value={details.email} readOnly />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="invite-password">Password</FieldLabel>
-                        <Input id="invite-password" type="password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" />
-                      </Field>
-                      <Button type="submit" className="w-full" disabled={busy}>{busy ? "Creating account…" : "Create account and join"}</Button>
-                    </form>
-                  </TabsContent>
-                  <TabsContent value="login">
-                    <form className="space-y-4 pt-2" onSubmit={(event) => authenticate("login", event)}>
-                      <Field>
-                        <FieldLabel htmlFor="invite-login-email">Email</FieldLabel>
-                        <Input id="invite-login-email" type="email" value={details.email} readOnly />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="invite-login-password">Password</FieldLabel>
-                        <Input id="invite-login-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
-                      </Field>
-                      <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in and join"}</Button>
-                    </form>
-                  </TabsContent>
-                </Tabs>
-              )}
-            </CardContent>
-          </>
-        )}
-      </Card>
-    </main>
+      {pending && !signedInEmail && (
+        <form key={mode} data-auth-form="" onSubmit={(event) => authenticate(isLogin ? "login" : "signup", event)}>
+          {!isLogin && (
+            <div data-auth-field="">
+              <label htmlFor="invite-name">Full name</label>
+              <input id="invite-name" required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
+            </div>
+          )}
+          <div data-auth-field="">
+            <label htmlFor={isLogin ? "invite-login-email" : "invite-email"}>Email address</label>
+            <input id={isLogin ? "invite-login-email" : "invite-email"} type="email" value={details.email} readOnly />
+          </div>
+          <div data-auth-field="">
+            <label htmlFor={isLogin ? "invite-login-password" : "invite-password"}>Password</label>
+            <input
+              id={isLogin ? "invite-login-password" : "invite-password"}
+              type="password"
+              required
+              minLength={isLogin ? undefined : 8}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete={isLogin ? "current-password" : "new-password"}
+            />
+          </div>
+          <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>
+            {isLogin ? (busy ? "Signing in…" : "Sign in and join") : busy ? "Creating account…" : "Create account and join"}
+          </button>
+        </form>
+      )}
+    </AuthFrame>
   );
 }

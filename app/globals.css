@@ -69,7 +69,6 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --color-auth-canvas: var(--auth-canvas);
   --color-inset: var(--inset);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -192,7 +191,6 @@
   --rag-off-track-ink: var(--foreground);
   --rag-neutral-ink: var(--foreground);
   --sidebar-muted: var(--muted-foreground);
-  --auth-canvas: var(--muted);
   --inset: var(--muted);
   --primary-hover: #1d4ed8;
   --primary-active: #1e40af;
@@ -262,7 +260,6 @@
   --rag-off-track-ink: var(--foreground);
   --rag-neutral-ink: var(--foreground);
   --sidebar-muted: var(--muted-foreground);
-  --auth-canvas: var(--background);
   --inset: var(--muted);
   --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
   --primary-active: var(--primary-hover);
@@ -308,55 +305,4 @@
   [data-slot="tabs-list"] {
     height: auto;
   }
-}
-
-/* Sign-in and sign-up, matching the Accord login layout */
-.auth-page { min-height: 100dvh; display: grid; place-items: center; padding: 40px 20px; background: var(--auth-canvas); }
-.auth-layout { display: grid; gap: 28px; width: min(100%, 440px); min-width: 0; }
-.auth-brand { justify-self: center; display: inline-flex; align-items: center; gap: 12px; font-size: 28px; font-weight: 600; letter-spacing: -0.035em; color: var(--foreground); }
-.auth-brand img { width: 44px; height: 44px; flex-shrink: 0; }
-.auth-card { min-width: 0; padding: 32px; background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); }
-.auth-card h1 { font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -0.025em; }
-.auth-description { margin-top: 10px; font-size: 14px; line-height: 1.6; color: var(--muted-foreground); }
-.auth-form { display: grid; gap: 20px; margin-top: 28px; }
-.auth-card [data-slot=input] { height: 44px; background: var(--background); }
-.auth-card [data-slot=button] { width: 100%; min-height: 44px; }
-.auth-card .auth-submit { background: var(--primary); color: var(--primary-foreground); }
-.auth-card .auth-submit:hover { background: var(--primary-hover); }
-.auth-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.auth-link { font-size: 12px; font-weight: 500; color: var(--muted-foreground); text-underline-offset: 3px; }
-.auth-link:hover { color: var(--foreground); text-decoration: underline; }
-.auth-link:disabled { opacity: 0.6; }
-.auth-hint { font-size: 12px; color: var(--muted-foreground); }
-.auth-secondary { display: grid; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
-.auth-footer { margin: 0; text-align: center; font-size: 12px; color: var(--muted-foreground); }
-
-/* Account form resilience for long addresses and narrow screens. */
-.auth-card :where(form, fieldset, [role="alert"], [role="status"], p, h1, label) {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.auth-card :is(a, button):focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 3px;
-}
-@media (max-width: 640px) {
-  .auth-card :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, select) {
-    min-height: 44px;
-    font-size: 16px;
-    max-width: 100%;
-  }
-  .auth-card :is(button, a):not([aria-label]) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    min-height: 44px;
-  }
-  .auth-card a:not([aria-label]):not([data-slot="button"]) {
-    display: inline-flex;
-    align-items: center;
-    max-width: 100%;
-  }
-}
-@media (max-width: 640px) {
-  .auth-label-row { flex-wrap: wrap; row-gap: 4px; }
 }

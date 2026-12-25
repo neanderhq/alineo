@@ -1,0 +1,94 @@
+/* Shared account-entry layout. Copy unchanged; pages supply content only. */
+[data-auth-page] {
+  --auth-canvas: #f5f5f5; --auth-card: #ffffff; --auth-border: #e5e5e5;
+  --auth-text: #171717; --auth-muted: #737373; --auth-control: #ffffff;
+  box-sizing: border-box; min-height: 100svh; margin: 0; padding: 40px 20px;
+  display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow-x: clip;
+  background: var(--auth-canvas); color: var(--auth-text);
+  font: 400 14px/20px ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: normal; text-align: start;
+}
+.dark [data-auth-page] {
+  --auth-canvas: #0a0a0a; --auth-card: #171717; --auth-border: #333333;
+  --auth-text: #fafafa; --auth-muted: #a3a3a3; --auth-control: #0a0a0a;
+}
+[data-auth-page] *, [data-auth-page] *::before { box-sizing: border-box; font-family: inherit; }
+[data-auth-column] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; width: 100%; max-width: 440px; min-width: 0; }
+
+/* A long name stays on one line on desktop, centered on the card's axis. */
+[data-auth-page] [data-ui="auth-brand"] {
+  justify-self: center; display: inline-flex; align-items: center; gap: 12px;
+  width: max-content; max-width: calc(100vw - 40px); margin: 0;
+  color: inherit; text-decoration: none;
+}
+[data-auth-page] [data-ui="brand-mark"] { flex: none; width: 44px; height: 44px; }
+[data-auth-page] [data-ui="brand-name"] {
+  min-width: 0; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -.025em;
+  text-wrap: balance;
+}
+
+[data-auth-card] {
+  display: grid; gap: 24px; min-width: 0; margin: 0; padding: 32px;
+  background: var(--auth-card); border: 1px solid var(--auth-border);
+  border-radius: 16px; box-shadow: 0 1px 2px rgb(0 0 0 / 5%); overflow-wrap: anywhere;
+}
+[data-auth-heading] { display: grid; gap: 8px; }
+[data-auth-heading] h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.025em; }
+[data-auth-heading] h1:focus { outline: none; }
+[data-auth-heading] p { margin: 0; font-size: 14px; line-height: 20px; color: var(--auth-muted); }
+
+[data-auth-form] { display: grid; gap: 20px; min-width: 0; margin: 0; }
+[data-auth-field] { display: grid; gap: 8px; min-width: 0; }
+[data-auth-field] label { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: inherit; }
+[data-auth-label-row] { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+[data-auth-hint] { margin: 0; font-size: 12px; line-height: 16px; color: var(--auth-muted); }
+[data-auth-field] input:not([type="checkbox"], [type="radio"]) {
+  width: 100%; height: 44px; margin: 0; padding: 0 12px; font-size: 14px; line-height: 20px;
+  color: inherit; background: var(--auth-control); border: 1px solid var(--auth-border);
+  border-radius: 10px; box-shadow: none; outline: none;
+}
+[data-auth-field] input:not([type="checkbox"], [type="radio"]):focus-visible { border-color: #525252; }
+[data-auth-field] input[aria-invalid="true"] { border-color: #dc2626; }
+
+/* Inline helpers, such as recovery, share one quiet link style. */
+[data-auth-link] {
+  position: relative; display: inline; width: auto; min-height: 0; height: auto; margin: 0; padding: 0;
+  border: 0; background: none; box-shadow: none; cursor: pointer; white-space: nowrap;
+  font-size: 12px; line-height: 16px; font-weight: 500; color: var(--auth-muted); text-decoration: none;
+}
+[data-auth-link]::after { content: ""; position: absolute; inset: -14px -8px; }
+[data-auth-link]:hover, [data-auth-link]:focus-visible { color: var(--auth-text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Values match actions-and-data.css, scoped so the rest of the app is untouched. */
+[data-auth-card] [data-action] {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; height: auto; min-height: 44px; margin: 0; padding: 10px 16px;
+  font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: normal; text-align: center;
+  white-space: normal; text-decoration: none; text-shadow: none; filter: none; cursor: pointer;
+  border: 1px solid var(--auth-border); border-radius: 10px; box-shadow: 0 1px 2px rgb(0 0 0 / 7%);
+}
+[data-auth-card] [data-action="primary"] {
+  color: #ffffff; border-color: #0c589c; background: #1769b0 linear-gradient(to bottom, #3376b7, #1769b0 55%, #2069aa);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 32%), 0 1px 2px rgb(0 0 0 / 10%);
+}
+[data-auth-card] [data-action="secondary"] { color: var(--auth-text); background: var(--auth-card); }
+@media (hover: hover) {
+  [data-auth-card] [data-action="primary"]:hover:not(:disabled) { background: #0c4781 linear-gradient(#205c97, #0c4781); }
+  [data-auth-card] [data-action="secondary"]:hover:not(:disabled) { background: var(--auth-canvas); }
+}
+[data-auth-card] [data-action]:focus-visible { outline: 2px solid var(--auth-text); outline-offset: 2px; }
+[data-auth-card] [data-action]:disabled { opacity: .6; cursor: default; }
+
+/* Other ways in: one style, stacked below a divider. Omit when there are none. */
+[data-auth-options] { display: grid; gap: 12px; padding-top: 24px; border-top: 1px solid var(--auth-border); }
+[data-auth-footer] { margin: 0; text-align: center; font-size: 12px; line-height: 16px; color: var(--auth-muted); }
+[data-auth-footer] a { font-weight: 500; color: inherit; text-decoration: none; }
+[data-auth-footer] a:is(:hover, :focus-visible) { color: var(--auth-text); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 640px) {
+  [data-auth-page] { padding: 32px 16px; }
+  /* Stack the lockup so short and wrapped names share the same center line. */
+  [data-auth-page] [data-ui="auth-brand"] { max-width: 100%; flex-direction: column; text-align: center; }
+  [data-auth-card] { padding: 24px; }
+  [data-auth-field] input:not([type="checkbox"], [type="radio"]) { font-size: 16px; }
+}

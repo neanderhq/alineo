@@ -1,11 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { AuthFrame } from "@/components/auth/auth-frame";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { SignOutButton } from "../deactivated/sign-out-button";
 
 export function WorkspaceSetup() {
@@ -34,26 +31,23 @@ export function WorkspaceSetup() {
     }
   }
 
-  return <main className="grid min-h-dvh place-items-center bg-auth-canvas p-4">
-    <Card className="w-full max-w-md">
-      <CardHeader>
-        <CardTitle><h1 className="text-2xl">Create your workspace</h1></CardTitle>
-        <CardDescription>Name your company workspace. You’ll start as the admin with an open cycle for this quarter.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <form onSubmit={create} className="space-y-4">
-          <Field>
-            <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
-            <Input id="workspace-name" value={name} onChange={event => setName(event.target.value)}
-              autoComplete="organization" minLength={2} maxLength={60} required autoFocus
-              aria-invalid={Boolean(error)} aria-describedby={error ? "workspace-error" : undefined} />
-          </Field>
-          {error && <Alert id="workspace-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          <Button type="submit" className="w-full" disabled={busy}>{busy ? "Creating workspace…" : "Create workspace"}</Button>
-        </form>
-        <p className="text-sm text-muted-foreground">Joining another company? Open the invitation from your administrator.</p>
-        <SignOutButton redirectTo="/" label="Sign out" variant="outline" />
-      </CardContent>
-    </Card>
-  </main>;
+  return (
+    <AuthFrame
+      title="Create your workspace"
+      description="Name your company workspace. You’ll start as the admin with an open cycle for this quarter."
+      options={<SignOutButton action="secondary" />}
+    >
+      <form data-auth-form="" onSubmit={create}>
+        <div data-auth-field="">
+          <label htmlFor="workspace-name">Workspace name</label>
+          <input id="workspace-name" value={name} onChange={event => setName(event.target.value)}
+            autoComplete="organization" minLength={2} maxLength={60} required autoFocus
+            aria-invalid={Boolean(error)} aria-describedby={error ? "workspace-error" : undefined} />
+        </div>
+        {error && <Alert id="workspace-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>{busy ? "Creating workspace…" : "Create workspace"}</button>
+      </form>
+      <p data-auth-hint="">Joining another company? Open the invitation from your administrator.</p>
+    </AuthFrame>
+  );
 }
