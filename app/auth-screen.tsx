@@ -120,12 +120,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
           />
         </div>
         <div data-auth-field="">
-          <div data-auth-label-row="">
-            <label htmlFor="password">Password</label>
-            {isLogin && (
-              <button type="button" data-auth-link="" disabled={busy} onClick={requestRecovery}>Forgot password?</button>
-            )}
-          </div>
+          <label htmlFor="password">Password</label>
           <input
             id="password"
             type="password"
@@ -136,6 +131,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
             autoComplete={isLogin ? "current-password" : "new-password"}
             aria-describedby={isLogin ? undefined : "password-hint"}
           />
+          {isLogin && <button type="button" data-auth-link="" disabled={busy} onClick={requestRecovery}>Forgot password?</button>}
           {!isLogin && <p id="password-hint" data-auth-hint="">Use at least 8 characters.</p>}
         </div>
         {error && <p id="auth-message" data-auth-message="error" role="alert">{error}</p>}

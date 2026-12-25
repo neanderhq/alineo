@@ -40,9 +40,8 @@
 [data-auth-heading] p { margin: 0; font-size: 14px; line-height: 20px; color: var(--auth-muted); }
 
 [data-auth-form] { display: grid; gap: 20px; min-width: 0; margin: 0; }
-[data-auth-field] { display: grid; gap: 8px; min-width: 0; }
+[data-auth-field] { position: relative; display: grid; gap: 8px; min-width: 0; }
 [data-auth-field] label { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: inherit; }
-[data-auth-label-row] { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 [data-auth-hint] { margin: 0; font-size: 12px; line-height: 16px; color: var(--auth-muted); }
 [data-auth-field] input:not([type="checkbox"], [type="radio"]) {
   width: 100%; height: 44px; margin: 0; padding: 0 12px; font-size: 14px; line-height: 20px;
@@ -52,14 +51,15 @@
 [data-auth-field] input:not([type="checkbox"], [type="radio"]):focus-visible { border-color: #525252; }
 [data-auth-page] [data-auth-field] input:not([type="checkbox"], [type="radio"])[aria-invalid="true"] { border-color: #dc2626; }
 
-/* Inline helpers, such as recovery, share one quiet link style. The selector outranks
-   app-wide minimum sizes, so the row keeps its text height; ::after is the touch area. */
+/* A field's helper, such as recovery, follows its input in the markup so Tab goes from
+   field to field, and shows at the end of the label's line. ::after is the touch area.
+   The selector outranks app-wide minimum sizes. */
 [data-auth-page] [data-auth-card] :is(a, button)[data-auth-link] {
-  position: relative; display: inline; width: auto; min-height: 0; height: auto; margin: 0; padding: 0;
+  position: absolute; top: 2px; right: 0; display: block; width: auto; min-height: 0; height: auto; margin: 0; padding: 0;
   border: 0; background: none; box-shadow: none; cursor: pointer; white-space: nowrap;
   font-size: 12px; line-height: 16px; font-weight: 500; color: var(--auth-muted); text-decoration: none;
 }
-[data-auth-link]::after { content: ""; position: absolute; inset: -14px -8px; }
+[data-auth-link]::after { content: ""; position: absolute; inset: -18px -8px -10px; }
 [data-auth-page] [data-auth-card] :is(a, button)[data-auth-link]:is(:hover, :focus-visible) { outline: 2px solid transparent; color: var(--auth-text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Values match actions-and-data.css, scoped so the rest of the app is untouched. */
