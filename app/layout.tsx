@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 export const metadata = {
   title: "Neander Goals & OKRs · Strategic OKR Platform",
-  icons: { icon: "/alineo-logo.png" },
+  icons: { icon: "/product-mark.svg" },
   description: "Connect strategic vision with everyday execution across your organization.",
 };
 

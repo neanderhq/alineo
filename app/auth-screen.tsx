@@ -84,7 +84,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
     <main className="auth-page">
       <div className="auth-layout">
         <div className="auth-brand">
-          <Image src="/alineo-logo.png" alt="" aria-hidden="true" width={44} height={44} priority />
+          <Image src="/product-mark.svg" alt="" aria-hidden="true" width={44} height={44} priority />
           <span>Neander Goals & OKRs</span>
         </div>
         <section className="auth-card" aria-labelledby="auth-title">
