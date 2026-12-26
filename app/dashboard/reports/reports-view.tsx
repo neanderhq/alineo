@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Search, SlidersHorizontal } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CountBadge } from "@/components/okr/count-badge";
 import { CardsLoading } from "@/components/okr/page-loading";
 import { useWorkspace } from "@/components/okr/workspace-context";
 
@@ -112,7 +113,7 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
         </div>
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline"><SlidersHorizontal aria-hidden="true" />Filters{activeFilters > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] text-primary-foreground">{activeFilters}</span>}</Button>
+            <Button variant="outline" aria-label={activeFilters ? `Filters, ${activeFilters}` : undefined}><SlidersHorizontal aria-hidden="true" /><span>Filters{activeFilters > 0 && <CountBadge value={activeFilters} />}</span></Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-[min(480px,calc(100vw-32px))] p-0">
             <div className="grid gap-3 p-4 sm:grid-cols-2">

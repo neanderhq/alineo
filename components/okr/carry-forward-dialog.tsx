@@ -109,7 +109,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
 
           <fieldset className="space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <legend className="text-sm font-medium">Unfinished goals ({selected.size} of {unfinished.length} selected)</legend>
+              <legend className="text-sm font-medium">Unfinished goals <span className="ml-1 font-normal text-muted-foreground">{selected.size} of {unfinished.length} selected</span></legend>
               <Button
                 type="button"
                 variant="link"

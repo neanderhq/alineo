@@ -1,5 +1,6 @@
 "use client";
 
+import { CountBadge } from "@/components/okr/count-badge";
 import { DateField } from "@/components/okr/date-field";
 import { avatarColor } from "@/lib/avatar";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -92,6 +93,7 @@ function Section({
   id,
   title,
   summary,
+  count,
   open,
   onToggle,
   children,
@@ -99,6 +101,7 @@ function Section({
   id: string;
   title: string;
   summary?: string;
+  count?: number;
   open: boolean;
   onToggle: () => void;
   children: React.ReactNode;
@@ -111,9 +114,10 @@ function Section({
           className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left text-base font-semibold hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
           aria-expanded={open}
           aria-controls={`${id}-panel`}
+          aria-label={count === undefined ? undefined : `${title}, ${count}`}
           onClick={onToggle}
         >
-          <span>{title}</span>
+          <span>{title}{count !== undefined && <CountBadge value={count} />}</span>
           <span className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
             {summary}
             <ChevronDown aria-hidden="true" data-disclosure-icon="" className={`size-4 ${open ? "rotate-180" : ""}`} />
@@ -433,7 +437,7 @@ export function GoalSheet({
             <Section
               id="goal-privacy"
               title="Privacy"
-              summary={visibilityLabel ? `(${visibilityLabel})` : undefined}
+              summary={visibilityLabel}
               open={openSections.privacy}
               onToggle={() => setOpenSections((previous) => ({ ...previous, privacy: !previous.privacy }))}
             >
@@ -543,7 +547,7 @@ export function GoalSheet({
               <Section
                 id="goal-key-results"
                 title="Key results"
-                summary={`(${objective.keyResults.length})`}
+                count={objective.keyResults.length}
                 open={openSections.keyResults}
                 onToggle={() => setOpenSections((previous) => ({ ...previous, keyResults: !previous.keyResults }))}
               >

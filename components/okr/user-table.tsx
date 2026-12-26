@@ -11,6 +11,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CountBadge } from "@/components/okr/count-badge";
 import { RowsLoading } from "@/components/okr/page-loading";
 import { downloadCsv, filterUsers, splitName, usersCsv, type DirectoryMember, type UserSort } from "@/lib/people";
 
@@ -47,8 +48,8 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
           <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search users by name, email or ID" placeholder="Search users" className="pl-9" value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} />
         </div>
-        <Button variant="outline" aria-expanded={filtersOpen} aria-controls="user-filters" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal />Filters{filterCount > 0 && ` (${filterCount})`}</Button>
-        <Button variant="outline" disabled={!filtered.length} onClick={() => downloadCsv(selected.length ? "selected-users.csv" : "filtered-users.csv", usersCsv(selected.length ? selected : filtered))}><Download />Export {selected.length ? `selected (${selected.length})` : `filtered (${filtered.length})`}</Button>
+        <Button variant="outline" aria-expanded={filtersOpen} aria-controls="user-filters" aria-label={filterCount ? `Filters, ${filterCount}` : undefined} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal /><span>Filters{filterCount > 0 && <CountBadge value={filterCount} />}</span></Button>
+        <Button variant="outline" disabled={!filtered.length} aria-label={loading ? undefined : selected.length ? `Export selected, ${selected.length}` : `Export filtered, ${filtered.length}`} onClick={() => downloadCsv(selected.length ? "selected-users.csv" : "filtered-users.csv", usersCsv(selected.length ? selected : filtered))}><Download /><span>Export {selected.length ? "selected" : "filtered"}{!loading && <CountBadge value={selected.length || filtered.length} />}</span></Button>
       </div>
       <div id="user-filters" data-disclosure={filtersOpen ? "open" : "closed"} inert={!filtersOpen}><div>
         <div className="grid gap-4 border-y bg-background p-5 sm:grid-cols-3 sm:p-6">

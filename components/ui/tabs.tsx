@@ -31,7 +31,8 @@ const tabsListVariants = cva(
     variants: {
       variant: {
         default: "bg-muted",
-        line: "gap-1 bg-transparent",
+        // One row at its own width. It scrolls sideways when it runs out of room, and the divider spans the page.
+        line: "gap-1 border-b bg-transparent p-0 [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-auto group-data-[orientation=horizontal]/tabs:w-full justify-start overflow-x-auto overscroll-x-contain [&_[data-slot=tabs-trigger]]:h-11 [&_[data-slot=tabs-trigger]]:flex-none [&_[data-slot=tabs-trigger]]:px-3 [&_[data-slot=tabs-trigger]]:focus-visible:ring-inset",
       },
     },
     defaultVariants: {
@@ -40,6 +41,14 @@ const tabsListVariants = cva(
   }
 )
 
+// Browsers leave a half-hidden tab where it is when it gets focus, so the row scrolls it fully into view.
+function reveal(tab: HTMLElement | null | undefined) {
+  const list = tab?.closest<HTMLElement>("[role=tablist]")
+  if (!tab || !list) return
+  if (tab.offsetLeft < list.scrollLeft) list.scrollLeft = tab.offsetLeft
+  else if (tab.offsetLeft + tab.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth
+}
+
 function TabsList({
   className,
   variant = "default",
@@ -47,15 +56,18 @@ function TabsList({
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> &
   VariantProps<typeof tabsListVariants>) {
+  const list = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => { reveal(list.current?.querySelector<HTMLElement>("[role=tab][data-state=active]")) }, [])
   return (
     <TabsPrimitive.List
+      ref={list}
       data-slot="tabs-list"
       data-variant={variant}
       data-slide-track=""
       className={cn(tabsListVariants({ variant }), className)}
       {...props}
     >
-      <SlideMark className={variant === "line" ? "after:absolute after:inset-x-0 after:bottom-[-5px] after:h-0.5 after:bg-foreground" : "rounded-md bg-background shadow-sm dark:bg-input/30"} />
+      <SlideMark className={variant === "line" ? "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground" : "rounded-md bg-background shadow-sm dark:bg-input/30"} />
       {children}
     </TabsPrimitive.List>
   )
@@ -63,10 +75,12 @@ function TabsList({
 
 function TabsTrigger({
   className,
+  onFocus,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (
     <TabsPrimitive.Trigger
+      onFocus={(event) => { reveal(event.currentTarget); onFocus?.(event) }}
       data-slot="tabs-trigger"
       className={cn(
         "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 group-data-[variant=default]/tabs-list:data-[state=active]:shadow-sm group-data-[variant=line]/tabs-list:data-[state=active]:shadow-none dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",

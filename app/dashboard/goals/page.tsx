@@ -482,13 +482,11 @@ export default function GoalsPage() {
       </header>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as GoalTab)}>
-        <div className="border-b [&_[data-slot=tabs-list]]:h-auto [&_[data-slot=tabs-list]]:w-full [&_[data-slot=tabs-list]]:flex-wrap [&_[data-slot=tabs-list]]:justify-start [&_[data-slot=tabs-trigger]]:min-h-11">
           <TabsList variant="line" aria-label="Goal views">
             {(Object.keys(tabLabels) as GoalTab[]).map((key) => (
-              <TabsTrigger key={key} value={key} className="px-3">{tabLabels[key]}</TabsTrigger>
+              <TabsTrigger key={key} value={key}>{tabLabels[key]}</TabsTrigger>
             ))}
           </TabsList>
-        </div>
 
       <TabsContent value={tab}>
       <PanelEnter order={Object.keys(tabLabels).indexOf(tab)}>
