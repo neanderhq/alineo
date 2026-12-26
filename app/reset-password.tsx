@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
+import { PasswordField } from "@/components/auth/password-field";
 
 export function ResetPasswordScreen({
   token,
@@ -65,14 +66,8 @@ export function ResetPasswordScreen({
               <input id="reset-code" value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" maxLength={256} required />
             </div>
           )}
-          <div data-auth-field="">
-            <label htmlFor="new-password">New password</label>
-            <input id="new-password" type="password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" />
-          </div>
-          <div data-auth-field="">
-            <label htmlFor="confirm-password">Confirm new password</label>
-            <input id="confirm-password" type="password" required minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" />
-          </div>
+          <PasswordField id="new-password" label="New password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" />
+          <PasswordField id="confirm-password" label="Confirm new password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" />
           {error && <p data-auth-message="error" role="alert">{error}</p>}
           <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>Update password</button>
         </form>

@@ -1,7 +1,7 @@
 /* Shared account-entry layout. Copy unchanged; pages supply content only. */
 [data-auth-page] {
   --auth-canvas: #f5f5f5; --auth-card: #ffffff; --auth-border: #e5e5e5;
-  --auth-text: #171717; --auth-muted: #737373; --auth-control: #ffffff;
+  --auth-text: #171717; --auth-muted: #6b6b6b; --auth-control: #ffffff;
   box-sizing: border-box; min-height: 100svh; margin: 0; padding: 40px 20px;
   display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow-x: clip;
   background: var(--auth-canvas); color: var(--auth-text);
@@ -51,6 +51,18 @@
 [data-auth-field] input:not([type="checkbox"], [type="radio"]):focus-visible { border-color: #525252; }
 [data-auth-page] [data-auth-field] input:not([type="checkbox"], [type="radio"])[aria-invalid="true"] { border-color: #dc2626; }
 
+/* Show or hide a password. Sits inside the field, after the input in the markup. */
+[data-auth-field]:has([data-auth-reveal]) input:not([type="checkbox"], [type="radio"]) { padding-right: 44px; }
+[data-auth-field] input::-ms-reveal { display: none; }
+[data-auth-page] [data-auth-card] button[data-auth-reveal] {
+  position: absolute; top: 28px; right: 0; display: grid; place-items: center;
+  width: 44px; min-width: 0; height: 44px; min-height: 0; margin: 0; padding: 0;
+  border: 0; border-radius: 10px; background: none; box-shadow: none; cursor: pointer; color: var(--auth-muted);
+}
+[data-auth-reveal] > svg { width: 16px; height: 16px; }
+[data-auth-page] [data-auth-card] button[data-auth-reveal]:is(:hover, :focus-visible) { color: var(--auth-text); }
+[data-auth-page] [data-auth-card] button[data-auth-reveal]:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 -2px currentColor; }
+
 /* A field's helper, such as recovery, follows its input in the markup so Tab goes from
    field to field, and shows at the end of the label's line. ::after is the touch area.
    The selector outranks app-wide minimum sizes. */
@@ -82,14 +94,14 @@
 [data-auth-page] [data-auth-card] [data-action]:focus-visible { outline: 2px solid transparent; outline-offset: -4px; box-shadow: inset 0 -2px currentColor; }
 [data-auth-card] [data-action]:disabled { opacity: .6; cursor: default; }
 
-/* One plain sentence above the primary action. No icon, title or dismiss button. */
+/* One plain sentence above the primary action. A tint and no border. No icon, title or dismiss button. */
 [data-auth-page] [data-auth-card] [data-auth-message] {
-  display: block; margin: -4px 0; padding: 9px 12px; font-size: 14px; line-height: 20px; font-weight: 400;
-  color: var(--auth-text); background: var(--auth-canvas); border: 1px solid var(--auth-border);
+  display: block; margin: -4px 0; padding: 10px 12px; font-size: 14px; line-height: 20px; font-weight: 400;
+  color: var(--auth-text); background: var(--auth-canvas); border: 0;
   border-radius: 10px; box-shadow: none; outline: none; text-align: start;
 }
-[data-auth-page] [data-auth-card] [data-auth-message="error"] { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
-.dark [data-auth-page] [data-auth-card] [data-auth-message="error"] { color: #fecaca; background: #2a1212; border-color: #7f1d1d; }
+[data-auth-page] [data-auth-card] [data-auth-message="error"] { color: #991b1b; background: #fef2f2; }
+.dark [data-auth-page] [data-auth-card] [data-auth-message="error"] { color: #fecaca; background: #2a1212; }
 
 /* Other ways in: one style, stacked below a divider. Omit when there are none. */
 [data-auth-options] { display: grid; gap: 12px; padding-top: 24px; border-top: 1px solid var(--auth-border); }

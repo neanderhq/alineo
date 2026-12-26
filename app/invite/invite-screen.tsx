@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
+import { PasswordField } from "@/components/auth/password-field";
 import { SignOutButton } from "../deactivated/sign-out-button";
 
 export interface InviteDetails {
@@ -145,18 +146,13 @@ export function InviteScreen({ token, details, signedInEmail }: {
             <label htmlFor={isLogin ? "invite-login-email" : "invite-email"}>Email address</label>
             <input id={isLogin ? "invite-login-email" : "invite-email"} type="email" value={details.email} readOnly />
           </div>
-          <div data-auth-field="">
-            <label htmlFor={isLogin ? "invite-login-password" : "invite-password"}>Password</label>
-            <input
-              id={isLogin ? "invite-login-password" : "invite-password"}
-              type="password"
-              required
-              minLength={isLogin ? undefined : 8}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={isLogin ? "current-password" : "new-password"}
-            />
-          </div>
+          <PasswordField
+            id={isLogin ? "invite-login-password" : "invite-password"}
+            minLength={isLogin ? undefined : 8}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete={isLogin ? "current-password" : "new-password"}
+          />
           {message}
           <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>
             {isLogin ? (busy ? "Signing in…" : "Sign in and join") : busy ? "Creating account…" : "Create account and join"}

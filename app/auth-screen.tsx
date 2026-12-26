@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
+import { PasswordField } from "@/components/auth/password-field";
 
 type Mode = "login" | "signup";
 
@@ -119,21 +120,17 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
             aria-describedby={emailNeeded ? "auth-message" : undefined}
           />
         </div>
-        <div data-auth-field="">
-          <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            required
-            minLength={isLogin ? undefined : 8}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete={isLogin ? "current-password" : "new-password"}
-            aria-describedby={isLogin ? undefined : "password-hint"}
-          />
+        <PasswordField
+          key={mode}
+          minLength={isLogin ? undefined : 8}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete={isLogin ? "current-password" : "new-password"}
+          aria-describedby={isLogin ? undefined : "password-hint"}
+        >
           {isLogin && <button type="button" data-auth-link="" disabled={busy} onClick={requestRecovery}>Forgot password?</button>}
           {!isLogin && <p id="password-hint" data-auth-hint="">Use at least 8 characters.</p>}
-        </div>
+        </PasswordField>
         {error && <p id="auth-message" data-auth-message="error" role="alert">{error}</p>}
         {!error && message && <p data-auth-message="notice" role="status">{message}</p>}
         <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>
