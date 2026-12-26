@@ -35,6 +35,7 @@ function defaultEffectiveDate(cycle: Pick<Cycle, "startDate" | "endDate">) {
 }
 
 export function CheckInModal({
+  open,
   keyResult,
   cycle,
   correcting,
@@ -43,6 +44,7 @@ export function CheckInModal({
   onSaved,
   onConflict,
 }: {
+  open: boolean;
   keyResult: KeyResult;
   cycle: Pick<Cycle, "startDate" | "endDate">;
   /** Ledger entry this check-in corrects; its values prefill the form. */
@@ -100,7 +102,7 @@ export function CheckInModal({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           if (!returnFocus?.isConnected) return;

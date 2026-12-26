@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import type { Confidence, Cycle, KeyResult } from "@/app/types";
+import { useLast } from "@/components/motion/motion";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -41,6 +42,7 @@ function BatchCheckIns() {
   const [effectiveDate, setEffectiveDate] = useState(() => initialDate(startingCycle));
   const [draft, setDraft] = useState<Record<string, Draft>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
+  const shownPreview = useLast(preview);
   const [busy, setBusy] = useState(false);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState("");
@@ -279,10 +281,10 @@ function BatchCheckIns() {
         }}>
         <DialogHeader>
           <DialogTitle>Preview batch check-ins</DialogTitle>
-          <DialogDescription>Check the values for {preview?.submission.effectiveDate}. Confirm to post all {preview?.rows.length} together.</DialogDescription>
+          <DialogDescription>Check the values for {shownPreview?.submission.effectiveDate}. Confirm to post all {shownPreview?.rows.length} together.</DialogDescription>
         </DialogHeader>
         <ul className="divide-y rounded-md border px-3">
-          {preview?.rows.map(row => <li className="min-w-0 py-3 text-sm" key={row.id}>
+          {shownPreview?.rows.map(row => <li className="min-w-0 py-3 text-sm" key={row.id}>
             <p className="break-words font-medium">{row.title}</p>
             <p>{row.value.toLocaleString()} · {row.progress}% progress · {checkInConfidenceLabels[row.confidence]}</p>
             <p className="text-muted-foreground">{row.wouldBeCurrent ? "Updates current value" : "History only"}</p>

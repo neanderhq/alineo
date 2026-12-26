@@ -49,6 +49,7 @@ import { ApprovalBadge, GoalSheet, PersonCell } from "@/components/okr/goal-shee
 import { formatDate, levelIcons, levelLabels, progressTone, statusLabels } from "@/components/okr/goal-utils";
 import { KeyResultDialog } from "@/components/okr/key-result-dialog";
 import { KeyResultHistoryDialog } from "@/components/okr/key-result-history-dialog";
+import { KeepWhileClosing, PanelEnter, SlideMark, useLast } from "@/components/motion/motion";
 import { OPEN_GOAL_EVENT } from "@/components/okr/notification-bell";
 import { Progress } from "@/components/okr/progress";
 import { useWorkspace } from "@/components/okr/workspace-context";
@@ -95,6 +96,7 @@ export default function GoalsPage() {
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"list" | "tree">("tree");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [justExpanded, setJustExpanded] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const createGoalButton = useRef<HTMLButtonElement>(null);
@@ -206,15 +208,12 @@ export default function GoalsPage() {
   const pageRows = topLevel.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
 
   const cycleKeyResults = cycleObjectives.flatMap((objective) => objective.keyResults);
-  const checkInKr = checkIn ? cycleKeyResults.find((keyResult) => keyResult.id === checkIn.keyResultId) : undefined;
-  const historyKr = historyKrId ? cycleKeyResults.find((keyResult) => keyResult.id === historyKrId) : undefined;
-
-  // Re-resolve dialog targets from the latest workspace so versions stay fresh after reloads.
-  const sheetObjective = sheet?.objective ? objectiveById.get(sheet.objective.id) ?? null : null;
-  const krObjective = krDialog ? objectiveById.get(krDialog.objective.id) ?? krDialog.objective : null;
-  const krTarget = krDialog?.keyResult ? krObjective?.keyResults.find((keyResult) => keyResult.id === krDialog.keyResult?.id) ?? krDialog.keyResult : null;
+  const reviewing = useLast(reviewTarget);
+  const archiving = useLast(archiveTarget);
+  const restoring = useLast(restoreTarget);
 
   function toggleExpanded(id: string) {
+    setJustExpanded(id);
     setExpanded((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
@@ -338,7 +337,7 @@ export default function GoalsPage() {
     const krOwner = krOwnerId ? memberById.get(krOwnerId) : undefined;
     const krRequestOwner = checkInOpen && objective.status === "active" && progress < 100 && canRequestCheckIn(krOwnerId) ? krOwner : undefined;
     return (
-      <TableRow key={`kr-${keyResult.id}`} className="bg-muted/20">
+      <TableRow key={`kr-${keyResult.id}`} data-content-enter={justExpanded === objective.id ? "" : undefined} className="bg-muted/20">
         <TableCell className="whitespace-normal">
           <div className={cn("flex items-start gap-2", rowIndent)} style={{ "--row-indent": `${depth * 1.5 + 1.75}rem` } as CSSProperties}>
             <Target aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -396,7 +395,7 @@ export default function GoalsPage() {
 
     return (
       <Fragment key={objective.id}>
-        <TableRow>
+        <TableRow data-content-enter={depth > 0 && justExpanded === objective.parentObjectiveId ? "" : undefined}>
           <TableCell className="whitespace-normal">
             <div className={cn("flex items-start gap-2", rowIndent)} style={{ "--row-indent": `${depth * 1.5}rem` } as CSSProperties}>
               {expandable ? (
@@ -408,7 +407,7 @@ export default function GoalsPage() {
                   aria-label={`${isExpanded ? "Hide" : "Show"} key results${view === "tree" ? " and aligned goals" : ""} for ${objective.title}`}
                   onClick={() => toggleExpanded(objective.id)}
                 >
-                  <ChevronDown className={cn("transition-transform", isExpanded ? "" : "-rotate-90")} />
+                  <ChevronDown data-disclosure-icon="" className={cn(isExpanded ? "" : "-rotate-90")} />
                 </Button>
               ) : (
                 <span className="size-6 shrink-0" aria-hidden="true" />
@@ -470,12 +469,15 @@ export default function GoalsPage() {
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2" role="group" aria-label="Goal actions and view">
           <Button asChild variant="outline"><Link href="/dashboard/check-in-batch">Batch check-ins</Link></Button>
+          <div data-slide-track="" className="flex gap-2">
+          <SlideMark className="rounded-md bg-primary" />
           <Button variant={view === "list" ? "default" : "outline"} size="icon" aria-pressed={view === "list"} aria-label="List view" title="List view" onClick={() => setView("list")}>
             <List />
           </Button>
           <Button variant={view === "tree" ? "default" : "outline"} size="icon" aria-pressed={view === "tree"} aria-label="Alignment tree view" title="Alignment tree view" onClick={() => setView("tree")}>
             <Network />
           </Button>
+          </div>
         </div>
       </header>
 
@@ -489,6 +491,7 @@ export default function GoalsPage() {
         </div>
 
       <TabsContent value={tab}>
+      <PanelEnter order={Object.keys(tabLabels).indexOf(tab)}>
       <section aria-labelledby="goals-view-title" className="space-y-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <h2 id="goals-view-title" className="text-base">{tabLabels[tab]}</h2>
@@ -622,37 +625,45 @@ export default function GoalsPage() {
           </div>
         </nav>
       </section>
+      </PanelEnter>
       </TabsContent>
       </Tabs>
 
       <ImportExportPanel cycleId={selectedCycle?.id} />
 
-      {sheet && selectedCycle && (
-        <GoalSheet
-          key={sheet.objective?.id ?? "new"}
-          cycle={selectedCycle}
-          objective={sheet.objective ? sheetObjective ?? sheet.objective : null}
-          onClose={() => setSheet(null)}
-          returnFocus={sheet.opener ?? createGoalButton.current}
-          onAddKeyResult={(objective) => setKrDialog({ objective, keyResult: null })}
-          onEditKeyResult={(objective, keyResult) => setKrDialog({ objective, keyResult })}
-        />
-      )}
+      <KeepWhileClosing value={sheet}>
+        {(shown, open) => selectedCycle && (
+          <GoalSheet
+            open={open}
+            cycle={selectedCycle}
+            objective={shown.objective ? objectiveById.get(shown.objective.id) ?? shown.objective : null}
+            onClose={() => setSheet(null)}
+            returnFocus={shown.opener ?? createGoalButton.current}
+            onAddKeyResult={(objective) => setKrDialog({ objective, keyResult: null })}
+            onEditKeyResult={(objective, keyResult) => setKrDialog({ objective, keyResult })}
+          />
+        )}
+      </KeepWhileClosing>
 
-      {krDialog && krObjective && (
-        <KeyResultDialog
-          key={krDialog.keyResult?.id ?? `new-${krObjective.id}`}
-          objective={krObjective}
-          keyResult={krTarget}
-          onClose={() => setKrDialog(null)}
-        />
-      )}
+      <KeepWhileClosing value={krDialog}>
+        {(shown, open) => {
+          const objective = objectiveById.get(shown.objective.id) ?? shown.objective;
+          return (
+            <KeyResultDialog
+              open={open}
+              objective={objective}
+              keyResult={objective.keyResults.find((keyResult) => keyResult.id === shown.keyResult?.id) ?? shown.keyResult}
+              onClose={() => setKrDialog(null)}
+            />
+          );
+        }}
+      </KeepWhileClosing>
 
       <Dialog open={reviewTarget !== null} onOpenChange={(open) => { if (!open) setReviewTarget(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Request changes</DialogTitle>
-            <DialogDescription>Tell the owner what to change in “{reviewTarget?.title}”. They'll be notified.</DialogDescription>
+            <DialogDescription>Tell the owner what to change in “{reviewing?.title}”. They'll be notified.</DialogDescription>
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="review-note">What needs to change</FieldLabel>
@@ -670,7 +681,7 @@ export default function GoalsPage() {
           <DialogHeader>
             <DialogTitle>Archive goal?</DialogTitle>
             <DialogDescription>
-              “{archiveTarget?.title}” and its key results will be archived. Goals aligned to it stay in the cycle but are no longer aligned. You can restore this goal with its key results and history at any time.
+              “{archiving?.title}” and its key results will be archived. Goals aligned to it stay in the cycle but are no longer aligned. You can restore this goal with its key results and history at any time.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -724,7 +735,7 @@ export default function GoalsPage() {
           <DialogHeader>
             <DialogTitle>Restore goal?</DialogTitle>
             <DialogDescription>
-              “{restoreTarget?.title}” and its key results, check-in history and permissions will be restored to active status in this cycle.
+              “{restoring?.title}” and its key results, check-in history and permissions will be restored to active status in this cycle.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -734,31 +745,42 @@ export default function GoalsPage() {
         </DialogContent>
       </Dialog>
 
-      {historyKr && (
-        <KeyResultHistoryDialog
-          keyResult={historyKr}
-          canCorrect={checkInOpen && historyKr.canCheckIn}
-          onCorrect={(entry, opener) => openCheckIn(historyKr, opener, entry)}
-          returnFocus={document.getElementById(`key-result-actions-${historyKr.id}`)}
-          onClose={() => setHistoryKrId(null)}
-        />
-      )}
+      <KeepWhileClosing value={historyKrId}>
+        {(shown, open) => {
+          const keyResult = cycleKeyResults.find((candidate) => candidate.id === shown);
+          return keyResult && (
+            <KeyResultHistoryDialog
+              open={open}
+              keyResult={keyResult}
+              canCorrect={checkInOpen && keyResult.canCheckIn}
+              onCorrect={(entry, opener) => openCheckIn(keyResult, opener, entry)}
+              returnFocus={document.getElementById(`key-result-actions-${keyResult.id}`)}
+              onClose={() => setHistoryKrId(null)}
+            />
+          );
+        }}
+      </KeepWhileClosing>
 
-      {checkInKr && selectedCycle && checkIn && (
-        <CheckInModal
-          key={`${checkInKr.id}-${checkIn.correcting?.id ?? "new"}`}
-          keyResult={checkInKr}
-          cycle={selectedCycle}
-          correcting={checkIn.correcting}
-          onClose={() => setCheckIn(null)}
-          returnFocus={checkIn.opener}
-          onSaved={async (message) => {
-            await loadWorkspace();
-            setFeedback({ tone: "success", message });
-          }}
-          onConflict={loadWorkspace}
-        />
-      )}
+      <KeepWhileClosing value={checkIn}>
+        {(shown, open) => {
+          const keyResult = cycleKeyResults.find((candidate) => candidate.id === shown.keyResultId);
+          return keyResult && selectedCycle && (
+            <CheckInModal
+              open={open}
+              keyResult={keyResult}
+              cycle={selectedCycle}
+              correcting={shown.correcting}
+              onClose={() => setCheckIn(null)}
+              returnFocus={shown.opener}
+              onSaved={async (message) => {
+                await loadWorkspace();
+                setFeedback({ tone: "success", message });
+              }}
+              onConflict={loadWorkspace}
+            />
+          );
+        }}
+      </KeepWhileClosing>
     </div>
   );
 }

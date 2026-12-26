@@ -17,6 +17,7 @@ interface ImportResponse {
 
 export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
   const { isAdmin, loadWorkspace } = useWorkspace();
+  const [open, setOpen] = useState(false);
   const [csv, setCsv] = useState("");
   const [previewedCsv, setPreviewedCsv] = useState<string | null>(null);
   const [errors, setErrors] = useState<ImportResponse["errors"]>([]);
@@ -55,11 +56,12 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
 
   const query = cycleId ? `?cycleId=${encodeURIComponent(cycleId)}` : "";
   return (
-    <details className="group rounded-xl border bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+    <div className="rounded-xl border bg-card">
+      <button type="button" aria-expanded={open} aria-controls="goal-csv" onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-2 rounded-xl px-4 py-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
         {isAdmin ? "Import and export CSV" : "Export CSV"}
-        <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
-      </summary>
+        <ChevronDown aria-hidden="true" data-disclosure-icon="" className={open ? "size-4 rotate-180" : "size-4"} />
+      </button>
+      <div id="goal-csv" data-disclosure={open ? "open" : "closed"} inert={!open}><div>
       <div className="space-y-3 border-t p-4">
         {isAdmin && (
           <>
@@ -91,6 +93,7 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
           <Button asChild variant="outline"><a href={`/api/exports/check-ins${query}`}>Export check-ins</a></Button>
         </div>
       </div>
-    </details>
+      </div></div>
+    </div>
   );
 }

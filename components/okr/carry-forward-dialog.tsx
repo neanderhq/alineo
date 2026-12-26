@@ -21,7 +21,7 @@ function isUnfinished(objective: Objective) {
   return objective.progress === null || Number(objective.progress) < 100;
 }
 
-export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSourceId: string; onClose: () => void }) {
+export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: boolean; defaultSourceId: string; onClose: () => void }) {
   const { workspace, loadWorkspace, setFeedback, setSelectedCycleId } = useWorkspace();
   const cycles = workspace?.cycles ?? [];
   const [sourceId, setSourceId] = useState(defaultSourceId || cycles[0]?.id || "");
@@ -79,7 +79,7 @@ export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSource
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Carry forward goals</DialogTitle>

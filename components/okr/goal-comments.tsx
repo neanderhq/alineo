@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RowsLoading } from "./page-loading";
 import type { GoalComment, PersonSummary } from "@/app/types";
 import { cn } from "@/lib/utils";
 import { initials } from "./goal-utils";
@@ -168,7 +169,7 @@ export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed
   return (
     <div className="space-y-4">
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading comments…</p>
+        <RowsLoading label="Loading comments" count={2} />
       ) : comments.length ? (
         <ul className="space-y-3">
           {comments.map((comment) => (

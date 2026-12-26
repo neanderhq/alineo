@@ -48,10 +48,12 @@ function draftFrom(keyResult: KeyResult): KeyResultDraft {
 }
 
 export function KeyResultDialog({
+  open,
   objective,
   keyResult,
   onClose,
 }: {
+  open: boolean;
   objective: Objective;
   /** Key result being edited; null adds a new one to `objective`. */
   keyResult: KeyResult | null;
@@ -152,7 +154,7 @@ export function KeyResultDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{keyResult ? "Edit key result" : "Add key result"}</DialogTitle>

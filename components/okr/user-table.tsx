@@ -11,6 +11,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { RowsLoading } from "@/components/okr/page-loading";
 import { downloadCsv, filterUsers, splitName, usersCsv, type DirectoryMember, type UserSort } from "@/lib/people";
 
 export function UserTable<Member extends DirectoryMember>({ members, teams, currentUserId, isAdmin, busy, loading, onEdit, onDeactivate }: {
@@ -24,6 +25,7 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
   onDeactivate: (member: Member) => void;
 }) {
   const [filters, setFilters] = useState({ search: "", role: "all", status: "all", team: "all" });
+  const [waited] = useState(loading);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sort, setSort] = useState<UserSort>("email");
   const [descending, setDescending] = useState(false);
@@ -48,8 +50,8 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
         <Button variant="outline" aria-expanded={filtersOpen} aria-controls="user-filters" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal />Filters{filterCount > 0 && ` (${filterCount})`}</Button>
         <Button variant="outline" disabled={!filtered.length} onClick={() => downloadCsv(selected.length ? "selected-users.csv" : "filtered-users.csv", usersCsv(selected.length ? selected : filtered))}><Download />Export {selected.length ? `selected (${selected.length})` : `filtered (${filtered.length})`}</Button>
       </div>
-      {filtersOpen && (
-        <div id="user-filters" className="grid gap-4 border-y bg-background p-5 sm:grid-cols-3 sm:p-6">
+      <div id="user-filters" data-disclosure={filtersOpen ? "open" : "closed"} inert={!filtersOpen}><div>
+        <div className="grid gap-4 border-y bg-background p-5 sm:grid-cols-3 sm:p-6">
           {([
             ["role", "Role", [["all", "All roles"], ["admin", "Admin"], ["manager", "Manager"], ["member", "Member"]]],
             ["status", "Status", [["all", "All statuses"], ["active", "Active"], ["inactive", "Inactive"]]],
@@ -63,9 +65,10 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
             </Field>
           ))}
         </div>
-      )}
+      </div></div>
+      {loading ? <div className="border-t p-4"><RowsLoading label="Loading users" /></div> : <div data-content-enter={waited ? "" : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-sm text-muted-foreground" role="status">
-        <span>{loading ? "Loading users…" : `${filtered.length} ${filtered.length === 1 ? "user" : "users"} · ${selected.length} selected`}</span>
+        <span>{`${filtered.length} ${filtered.length === 1 ? "user" : "users"} · ${selected.length} selected`}</span>
         {selection.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelection([])}>Clear selection</Button>}
         <span className="text-xs">Export includes {selected.length ? "selected users only" : "all filtered users"}. Changing filters clears selection.</span>
       </div>
@@ -97,9 +100,10 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
               </TableCell>}
             </TableRow>
           ))}
-          {!filtered.length && <TableRow><TableCell colSpan={isAdmin ? 5 : 4} className="h-40 text-center text-muted-foreground">{loading ? "Loading users…" : members.length ? "No users match your search or filters." : "No users available. Check any loading error above."}</TableCell></TableRow>}
+          {!filtered.length && <TableRow><TableCell colSpan={isAdmin ? 5 : 4} className="h-40 text-center text-muted-foreground">{members.length ? "No users match your search or filters." : "No users available. Check any loading error above."}</TableCell></TableRow>}
         </TableBody>
       </Table>
+      </div>}
     </div>
   );
 }

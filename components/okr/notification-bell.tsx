@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { RowsLoading } from "./page-loading";
 import type { AppNotification } from "@/app/types";
 
 const POLL_MS = 60_000;
@@ -121,7 +122,7 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
         </div>
         {error && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-xs text-destructive">{error}</p>}
         <ul className="max-h-[26rem] overflow-y-auto" aria-label="Notifications">
-          {!loaded && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Loading…</li>}
+          {!loaded && <li className="p-4"><RowsLoading label="Loading notifications" count={3} /></li>}
           {loaded && !items.length && <li className="px-4 py-6 text-center text-sm text-muted-foreground">No notifications yet.</li>}
           {items.map((item) => (
             <li key={item.id} className={cn("border-b px-4 py-3 last:border-b-0", !item.readAt && "bg-accent/40")}>
@@ -147,7 +148,7 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
                           Email failed
                         </Badge>
                         <Button variant="outline" size="xs" onClick={() => retry(item.id)} disabled={retrying === item.id}>
-                          <RotateCw className={cn("size-3", retrying === item.id && "animate-spin")} aria-hidden="true" />
+                          <RotateCw className="size-3" data-loader={retrying === item.id ? "spin" : undefined} aria-hidden="true" />
                           {retrying === item.id ? "Retrying…" : "Retry"}
                         </Button>
                       </>

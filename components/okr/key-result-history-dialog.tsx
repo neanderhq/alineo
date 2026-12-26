@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { CheckInEntry, KeyResult } from "@/app/types";
 import { confidenceClasses, confidenceLabels } from "./check-in-modal";
+import { RowsLoading } from "./page-loading";
 import { apiRequest, formatDate } from "./goal-utils";
 
 function formatTimestamp(value: string) {
@@ -16,12 +17,14 @@ function formatTimestamp(value: string) {
 }
 
 export function KeyResultHistoryDialog({
+  open,
   keyResult,
   canCorrect,
   onCorrect,
   onClose,
   returnFocus,
 }: {
+  open: boolean;
   keyResult: KeyResult;
   /** False when the viewer can't check in or the cycle isn't open. */
   canCorrect: boolean;
@@ -52,7 +55,7 @@ export function KeyResultHistoryDialog({
   const showValue = (value: string) => binary ? (Number(value) === 1 ? "Done" : "Not done") : `${Number(value).toLocaleString()} ${keyResult.unit}`.trim();
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           if (!returnFocus?.isConnected) return;
@@ -71,7 +74,7 @@ export function KeyResultHistoryDialog({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        {!entries && !error && <p className="text-sm text-muted-foreground" role="status">Loading history…</p>}
+        {!entries && !error && <RowsLoading label="Loading history" count={3} />}
         {entries && entries.length === 0 && <p className="text-sm text-muted-foreground">No check-ins yet.</p>}
         {entries && entries.length > 0 && (
           <ol className="grid gap-3" aria-label="Check-ins, newest effective date first">

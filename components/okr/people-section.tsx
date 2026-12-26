@@ -1,8 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Plus, X } from "lucide-react";
 import { AddUsers, deliveryLabels } from "@/components/okr/add-users";
+import { PanelEnter, useLast } from "@/components/motion/motion";
+import { CardsLoading } from "@/components/okr/page-loading";
+import { useWorkspace } from "@/components/okr/workspace-context";
 import { UserTable } from "@/components/okr/user-table";
 import { splitName } from "@/lib/people";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -65,6 +69,10 @@ interface Invitation {
   emailError: string | null;
 }
 
+type People = { members: Member[]; teams: Team[]; invitations: Invitation[] };
+const noPeople: People = { members: [], teams: [], invitations: [] };
+const tabOrder = ["members", "permissions", "roles", "teams", "invitations"];
+
 type Feedback = { tone: "success" | "error"; message: string; link?: string } | null;
 
 function MemberSelect({ id, value, onChange, members, placeholder, noneLabel, exclude }: {
@@ -91,17 +99,16 @@ function MemberSelect({ id, value, onChange, members, placeholder, noneLabel, ex
 
 export function PeopleSection({ role, currentUserId }: { role: Role; currentUserId: string }) {
   const isAdmin = role === "admin";
-  const [members, setMembers] = useState<Member[]>([]);
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const { workspace, pageData } = useWorkspace();
+  const peopleKey = `people:${workspace?.company.id}:${role}`;
+  const [people, setPeople] = useState(() => (pageData.get(peopleKey) ?? null) as People | null);
+  const { members, teams, invitations } = people ?? noPeople;
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
-  const [tab, setTab] = useState("members");
-  useEffect(() => {
-    if (isAdmin && new URLSearchParams(window.location.search).get("tab") === "invitations") setTab("invitations");
-  }, [isAdmin]);
+  const invited = useSearchParams().get("tab") === "invitations";
+  const [tab, setTab] = useState(isAdmin && invited ? "invitations" : "members");
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
   const [editActive, setEditActive] = useState(true);
@@ -109,10 +116,12 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   const [editConfirm, setEditConfirm] = useState(false);
 
   const [editing, setEditing] = useState<Member | null>(null);
+  const edited = useLast(editing);
   const [editRole, setEditRole] = useState<Role>("member");
   const [editManager, setEditManager] = useState("");
   const [editJobTitle, setEditJobTitle] = useState("");
   const [deactivating, setDeactivating] = useState<Member | null>(null);
+  const leaving = useLast(deactivating);
   const [reassignTo, setReassignTo] = useState("");
   const [deactivateReason, setDeactivateReason] = useState("");
 
@@ -121,6 +130,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   const [teamLead, setTeamLead] = useState("");
   const [teamAdds, setTeamAdds] = useState<Record<string, string>>({});
   const [archivingTeam, setArchivingTeam] = useState<Team | null>(null);
+  const archivedTeam = useLast(archivingTeam);
 
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
@@ -146,13 +156,13 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
       setFeedback({ tone: "error", message: "Could not load people data. Reload to try again." });
       return;
     }
-    setMembers(memberData.members ?? []);
-    setTeams(teamData.teams ?? []);
-    if (invitationData) setInvitations(invitationData.invitations ?? []);
+    const next = { members: memberData.members ?? [], teams: teamData.teams ?? [], invitations: invitationData?.invitations ?? [] };
+    pageData.set(peopleKey, next);
+    setPeople(next);
     } catch {
       setFeedback({ tone: "error", message: "Could not load people data. Check your connection and try again." });
     } finally { setLoading(false); }
-  }, [isAdmin]);
+  }, [isAdmin, pageData, peopleKey]);
 
   useEffect(() => {
     void load();
@@ -310,8 +320,9 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
               {isAdmin && <TabsTrigger value="invitations" className="px-4">Invitations</TabsTrigger>}
             </TabsList>
           </div>
+          <PanelEnter order={tabOrder.indexOf(tab)}>
           <TabsContent value="members" className="min-w-0 pt-4">
-            <UserTable members={members} teams={teams} currentUserId={currentUserId} isAdmin={isAdmin} busy={busy} loading={loading} onEdit={openEdit} onDeactivate={(member) => { setFeedback(null); setReassignTo(""); setDeactivateReason(""); setDeactivating(member); }} />
+            <UserTable members={members} teams={teams} currentUserId={currentUserId} isAdmin={isAdmin} busy={busy} loading={loading && !people} onEdit={openEdit} onDeactivate={(member) => { setFeedback(null); setReassignTo(""); setDeactivateReason(""); setDeactivating(member); }} />
           </TabsContent>
           <TabsContent value="permissions" className="space-y-5 bg-card p-6 sm:p-8">
             <h2>Workspace permissions</h2>
@@ -410,7 +421,8 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                   </div>
                 );
               })}
-              {!teams.length && <p className="text-sm text-muted-foreground">No teams yet. Create one above.</p>}
+              {!people && loading && <CardsLoading label="Loading teams" count={2} />}
+              {people && !teams.length && <p className="text-sm text-muted-foreground">No teams yet. Create one above.</p>}
             </div>
           </TabsContent>
 
@@ -505,7 +517,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                         </TableCell>
                       </TableRow>
                     ))}
-                    {!invitations.length && (
+                    {people && !invitations.length && (
                       <TableRow><TableCell colSpan={7} className="text-muted-foreground">No invitations yet.</TableCell></TableRow>
                     )}
                   </TableBody>
@@ -513,7 +525,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
               </div>
             </TabsContent>
           )}
-
+          </PanelEnter>
         </Tabs>
       </div>
 
@@ -522,32 +534,32 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
           <DialogHeader className="shrink-0 border-b p-6"><DialogTitle>Edit User</DialogTitle><DialogDescription>Update profile and workspace access. Email is read-only.</DialogDescription></DialogHeader>
           <div className="min-h-0 space-y-5 overflow-y-auto px-6 py-2">
             {feedback?.tone === "error" && <Alert variant="destructive"><AlertDescription>{feedback.message}</AlertDescription></Alert>}
-            <Field><FieldLabel htmlFor="edit-email">Email</FieldLabel><Input id="edit-email" value={editing?.email ?? ""} readOnly /></Field>
+            <Field><FieldLabel htmlFor="edit-email">Email</FieldLabel><Input id="edit-email" value={edited?.email ?? ""} readOnly /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field><FieldLabel htmlFor="edit-first-name">First name</FieldLabel><Input id="edit-first-name" maxLength={160} value={editFirstName} onChange={(event) => setEditFirstName(event.target.value)} readOnly={!editing?.nameEditable} disabled={busy} /></Field>
-              <Field><FieldLabel htmlFor="edit-last-name">Last name</FieldLabel><Input id="edit-last-name" maxLength={160} value={editLastName} onChange={(event) => setEditLastName(event.target.value)} readOnly={!editing?.nameEditable} disabled={busy} /></Field>
+              <Field><FieldLabel htmlFor="edit-first-name">First name</FieldLabel><Input id="edit-first-name" maxLength={160} value={editFirstName} onChange={(event) => setEditFirstName(event.target.value)} readOnly={!edited?.nameEditable} disabled={busy} /></Field>
+              <Field><FieldLabel htmlFor="edit-last-name">Last name</FieldLabel><Input id="edit-last-name" maxLength={160} value={editLastName} onChange={(event) => setEditLastName(event.target.value)} readOnly={!edited?.nameEditable} disabled={busy} /></Field>
             </div>
-            <p className="text-xs text-muted-foreground">{editing?.nameEditable ? "First and last names are saved together as the account display name (160 characters maximum). Existing names split at the first space." : "This account is shared across workspaces. Its name is read-only here to avoid changing another workspace’s account details."}</p>
+            <p className="text-xs text-muted-foreground">{edited?.nameEditable ? "First and last names are saved together as the account display name (160 characters maximum). Existing names split at the first space." : "This account is shared across workspaces. Its name is read-only here to avoid changing another workspace’s account details."}</p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field><FieldLabel htmlFor="edit-status">Status</FieldLabel><Select value={editActive ? "active" : "inactive"} disabled={busy || editing?.userId === currentUserId || Boolean(lastAdmin)} onValueChange={(value) => setEditActive(value === "active")}><SelectTrigger id="edit-status" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select></Field>
+              <Field><FieldLabel htmlFor="edit-status">Status</FieldLabel><Select value={editActive ? "active" : "inactive"} disabled={busy || edited?.userId === currentUserId || Boolean(lastAdmin)} onValueChange={(value) => setEditActive(value === "active")}><SelectTrigger id="edit-status" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select></Field>
               <Field><FieldLabel htmlFor="edit-role">Role</FieldLabel><Select value={editRole} disabled={busy || Boolean(lastAdmin)} onValueChange={(value) => setEditRole(value as Role)}><SelectTrigger id="edit-role" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="member">Member</SelectItem><SelectItem value="manager">Manager</SelectItem><SelectItem value="admin">Admin</SelectItem></SelectContent></Select></Field>
             </div>
             <p className="text-xs text-muted-foreground">Inactive means no workspace access, not an employment lifecycle. You cannot deactivate yourself or remove the last active admin.</p>
-            <Field><FieldLabel htmlFor="edit-manager">Manager</FieldLabel><MemberSelect id="edit-manager" value={editManager} onChange={setEditManager} members={members} placeholder="No manager" noneLabel="No manager" exclude={editing?.userId} /></Field>
+            <Field><FieldLabel htmlFor="edit-manager">Manager</FieldLabel><MemberSelect id="edit-manager" value={editManager} onChange={setEditManager} members={members} placeholder="No manager" noneLabel="No manager" exclude={edited?.userId} /></Field>
             <Field><FieldLabel htmlFor="edit-job-title">Job title</FieldLabel><Input id="edit-job-title" maxLength={160} value={editJobTitle} disabled={busy} onChange={(event) => setEditJobTitle(event.target.value)} /></Field>
             <fieldset className="space-y-3"><legend className="mb-3 text-sm font-medium">Teams</legend>{teams.map((team) => <label key={team.id} className="flex items-center gap-3 text-sm"><Checkbox checked={editTeams.includes(team.id)} disabled={busy} onCheckedChange={(checked) => setEditTeams((current) => checked === true ? [...current, team.id] : current.filter((id) => id !== team.id))} />{team.name}</label>)}{!teams.length && <p className="text-sm text-muted-foreground">No teams available.</p>}<p className="text-xs text-muted-foreground">Removing a user from a team also clears their team lead assignment there. Inactive users cannot be added to teams.</p></fieldset>
-            {!editActive && editing?.isActive && <div className="space-y-4 rounded-md border p-4"><p className="text-sm">Deactivation preserves history. You will confirm before saving.</p><Field><FieldLabel htmlFor="edit-reassign">Reassign objectives and key results</FieldLabel><MemberSelect id="edit-reassign" value={reassignTo} onChange={setReassignTo} members={members} placeholder="Keep current ownership" noneLabel="Keep current ownership" exclude={editing.userId} /></Field><Field><FieldLabel htmlFor="edit-reason">Reason (optional)</FieldLabel><Input id="edit-reason" maxLength={500} value={deactivateReason} onChange={(event) => setDeactivateReason(event.target.value)} /></Field>{editing.directReportCount > 0 && <p className="text-sm text-muted-foreground">Update the manager for their {editing.directReportCount} direct reports separately.</p>}</div>}
+            {!editActive && edited?.isActive && <div className="space-y-4 rounded-md border p-4"><p className="text-sm">Deactivation preserves history. You will confirm before saving.</p><Field><FieldLabel htmlFor="edit-reassign">Reassign objectives and key results</FieldLabel><MemberSelect id="edit-reassign" value={reassignTo} onChange={setReassignTo} members={members} placeholder="Keep current ownership" noneLabel="Keep current ownership" exclude={edited.userId} /></Field><Field><FieldLabel htmlFor="edit-reason">Reason (optional)</FieldLabel><Input id="edit-reason" maxLength={500} value={deactivateReason} onChange={(event) => setDeactivateReason(event.target.value)} /></Field>{edited.directReportCount > 0 && <p className="text-sm text-muted-foreground">Update the manager for their {edited.directReportCount} direct reports separately.</p>}</div>}
             <div className="rounded-md bg-muted/50 p-4 text-sm text-muted-foreground"><p className="font-medium text-foreground">Not available in this workspace</p><p className="mt-1">Mobile number, locale, hire and termination dates, location, department and Insights are not supported. They are not collected or saved here.</p></div>
           </div>
-          <DialogFooter className="shrink-0 border-t bg-card p-6"><Button variant="outline" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button><Button onClick={() => void saveEdit()} disabled={busy || (Boolean(editing?.nameEditable) && (!editFirstName.trim() || `${editFirstName.trim()} ${editLastName.trim()}`.trim().length > 160))}>{busy ? "Saving…" : "Save changes"}</Button></DialogFooter>
+          <DialogFooter className="shrink-0 border-t bg-card p-6"><Button variant="outline" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button><Button onClick={() => void saveEdit()} disabled={busy || (Boolean(edited?.nameEditable) && (!editFirstName.trim() || `${editFirstName.trim()} ${editLastName.trim()}`.trim().length > 160))}>{busy ? "Saving…" : "Save changes"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={editConfirm} onOpenChange={(open) => { if (!busy) setEditConfirm(open); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Deactivate {editing?.name} and save changes?</AlertDialogTitle><AlertDialogDescription>This removes workspace access and preserves history. {reassignTo ? "Their objectives and key results will be reassigned." : "Their current goal ownership will be kept."}</AlertDialogDescription></AlertDialogHeader>{feedback?.tone === "error" && <p role="alert" className="text-sm text-destructive">{feedback.message}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Go back</AlertDialogCancel><Button variant="destructive" disabled={busy} onClick={() => void saveEdit(true)}>Deactivate and save</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+      <AlertDialog open={editConfirm} onOpenChange={(open) => { if (!busy) setEditConfirm(open); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Deactivate {edited?.name} and save changes?</AlertDialogTitle><AlertDialogDescription>This removes workspace access and preserves history. {reassignTo ? "Their objectives and key results will be reassigned." : "Their current goal ownership will be kept."}</AlertDialogDescription></AlertDialogHeader>{feedback?.tone === "error" && <p role="alert" className="text-sm text-destructive">{feedback.message}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Go back</AlertDialogCancel><Button variant="destructive" disabled={busy} onClick={() => void saveEdit(true)}>Deactivate and save</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
 
       <Dialog open={Boolean(deactivating)} onOpenChange={(open) => { if (!open && !busy) setDeactivating(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Deactivate {deactivating?.name}?</DialogTitle>
+            <DialogTitle>Deactivate {leaving?.name}?</DialogTitle>
             <DialogDescription>
               They will lose access to the workspace. Their check-ins, comments and audit history are kept, and you can reactivate them later.
             </DialogDescription>
@@ -556,15 +568,15 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
             {feedback?.tone === "error" && <Alert variant="destructive"><AlertDescription>{feedback.message}</AlertDescription></Alert>}
             <Field>
               <FieldLabel htmlFor="reassign-to">Hand over their objectives and key results to</FieldLabel>
-              <MemberSelect id="reassign-to" value={reassignTo} onChange={setReassignTo} members={members} placeholder="Keep current ownership" noneLabel="Keep current ownership" exclude={deactivating?.userId} />
+              <MemberSelect id="reassign-to" value={reassignTo} onChange={setReassignTo} members={members} placeholder="Keep current ownership" noneLabel="Keep current ownership" exclude={leaving?.userId} />
             </Field>
             <Field>
               <FieldLabel htmlFor="deactivate-reason">Reason (optional)</FieldLabel>
               <Input id="deactivate-reason" value={deactivateReason} onChange={(event) => setDeactivateReason(event.target.value)} placeholder="e.g. Left the company" />
             </Field>
-            {Boolean(deactivating?.directReportCount) && (
+            {Boolean(leaving?.directReportCount) && (
               <p className="text-sm text-muted-foreground">
-                {deactivating?.name} manages {deactivating?.directReportCount} people; update their manager afterwards.
+                {leaving?.name} manages {leaving?.directReportCount} people; update their manager afterwards.
               </p>
             )}
           </div>
@@ -578,7 +590,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
       <AlertDialog open={Boolean(archivingTeam)} onOpenChange={(open) => { if (!open) setArchivingTeam(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Archive {archivingTeam?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Archive {archivedTeam?.name}?</AlertDialogTitle>
             <AlertDialogDescription>The team is hidden from lists. Its goals and history stay intact.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

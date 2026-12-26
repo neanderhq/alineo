@@ -704,6 +704,7 @@ export function OkrDashboard() {
 
       {selectedCheckInKr && selectedCycle && (
         <CheckInModal
+          open
           keyResult={selectedCheckInKr}
           cycle={selectedCycle}
           correcting={null}

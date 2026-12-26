@@ -15,6 +15,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { KeepWhileClosing } from "@/components/motion/motion";
 import { CarryForwardDialog } from "@/components/okr/carry-forward-dialog";
 import { CycleBanner } from "@/components/okr/cycle-banner";
 import { useWorkspace } from "@/components/okr/workspace-context";
@@ -350,7 +351,9 @@ export default function CyclesPage() {
         )}
       </div>
 
-      {carryForwardOpen && <CarryForwardDialog defaultSourceId={selectedCycle?.id ?? ""} onClose={() => setCarryForwardOpen(false)} />}
+      <KeepWhileClosing value={carryForwardOpen || null}>
+        {(_, open) => <CarryForwardDialog open={open} defaultSourceId={selectedCycle?.id ?? ""} onClose={() => setCarryForwardOpen(false)} />}
+      </KeepWhileClosing>
       <Dialog open={restoreCycleId !== null} onOpenChange={(open) => { if (!open) setRestoreCycleId(null); }}>
         <DialogContent>
           <DialogHeader>

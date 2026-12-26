@@ -189,7 +189,7 @@ export function WorkspaceSwitcher({ workspace, onWorkspaceSwitched, className }:
               >
                 {busy ? (
                   <>
-                    <Loader2 className="mr-2 size-4 animate-spin" />
+                    <Loader2 data-loader="spin" className="mr-2 size-4" />
                     Creating…
                   </>
                 ) : (

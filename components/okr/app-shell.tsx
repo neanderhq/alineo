@@ -1,9 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
   CalendarRange,
@@ -29,6 +29,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { avatarColor, initials } from "@/lib/avatar";
 import { NotificationBell } from "@/components/okr/notification-bell";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { PageEnter, SlideMark } from "@/components/motion/motion";
+import { PageLoading } from "@/components/okr/page-loading";
 import { cn } from "@/lib/utils";
 import type { Workspace } from "@/app/types";
 import { WorkspaceSwitcher } from "@/components/okr/workspace-switcher";
@@ -78,15 +80,14 @@ function useTheme() {
   return { isDark, toggle };
 }
 
-function TopBar({ workspace }: { workspace: Workspace }) {
-  const pathname = usePathname();
+function TopBar({ workspace, path }: { workspace: Workspace; path: string }) {
   return (
     <header className="app-topbar sticky top-0 z-30 hidden h-14 items-center border-b bg-background/90 px-6 backdrop-blur md:flex">
       <nav aria-label="Breadcrumb">
         <ol className="flex items-center gap-2 text-sm">
           <li className="text-muted-foreground">{workspace.company.name}</li>
           <li aria-hidden="true" className="text-muted-foreground/60">/</li>
-          <li aria-current="page" className="font-medium text-foreground">{pageLabel(pathname)}</li>
+          <li aria-current="page" className="font-medium text-foreground">{pageLabel(path)}</li>
         </ol>
       </nav>
     </header>
@@ -105,25 +106,28 @@ function SidebarTip({ show, label, children }: { show: boolean; label: string; c
   );
 }
 
-function NavList({ items, expanded, onNavigate }: {
+function NavList({ items, expanded, path, onNavigate }: {
   items: NavItem[];
   expanded: boolean;
-  onNavigate?: () => void;
+  path: string;
+  onNavigate: (href: string) => void;
 }) {
-  const pathname = usePathname();
   return (
+    <div data-slide-track="">
+    <SlideMark className="rounded-lg bg-brand-teal" />
     <ul className="grid gap-1">
       {items.map((item) => {
         const Icon = item.icon;
         const isActive = item.href === "/dashboard"
-          ? pathname === "/dashboard"
-          : pathname.startsWith(item.href);
+          ? path === "/dashboard"
+          : path.startsWith(item.href);
         return (
           <li key={item.id}>
             <SidebarTip show={!expanded} label={item.label}>
               <Link
                 href={item.href}
-                onClick={onNavigate}
+                prefetch
+                onNavigate={(event) => { event.preventDefault(); onNavigate(item.href); }}
                 aria-label={item.label}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
@@ -140,6 +144,7 @@ function NavList({ items, expanded, onNavigate }: {
         );
       })}
     </ul>
+    </div>
   );
 }
 
@@ -204,14 +209,23 @@ function Logo() {
 export function AppShell({
   workspace,
   onSignOut,
+  notice,
   children,
 }: {
   workspace: Workspace;
   onSignOut: () => void;
   peopleView?: boolean;
+  /** Saved and failed messages. They sit outside the page, so they never replay its entrance. */
+  notice?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // The highlight moves on the click, before the next page is ready.
+  const router = useRouter();
+  const pathname = usePathname();
+  const [moving, startMoving] = useTransition();
+  const [destination, setDestination] = useState(pathname);
+  const path = moving ? destination : pathname;
   const [expanded, setExpanded] = useState(false);
   const canManage = workspace.company.role !== "member";
   const items = navItems.filter((item) => canManage || !item.managersOnly);
@@ -228,6 +242,12 @@ export function AppShell({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
+
+  function navigate(href: string) {
+    setDrawerOpen(false);
+    setDestination(href);
+    startMoving(() => router.push(href));
+  }
 
   function toggleExpanded() {
     setExpanded((current) => {
@@ -270,7 +290,7 @@ export function AppShell({
             </div>
           )}
           <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto">
-            <NavList items={items} expanded={expanded} />
+            <NavList items={items} expanded={expanded} path={path} onNavigate={navigate} />
           </nav>
           <SidebarFooter workspace={workspace} expanded={expanded} onSignOut={onSignOut} />
         </aside>
@@ -295,12 +315,15 @@ export function AppShell({
         </header>
 
         <div className={cn("transition-[padding] duration-200", expanded ? "md:pl-60" : "md:pl-[4.5rem]")}>
-          <TopBar workspace={workspace} />
-          <main className="mx-auto max-w-[90rem] space-y-6 p-4 md:p-6">{children}</main>
+          <TopBar workspace={workspace} path={path} />
+          <main className="mx-auto max-w-[90rem] space-y-6 overflow-x-clip p-4 md:p-6">
+            {notice}
+            <PageEnter page={path}>{path === pathname ? children : <PageLoading path={path} />}</PageEnter>
+          </main>
         </div>
 
         <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
-            <DialogContent showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); document.getElementById("mobile-navigation-toggle")?.focus(); }} className="inset-y-0 left-0 flex h-dvh w-[86%] max-w-xs translate-x-0 translate-y-0 flex-col gap-4 rounded-none border-0 bg-sidebar p-4 text-sidebar-foreground sm:max-w-xs">
+            <DialogContent data-motion="drawer" data-from="start" showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); document.getElementById("mobile-navigation-toggle")?.focus(); }} className="right-auto m-0 flex h-dvh w-[86%] max-w-xs flex-col gap-4 rounded-none border-0 bg-sidebar p-4 text-sidebar-foreground sm:max-w-xs">
               <DialogTitle className="sr-only">Navigation menu</DialogTitle>
               <div className="flex items-center justify-between">
                 <div className="flex min-w-0 items-center gap-2 flex-1 pr-2">
@@ -321,7 +344,7 @@ export function AppShell({
                 </Button>
               </div>
               <nav aria-label="Mobile navigation" className="flex-1 overflow-y-auto">
-                <NavList items={items} expanded onNavigate={() => setDrawerOpen(false)} />
+                <NavList items={items} expanded path={path} onNavigate={navigate} />
               </nav>
               <SidebarFooter workspace={workspace} expanded onSignOut={onSignOut} onNavigate={() => setDrawerOpen(false)} />
             </DialogContent>

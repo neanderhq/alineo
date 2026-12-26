@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Bookmark } from "lucide-react";
+import { useLast } from "@/components/motion/motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +17,7 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
   const [views, setViews] = useState<SavedReportView[]>([]);
   const [activeId, setActiveId] = useState("none");
   const [mode, setMode] = useState<"save" | "rename" | "delete" | null>(null);
+  const shownMode = useLast(mode);
   const [name, setName] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -125,10 +127,10 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
           if (mode && !busy) void persist(mode);
         }}>
           <DialogHeader>
-            <DialogTitle>{mode === "rename" ? "Rename report view" : mode === "delete" ? "Delete report view" : "Save report view"}</DialogTitle>
-            <DialogDescription>{mode === "delete" ? "The view will be removed. Your current filters will stay applied." : "This view is private to you in this workspace."}</DialogDescription>
+            <DialogTitle>{shownMode === "rename" ? "Rename report view" : shownMode === "delete" ? "Delete report view" : "Save report view"}</DialogTitle>
+            <DialogDescription>{shownMode === "delete" ? "The view will be removed. Your current filters will stay applied." : "This view is private to you in this workspace."}</DialogDescription>
           </DialogHeader>
-          {mode !== "delete" && <div className="space-y-2">
+          {shownMode !== "delete" && <div className="space-y-2">
             <Label htmlFor="report-view-name">View name</Label>
             <Input id="report-view-name" ref={nameInput} maxLength={80} value={name} aria-invalid={Boolean(error)}
               aria-describedby={error ? "report-view-error" : undefined} onChange={event => { setName(event.target.value); setError(""); }} />
@@ -136,8 +138,8 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
           {error && <p id="report-view-error" role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-            <Button disabled={busy} variant={mode === "delete" ? "destructive" : "default"} type="submit">
-              {mode === "delete" ? "Delete" : mode === "rename" ? "Rename" : "Save view"}
+            <Button disabled={busy} variant={shownMode === "delete" ? "destructive" : "default"} type="submit">
+              {shownMode === "delete" ? "Delete" : shownMode === "rename" ? "Rename" : "Save view"}
             </Button>
           </DialogFooter>
         </form>

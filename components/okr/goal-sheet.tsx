@@ -116,18 +116,21 @@ function Section({
           <span>{title}</span>
           <span className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
             {summary}
-            <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
+            <ChevronDown aria-hidden="true" data-disclosure-icon="" className={`size-4 ${open ? "rotate-180" : ""}`} />
           </span>
         </button>
       </h3>
-      <div id={`${id}-panel`} hidden={!open} className="space-y-4 px-6 pb-6">
-        {children}
+      <div id={`${id}-panel`} data-disclosure={open ? "open" : "closed"} inert={!open}>
+        <div>
+          <div className="space-y-4 px-6 pb-6">{children}</div>
+        </div>
       </div>
     </section>
   );
 }
 
 export function GoalSheet({
+  open,
   cycle,
   objective,
   onClose,
@@ -135,6 +138,7 @@ export function GoalSheet({
   onAddKeyResult,
   onEditKeyResult,
 }: {
+  open: boolean;
   cycle: Cycle;
   /** Goal being edited; null creates a new goal in `cycle`. */
   objective: Objective | null;
@@ -164,6 +168,7 @@ export function GoalSheet({
   const [edits, setEdits] = useState<Partial<GoalDraft>>({});
   const draft = { ...base.values, ...edits };
   const [openSections, setOpenSections] = useState({ basics: true, privacy: isCreate, keyResults: false, comments: false });
+  const [commentsOpened, setCommentsOpened] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<"title" | "team" | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -317,7 +322,7 @@ export function GoalSheet({
   const visibilityLabel = visibilityOptions.find((option) => option.value === draft.visibility)?.label;
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onOpenAutoFocus={(event) => {
           if (!titleInput.current || titleInput.current.disabled) return;
@@ -329,7 +334,8 @@ export function GoalSheet({
           event.preventDefault();
           returnFocus.focus();
         }}
-        className="top-0 right-0 left-auto flex h-dvh max-h-dvh w-full max-w-xl translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-xl data-[state=closed]:slide-out-to-right data-[state=closed]:zoom-out-100 data-[state=open]:slide-in-from-right data-[state=open]:zoom-in-100"
+        data-motion="drawer"
+        className="left-auto m-0 flex h-dvh max-h-dvh w-full max-w-xl flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-xl"
       >
         <DialogHeader className="border-b px-6 py-5 text-left">
           <DialogTitle className="text-2xl font-normal">{isCreate ? "Create goal" : "Edit goal"}</DialogTitle>
@@ -569,9 +575,9 @@ export function GoalSheet({
                 id="goal-comments"
                 title="Comments"
                 open={openSections.comments}
-                onToggle={() => setOpenSections((previous) => ({ ...previous, comments: !previous.comments }))}
+                onToggle={() => { setCommentsOpened(true); setOpenSections((previous) => ({ ...previous, comments: !previous.comments })); }}
               >
-                {openSections.comments && <GoalComments objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
+                {commentsOpened && <GoalComments objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
               </Section>
             )}
           </div>

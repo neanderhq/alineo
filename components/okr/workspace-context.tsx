@@ -8,6 +8,8 @@ export type Feedback = { tone: "success" | "error"; message: string } | null;
 interface WorkspaceContextType {
   workspace: Workspace | null;
   loading: boolean;
+  /** What pages last loaded, so returning to one shows it at once while it refreshes. */
+  pageData: Map<string, unknown>;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   feedback: Feedback;
@@ -40,6 +42,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [pageData] = useState(() => new Map<string, unknown>());
   const [selectedCycleId, setSelectedCycleId] = useState("");
   const [teamCount, setTeamCount] = useState<number | null>(null);
 
@@ -162,6 +165,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       value={{
         workspace,
         loading,
+        pageData,
         busy,
         setBusy,
         feedback,
