@@ -1,7 +1,7 @@
 "use client";
 
 import { DateField } from "@/components/okr/date-field";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BellRing, CopyPlus } from "lucide-react";
 import { cycleTone } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
@@ -53,18 +53,20 @@ export default function CyclesPage() {
   const [requireApproval, setRequireApproval] = useState(false);
   const [checkInCadence, setCheckInCadence] = useState<CheckInCadence>("weekly");
   const [carryForwardOpen, setCarryForwardOpen] = useState(false);
-  const [reflectionDraft, setReflectionDraft] = useState("");
+  const [reflectionDraft, setReflectionDraft] = useState(selectedCycle?.finalReflection ?? "");
   const [openReason, setOpenReason] = useState("Cycle review completed");
   const [reopenReason, setReopenReason] = useState("");
   const [restoreCycleId, setRestoreCycleId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (selectedCycle) {
-      setReflectionDraft(selectedCycle.finalReflection);
-    } else {
-      setReflectionDraft("");
-    }
-  }, [selectedCycle?.id, selectedCycle?.finalReflection]);
+  // A refresh brings in the saved text, unless this person has started writing their own.
+  const savedReflection = selectedCycle?.finalReflection ?? "";
+  const [reflectionBase, setReflectionBase] = useState({ cycleId: selectedCycle?.id, text: savedReflection });
+  const reflectionChanged = reflectionBase.cycleId === selectedCycle?.id && reflectionBase.text !== savedReflection
+    && reflectionDraft !== reflectionBase.text && reflectionDraft.trim() !== savedReflection;
+  if (!reflectionChanged && (reflectionBase.cycleId !== selectedCycle?.id || reflectionBase.text !== savedReflection)) {
+    setReflectionBase({ cycleId: selectedCycle?.id, text: savedReflection });
+    setReflectionDraft(savedReflection);
+  }
 
   async function createCycle(event: React.FormEvent) {
     event.preventDefault();
@@ -272,6 +274,7 @@ export default function CyclesPage() {
                     disabled={busy || !canManage}
                     placeholder="Summarize wins, misses, and learnings for this cycle…"
                   />
+                  {reflectionChanged && <FieldDescription role="status">Someone else updated this reflection. Saving replaces their version with yours.</FieldDescription>}
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="cycle-note">Closing note</FieldLabel>

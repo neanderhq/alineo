@@ -320,11 +320,12 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
               {isAdmin && <TabsTrigger value="invitations" className="px-4">Invitations</TabsTrigger>}
             </TabsList>
           </div>
+          <TabsContent value={tab} className="min-w-0">
           <PanelEnter order={tabOrder.indexOf(tab)}>
-          <TabsContent value="members" className="min-w-0 pt-4">
+          {tab === "members" && <div className="min-w-0 pt-4">
             <UserTable members={members} teams={teams} currentUserId={currentUserId} isAdmin={isAdmin} busy={busy} loading={loading && !people} onEdit={openEdit} onDeactivate={(member) => { setFeedback(null); setReassignTo(""); setDeactivateReason(""); setDeactivating(member); }} />
-          </TabsContent>
-          <TabsContent value="permissions" className="space-y-5 bg-card p-6 sm:p-8">
+          </div>}
+          {tab === "permissions" && <div className="space-y-5 bg-card p-6 sm:p-8">
             <h2>Workspace permissions</h2>
             <p className="text-sm text-muted-foreground">These are the application’s enforced rules, not editable security settings. Your role is {role}.</p>
             <Table><TableHeader><TableRow><TableHead>Capability</TableHead><TableHead>Admin</TableHead><TableHead>Manager</TableHead><TableHead>Member</TableHead></TableRow></TableHeader><TableBody>
@@ -334,17 +335,17 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
               <TableRow><TableCell>Create objectives and manage cycles</TableCell><TableCell>Yes</TableCell><TableCell>Yes</TableCell><TableCell>No</TableCell></TableRow>
             </TableBody></Table>
             <p className="text-sm text-muted-foreground">Deactivated users cannot access the workspace. Admins cannot deactivate themselves or remove the last active admin. History is preserved.</p>
-          </TabsContent>
-          <TabsContent value="roles" className="space-y-5 bg-card p-6 sm:p-8">
+          </div>}
+          {tab === "roles" && <div className="space-y-5 bg-card p-6 sm:p-8">
             <h2>Built-in roles</h2><p className="text-sm text-muted-foreground">Roles are fixed by the application. There is no custom role editor.</p>
             <dl className="grid gap-6 md:grid-cols-3">
               <div><dt className="font-semibold">Admin</dt><dd className="mt-2 text-sm text-muted-foreground">Manages invitations, CSV imports, users and access, as well as teams, objectives and cycles.</dd></div>
               <div><dt className="font-semibold">Manager</dt><dd className="mt-2 text-sm text-muted-foreground">Views the directory and manages teams, objectives and cycles. Cannot change user access or send invitations.</dd></div>
               <div><dt className="font-semibold">Member</dt><dd className="mt-2 text-sm text-muted-foreground">Participates in the OKR workspace. Does not have access to User Management or team administration.</dd></div>
             </dl>
-          </TabsContent>
+          </div>}
 
-          <TabsContent value="teams" className="space-y-4 pt-2">
+          {tab === "teams" && <div className="space-y-4 pt-2">
             <form className="grid gap-3 rounded-lg border p-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end" onSubmit={createTeam}>
               <Field>
                 <FieldLabel htmlFor="team-name">Team name</FieldLabel>
@@ -424,10 +425,10 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
               {!people && loading && <CardsLoading label="Loading teams" count={2} />}
               {people && !teams.length && <p className="text-sm text-muted-foreground">No teams yet. Create one above.</p>}
             </div>
-          </TabsContent>
+          </div>}
 
-          {isAdmin && (
-            <TabsContent value="invitations" className="space-y-4 pt-2">
+          {isAdmin && tab === "invitations" && (
+            <div className="space-y-4 pt-2">
               <form className="grid gap-3 rounded-lg border p-4 md:grid-cols-3" onSubmit={sendInvite}>
                 <Field>
                   <FieldLabel htmlFor="invite-email">Email</FieldLabel>
@@ -523,9 +524,10 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                   </TableBody>
                 </Table>
               </div>
-            </TabsContent>
+            </div>
           )}
           </PanelEnter>
+          </TabsContent>
         </Tabs>
       </div>
 

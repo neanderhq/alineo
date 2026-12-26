@@ -9,8 +9,9 @@
 [data-slide-ready] :is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]) { background: none !important; box-shadow: none !important; }
 
 @keyframes ui-rise { from { opacity: 0; transform: translateY(12px); } }
-@keyframes ui-from-end { from { opacity: 0; transform: translateX(20px); } }
-@keyframes ui-from-start { from { opacity: 0; transform: translateX(-20px); } }
+/* Shorter than the 16px phone margin, so a slide never widens the page. */
+@keyframes ui-from-end { from { opacity: 0; transform: translateX(14px); } }
+@keyframes ui-from-start { from { opacity: 0; transform: translateX(-14px); } }
 @keyframes ui-fade { from { opacity: 0; } }
 @keyframes ui-fade-out { to { opacity: 0; } }
 @keyframes ui-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
@@ -33,7 +34,8 @@
 
   [data-slide-ready] > [data-slide-mark] { transition: transform var(--motion-page) var(--motion-out), width var(--motion-page) var(--motion-out), height var(--motion-page) var(--motion-out); }
 
-  /* Overlays: put data-motion on the element that carries data-state. */
+  /* Overlays: put data-motion on the element that carries data-state. An app that keeps its own
+     overlay motion uses another attribute, so two exits never compete. */
   [data-motion="overlay"] { animation: ui-fade 200ms ease-out; }
   [data-motion="popup"] { animation: ui-pop var(--motion-quick) var(--motion-out); }
   [data-motion="dialog"] { animation: ui-dialog 220ms var(--motion-out); }

@@ -7,6 +7,7 @@ import { Bell, CheckCheck, MailWarning, RotateCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { RowsLoading } from "./page-loading";
 import type { AppNotification } from "@/app/types";
@@ -113,7 +114,7 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
         <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
           <div>
             <p className="text-sm font-semibold">Notifications</p>
-            <p className="text-xs text-muted-foreground">{unread ? `${unread} unread` : "You're all caught up"}</p>
+            <div className="text-xs text-muted-foreground">{!loaded ? <Skeleton className="h-4 w-20" /> : unread ? `${unread} unread` : "You're all caught up"}</div>
           </div>
           <Button variant="ghost" size="sm" onClick={markAllRead} disabled={!unread}>
             <CheckCheck className="size-4" aria-hidden="true" />

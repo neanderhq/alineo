@@ -226,13 +226,10 @@ export function AppShell({
   const [moving, startMoving] = useTransition();
   const [destination, setDestination] = useState(pathname);
   const path = moving ? destination : pathname;
-  const [expanded, setExpanded] = useState(false);
+  // The shell only appears once the workspace has loaded, so the saved width is right from the first frame.
+  const [expanded, setExpanded] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(SIDEBAR_KEY) === "1");
   const canManage = workspace.company.role !== "member";
   const items = navItems.filter((item) => canManage || !item.managersOnly);
-
-  useEffect(() => {
-    setExpanded(window.localStorage.getItem(SIDEBAR_KEY) === "1");
-  }, []);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -263,13 +260,13 @@ export function AppShell({
           aria-label="Sidebar"
           className={cn(
             "group/sidebar fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-sidebar-border bg-sidebar px-3 py-4 text-sidebar-foreground transition-[width] duration-200 md:flex",
-            expanded ? "w-60" : "w-[4.5rem]",
+            expanded ? "w-64" : "w-[4.5rem]",
           )}
         >
-          <div className={cn("relative -mt-4 mb-2 flex h-14 shrink-0 items-center gap-2", expanded ? "px-1.5" : "justify-center")}>
+          <div className={cn("relative -mt-4 mb-2 flex h-14 shrink-0 items-center gap-1", expanded ? "px-0.5" : "justify-center")}>
             <span className={cn("flex min-w-0 items-center gap-2", !expanded && "transition-opacity group-hover/sidebar:opacity-0 group-has-[:focus-visible]/sidebar:opacity-0")}>
               <Logo />
-              {expanded && <span className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">Neander Goals & OKRs</span>}
+              {expanded && <span className="truncate text-sm font-semibold leading-5 tracking-[-0.01em]">Neander Goals & OKRs</span>}
             </span>
             <button
               type="button"
@@ -314,9 +311,9 @@ export function AppShell({
           </div>
         </header>
 
-        <div className={cn("transition-[padding] duration-200", expanded ? "md:pl-60" : "md:pl-[4.5rem]")}>
+        <div className={cn("transition-[padding] duration-200", expanded ? "md:pl-64" : "md:pl-[4.5rem]")}>
           <TopBar workspace={workspace} path={path} />
-          <main className="mx-auto max-w-[90rem] space-y-6 overflow-x-clip p-4 md:p-6">
+          <main className="mx-auto max-w-[90rem] space-y-6 p-4 md:p-6">
             {notice}
             <PageEnter page={path}>{path === pathname ? children : <PageLoading path={path} />}</PageEnter>
           </main>

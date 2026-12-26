@@ -24,7 +24,8 @@ export function PageSkeleton({ label, children }: { label: string; children: Rea
 export function PageEnter({ page, children }: { page: string; children: ReactNode }) {
   return <div key={page} data-page-enter="">{children}</div>
 }
-// Tab content slides from the side it sits on. `order` is the tab's position.
+// Tab content slides from the side it sits on. `order` is the tab's position. Put it inside the
+// library's tab panel, not on it: some libraries cancel animation on the panel itself.
 export function PanelEnter({ order, children }: { order: number; children: ReactNode }) {
   const [seen, setSeen] = useState({ order, from: "" })
   if (seen.order !== order) setSeen({ order, from: order < seen.order ? "back" : "forward" })
@@ -48,7 +49,15 @@ export function SlideMark({ className }: { className: string }) {
     place()
     // The first placement does not glide in from the corner.
     const frame = requestAnimationFrame(() => { track.dataset.slideReady = "" })
-    const changes = new MutationObserver(place), size = new ResizeObserver(place)
+    // While the container resizes, the mark follows its item exactly. A glide already under way continues.
+    const follow = () => {
+      if (mark.getAnimations().length) return place()
+      mark.style.transition = "none"
+      place()
+      void mark.offsetWidth
+      mark.style.transition = ""
+    }
+    const changes = new MutationObserver(place), size = new ResizeObserver(follow)
     changes.observe(track, { subtree: true, childList: true, attributeFilter: ["aria-current", "aria-selected", "aria-pressed"] })
     size.observe(track)
     return () => { cancelAnimationFrame(frame); changes.disconnect(); size.disconnect(); delete track.dataset.slideReady }
