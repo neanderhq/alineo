@@ -57,7 +57,7 @@ export default function DashboardHomePage() {
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <Button asChild><Link href="/dashboard/goals">Open goals</Link></Button>
-            {workspace.company.role === "admin" && <Button variant="outline" asChild><Link href="/dashboard/team?tab=invitations">Invite a contributor</Link></Button>}
+            {workspace.company.role === "admin" && <Button variant="outline" asChild><Link href="/dashboard/team?tab=invitations&new=1">Invite a contributor</Link></Button>}
           </CardContent>
         </Card>
       )}

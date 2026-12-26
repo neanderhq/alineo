@@ -240,7 +240,7 @@ function BatchCheckIns() {
                     Current {Number(result.current).toLocaleString()} · Target {Number(result.target).toLocaleString()} {result.unit}
                   </p>
                 </div>
-                {row && <div className="grid min-w-0 grid-cols-2 items-start gap-2">
+                {row && <div className="grid min-w-0 items-start gap-3 sm:grid-cols-2 sm:gap-2">
                   <div className="min-w-0 space-y-2">
                     <Label htmlFor={valueId}>Value<span className="sr-only"> for {result.title}</span></Label>
                     {result.metricType === "binary" ?
@@ -258,7 +258,7 @@ function BatchCheckIns() {
                       <SelectContent>{Object.entries(checkInConfidenceLabels).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
-                  {issue && <p id={issueId} role="alert" className="col-span-2 text-sm text-destructive">{issue.message}</p>}
+                  {issue && <p id={issueId} role="alert" className="text-sm text-destructive sm:col-span-2">{issue.message}</p>}
                 </div>}
               </li>;
             })}

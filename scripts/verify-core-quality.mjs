@@ -137,6 +137,38 @@ async function verifyGoalConflict({ page, origin, admin, workspace, cycle }) {
   );
 }
 
+// A shown value is edited in a dialog. Closing it keeps the draft, and saving returns focus to its button.
+async function verifyReflectionDialog({ page, origin, admin, cycle }) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + '/dashboard/cycles');
+  await page.getByRole('heading', { name: 'Cycles', exact: true }).waitFor();
+  const place = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ visible: true });
+  assert.match(await place.innerText(), /Cycles$/, 'A phone also shows where the page sits');
+  assert.equal(await place.getByRole('link').getAttribute('href'), '/dashboard', 'The workspace in the breadcrumb is a link');
+
+  await page.getByRole('combobox', { name: 'Cycle', exact: true }).click();
+  await page.getByRole('option', { name: cycle.name + ' (open)', exact: true }).click();
+  const edit = page.getByRole('button', { name: /^(Write|Edit) reflection$/ });
+  const dialog = page.getByRole('dialog', { name: 'Final reflection' });
+  const field = dialog.getByLabel('Final reflection', { exact: true });
+  const text = 'Reflection ' + randomUUID().slice(0, 8);
+  await edit.press('Enter');
+  await field.fill(text);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await expectFocus(page, edit);
+  await edit.press('Enter');
+  assert.equal(await field.inputValue(), text, 'Closing the dialog keeps the draft');
+  await dialog.getByRole('button', { name: 'Save reflection', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await expectFocus(page, edit);
+  await page.getByText(text, { exact: true }).waitFor();
+  const saved = (await (await admin.get('/api/workspace')).json()).cycles.find(item => item.id === cycle.id);
+  assert.equal(saved.finalReflection, text);
+  assert.equal(saved.status, 'open', 'Saving the reflection does not close the cycle');
+  console.log('PASS: the final reflection is edited in a dialog that keeps drafts and returns focus.');
+}
+
 export async function verifyCoreQuality({ page, origin, admin, member, workspace }) {
   const cycle = workspace.cycles.find(c => c.status === 'open');
   assert.ok(cycle, 'The seeded workspace has an open cycle');
@@ -224,4 +256,5 @@ export async function verifyCoreQuality({ page, origin, admin, member, workspace
   await verifyGoalConflict({ page, origin, admin, workspace, cycle });
   await verifyImportGroups({ admin, member, cycle, otherCycle });
   console.log('PASS: role-scoped CSV access and preview, goal and check-in keyboard focus, 375px layouts, and goal conflict recovery with concurrent ACLs.');
+  await verifyReflectionDialog({ page, origin, admin, cycle });
 }

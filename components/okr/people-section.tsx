@@ -6,6 +6,7 @@ import { Plus, X } from "lucide-react";
 import { AddUsers, deliveryLabels } from "@/components/okr/add-users";
 import { PanelEnter, useLast } from "@/components/motion/motion";
 import { CardsLoading } from "@/components/okr/page-loading";
+import { FormDialog } from "@/components/okr/form-dialog";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { UserTable } from "@/components/okr/user-table";
 import { splitName } from "@/lib/people";
@@ -107,7 +108,8 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
-  const invited = useSearchParams().get("tab") === "invitations";
+  const params = useSearchParams();
+  const invited = params.get("tab") === "invitations";
   const [tab, setTab] = useState(isAdmin && invited ? "invitations" : "members");
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
@@ -125,6 +127,9 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   const [reassignTo, setReassignTo] = useState("");
   const [deactivateReason, setDeactivateReason] = useState("");
 
+  const [creating, setCreating] = useState<"team" | "invitation" | null>(isAdmin && invited && params.has("new") ? "invitation" : null);
+  // The link opens the form once. A reload or Back shows the list.
+  useEffect(() => { if (window.location.search.includes("new=1")) window.history.replaceState(null, "", "/dashboard/team?tab=invitations"); }, []);
   const [teamName, setTeamName] = useState("");
   const [teamDescription, setTeamDescription] = useState("");
   const [teamLead, setTeamLead] = useState("");
@@ -251,18 +256,22 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
     }
   }
 
-  async function createTeam(event: React.FormEvent) {
-    event.preventDefault();
+  function openCreate(kind: "team" | "invitation") {
+    setFeedback(null);
+    setCreating(kind);
+  }
+
+  async function createTeam() {
     const created = await send("/api/teams", "POST", { name: teamName, description: teamDescription, leadUserId: teamLead || null }, "Team created.");
     if (created) {
+      setCreating(null);
       setTeamName("");
       setTeamDescription("");
       setTeamLead("");
     }
   }
 
-  async function sendInvite(event: React.FormEvent) {
-    event.preventDefault();
+  async function sendInvite() {
     const created = await send("/api/invitations", "POST", {
       email: inviteEmail,
       name: inviteName,
@@ -272,6 +281,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
       jobTitle: inviteJobTitle,
     }, `Invitation created for ${inviteEmail}.`);
     if (created) {
+      setCreating(null);
       setInviteEmail("");
       setInviteName("");
       setInviteRole("member");
@@ -311,15 +321,13 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
         )}
 
         <Tabs value={tab} onValueChange={setTab}>
-          <div className="border-b [&_[data-slot=tabs-list]]:h-auto [&_[data-slot=tabs-list]]:w-full [&_[data-slot=tabs-list]]:flex-wrap [&_[data-slot=tabs-list]]:justify-start [&_[data-slot=tabs-trigger]]:min-h-11">
-            <TabsList variant="line" className="h-12 gap-3 sm:gap-7">
-              <TabsTrigger value="members" className="px-4">Users</TabsTrigger>
-              <TabsTrigger value="permissions" className="px-4">Permissions</TabsTrigger>
-              <TabsTrigger value="roles" className="px-4">Roles</TabsTrigger>
-              <TabsTrigger value="teams" className="px-4">Teams</TabsTrigger>
-              {isAdmin && <TabsTrigger value="invitations" className="px-4">Invitations</TabsTrigger>}
-            </TabsList>
-          </div>
+          <TabsList variant="line" aria-label="Team views">
+            <TabsTrigger value="members">Users</TabsTrigger>
+            <TabsTrigger value="permissions">Permissions</TabsTrigger>
+            <TabsTrigger value="roles">Roles</TabsTrigger>
+            <TabsTrigger value="teams">Teams</TabsTrigger>
+            {isAdmin && <TabsTrigger value="invitations">Invitations</TabsTrigger>}
+          </TabsList>
           <TabsContent value={tab} className="min-w-0">
           <PanelEnter order={tabOrder.indexOf(tab)}>
           {tab === "members" && <div className="min-w-0 pt-4">
@@ -346,21 +354,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
           </div>}
 
           {tab === "teams" && <div className="space-y-4 pt-2">
-            <form className="grid gap-3 rounded-lg border p-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end" onSubmit={createTeam}>
-              <Field>
-                <FieldLabel htmlFor="team-name">Team name</FieldLabel>
-                <Input id="team-name" required maxLength={120} value={teamName} onChange={(event) => setTeamName(event.target.value)} disabled={busy} />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="team-description">Description</FieldLabel>
-                <Input id="team-description" value={teamDescription} onChange={(event) => setTeamDescription(event.target.value)} disabled={busy} />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="team-lead">Team lead</FieldLabel>
-                <MemberSelect id="team-lead" value={teamLead} onChange={setTeamLead} members={members} placeholder="No lead" noneLabel="No lead" />
-              </Field>
-              <Button type="submit" disabled={busy || !teamName.trim()}>Create team</Button>
-            </form>
+            <div className="flex justify-end"><Button variant="outline" disabled={busy} onClick={() => openCreate("team")}><Plus />Create team</Button></div>
 
             <div className="grid gap-4 lg:grid-cols-2">
               {teams.map((team) => {
@@ -423,54 +417,13 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                 );
               })}
               {!people && loading && <CardsLoading label="Loading teams" count={2} />}
-              {people && !teams.length && <p className="text-sm text-muted-foreground">No teams yet. Create one above.</p>}
+              {people && !teams.length && <p className="text-sm text-muted-foreground">No teams yet. Create one to group people and goals.</p>}
             </div>
           </div>}
 
           {isAdmin && tab === "invitations" && (
             <div className="space-y-4 pt-2">
-              <form className="grid gap-3 rounded-lg border p-4 md:grid-cols-3" onSubmit={sendInvite}>
-                <Field>
-                  <FieldLabel htmlFor="invite-email">Email</FieldLabel>
-                  <Input id="invite-email" type="email" required value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} disabled={busy} />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="invite-name">Name</FieldLabel>
-                  <Input id="invite-name" value={inviteName} onChange={(event) => setInviteName(event.target.value)} disabled={busy} />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="invite-role">Role</FieldLabel>
-                  <Select value={inviteRole} onValueChange={(value) => setInviteRole(value as Role)}>
-                    <SelectTrigger id="invite-role" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="member">Member</SelectItem>
-                      <SelectItem value="manager">Manager</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="invite-team">Team</FieldLabel>
-                  <Select value={inviteTeam || NONE} onValueChange={(value) => setInviteTeam(value === NONE ? "" : value)}>
-                    <SelectTrigger id="invite-team" className="w-full"><SelectValue placeholder="No team" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE}>No team</SelectItem>
-                      {teams.map((team) => <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="invite-manager">Manager</FieldLabel>
-                  <MemberSelect id="invite-manager" value={inviteManager} onChange={setInviteManager} members={members} placeholder="No manager" noneLabel="No manager" />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="invite-job-title">Job title</FieldLabel>
-                  <Input id="invite-job-title" value={inviteJobTitle} onChange={(event) => setInviteJobTitle(event.target.value)} disabled={busy} />
-                </Field>
-                <div className="md:col-span-3">
-                  <Button type="submit" disabled={busy || !inviteEmail.trim()}>Create invitation</Button>
-                </div>
-              </form>
+              <div className="flex justify-end"><Button variant="outline" disabled={busy} onClick={() => openCreate("invitation")}><Plus />Create invitation</Button></div>
 
               <div className="overflow-x-auto">
                 <Table>
@@ -530,6 +483,83 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
           </TabsContent>
         </Tabs>
       </div>
+
+      <FormDialog
+        open={creating === "team"}
+        title="Create team"
+        description="Teams group people and own goals. You can add members once it exists."
+        submitLabel="Create team"
+        busy={busy}
+        canSubmit={Boolean(teamName.trim())}
+        error={feedback?.tone === "error" ? feedback.message : undefined}
+        onSubmit={() => void createTeam()}
+        onClose={() => setCreating(null)}
+      >
+        <Field>
+          <FieldLabel htmlFor="team-name">Team name</FieldLabel>
+          <Input id="team-name" required maxLength={120} value={teamName} onChange={(event) => setTeamName(event.target.value)} disabled={busy} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="team-description">Description</FieldLabel>
+          <Input id="team-description" value={teamDescription} onChange={(event) => setTeamDescription(event.target.value)} disabled={busy} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="team-lead">Team lead</FieldLabel>
+          <MemberSelect id="team-lead" value={teamLead} onChange={setTeamLead} members={members} placeholder="No lead" noneLabel="No lead" />
+        </Field>
+      </FormDialog>
+
+      <FormDialog
+        open={creating === "invitation"}
+        title="Create invitation"
+        description="They join this workspace with the role, team and manager you choose here."
+        submitLabel="Create invitation"
+        busy={busy}
+        canSubmit={Boolean(inviteEmail.trim())}
+        error={feedback?.tone === "error" ? feedback.message : undefined}
+        onSubmit={() => void sendInvite()}
+        onClose={() => setCreating(null)}
+      >
+        <Field>
+          <FieldLabel htmlFor="invite-name">Name</FieldLabel>
+          <Input id="invite-name" value={inviteName} onChange={(event) => setInviteName(event.target.value)} disabled={busy} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="invite-email">Email</FieldLabel>
+          <Input id="invite-email" type="email" required value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} disabled={busy} />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="invite-role">Role</FieldLabel>
+            <Select value={inviteRole} onValueChange={(value) => setInviteRole(value as Role)}>
+              <SelectTrigger id="invite-role" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="member">Member</SelectItem>
+                <SelectItem value="manager">Manager</SelectItem>
+                <SelectItem value="admin">Admin</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="invite-team">Team</FieldLabel>
+            <Select value={inviteTeam || NONE} onValueChange={(value) => setInviteTeam(value === NONE ? "" : value)}>
+              <SelectTrigger id="invite-team" className="w-full"><SelectValue placeholder="No team" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>No team</SelectItem>
+                {teams.map((team) => <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="invite-manager">Manager</FieldLabel>
+            <MemberSelect id="invite-manager" value={inviteManager} onChange={setInviteManager} members={members} placeholder="No manager" noneLabel="No manager" />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="invite-job-title">Job title</FieldLabel>
+            <Input id="invite-job-title" value={inviteJobTitle} onChange={(event) => setInviteJobTitle(event.target.value)} disabled={busy} />
+          </Field>
+        </div>
+      </FormDialog>
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !busy) setEditing(null); }}>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-xl">
