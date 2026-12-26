@@ -135,7 +135,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
       )}
 
       {pending && !signedInEmail && (
-        <form key={mode} data-auth-form="" onSubmit={(event) => authenticate(isLogin ? "login" : "signup", event)}>
+        <form key={mode} method="post" data-auth-form="" onSubmit={(event) => authenticate(isLogin ? "login" : "signup", event)}>
           {!isLogin && (
             <div data-auth-field="">
               <label htmlFor="invite-name">Full name</label>

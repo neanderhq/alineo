@@ -38,6 +38,28 @@ async function typeCredentials(page,email,secret) {
   await page.getByLabel('Password',{exact:true}).fill(secret);
 }
 
+// People can submit before scripts load, so the browser sends the form itself.
+async function verifyPasswordStaysOutOfAddress(browser,urls) {
+  const context=await browser.newContext({javaScriptEnabled:false});
+  try {
+    for (const url of urls) {
+      const page=await context.newPage();
+      await page.goto(url);
+      for (const field of await page.locator('form input:not([readonly])').all()) {
+        await field.fill(await field.getAttribute('type')==='email' ? 'made-up@alineo.test' : 'Made-up-value-1');
+      }
+      const [response]=await Promise.all([
+        page.waitForResponse(result => result.request().isNavigationRequest()),
+        page.locator('form button[type=submit]').click(),
+      ]);
+      assert.equal(response.status(),200,'The page still opens');
+      await page.locator('form input[type=password]').first().waitFor();
+      assert.equal(page.url(),url,'A password never reaches the page address');
+      await page.close();
+    }
+  } finally { await context.close(); }
+}
+
 export async function verifyFirstUse({browser,origin,db,fixtures}) {
   for (const table of ['companies','"user"','objectives','okr_cycles']) {
     assert.equal((await db.query('SELECT count(*)::int AS count FROM '+table)).rows[0].count,0,'First-use database starts empty');
@@ -170,6 +192,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     } finally { await reader.close(); }
 
     const member=await phone.newPage();
+    await verifyPasswordStaysOutOfAddress(browser,[origin+'/',origin+'/reset-password',link]);
     await member.goto(link);
     await member.getByText('Join '+company,{exact:true}).waitFor();
     await size(member);

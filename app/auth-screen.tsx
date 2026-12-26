@@ -96,7 +96,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
         </button>
       }
     >
-      <form data-auth-form="" onSubmit={submit}>
+      <form method="post" data-auth-form="" onSubmit={submit}>
         {!isLogin && (
           <div data-auth-field="">
             <label htmlFor="name">Full name</label>

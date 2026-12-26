@@ -59,7 +59,7 @@ export function ResetPasswordScreen({
       {linkInvalid ? (
         <p data-auth-message="error" role="alert">Request a new password reset link from the sign-in screen.</p>
       ) : (
-        <form data-auth-form="" onSubmit={submit}>
+        <form method="post" data-auth-form="" onSubmit={submit}>
           {!token && (
             <div data-auth-field="">
               <label htmlFor="reset-code">Reset code</label>
