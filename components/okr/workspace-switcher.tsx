@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
+import { Building2, Check, ChevronDown, Loader2, Plus } from "lucide-react";
 import type { Workspace } from "@/app/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,11 +25,12 @@ import { Field, FieldLabel } from "@/components/ui/field";
 
 interface WorkspaceSwitcherProps {
   workspace: Workspace;
+  expanded: boolean;
   onWorkspaceSwitched?: () => void;
   className?: string;
 }
 
-export function WorkspaceSwitcher({ workspace, onWorkspaceSwitched, className }: WorkspaceSwitcherProps) {
+export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, className }: WorkspaceSwitcherProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -96,19 +97,22 @@ export function WorkspaceSwitcher({ workspace, onWorkspaceSwitched, className }:
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="flex w-full items-center justify-between gap-2 rounded-lg p-1.5 text-left transition-colors hover:bg-sidebar-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group"
-            title="Switch or create workspace"
+            data-ui="destination"
+            className={className}
+            aria-label={`${currentCompany.name}, switch or create workspace`}
+            title={expanded ? "Switch or create workspace" : `${currentCompany.name}: switch or create workspace`}
           >
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold leading-tight text-sidebar-foreground group-hover:text-brand-teal transition-colors">
-                {currentCompany.name}
-              </p>
-            </div>
-            <ChevronsUpDown className="size-4 shrink-0 text-sidebar-muted group-hover:text-sidebar-foreground" />
+            <Building2 aria-hidden="true" />
+            {expanded && (
+              <>
+                <span data-nav-label="" className="min-w-0 flex-1 truncate">{currentCompany.name}</span>
+                <ChevronDown aria-hidden="true" className="mr-1 size-4 shrink-0 text-sidebar-muted" />
+              </>
+            )}
           </button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="start" className="w-64 bg-sidebar text-sidebar-foreground border-sidebar-border">
+        <DropdownMenuContent side={expanded ? "top" : "right"} align={expanded ? "start" : "end"} sideOffset={8} className="w-60 bg-sidebar text-sidebar-foreground border-sidebar-border">
           <DropdownMenuLabel className="text-xs text-sidebar-muted font-normal">
             Your Workspaces
           </DropdownMenuLabel>

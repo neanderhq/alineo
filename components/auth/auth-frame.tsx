@@ -13,7 +13,7 @@ export function AuthFrame({ title, description, options, children }: {
     <main data-auth-page="">
       <div data-auth-column="">
         <div data-ui="auth-brand">
-          <Image data-ui="brand-mark" src="/product-mark.svg" alt="" aria-hidden="true" width={44} height={44} priority />
+          <Image data-ui="brand-mark" className="rounded-full" src="/product-mark.svg" alt="" aria-hidden="true" width={44} height={44} priority />
           <span data-ui="brand-name">Neander Goals & OKRs</span>
         </div>
         <section data-auth-card="" aria-labelledby="auth-title">

@@ -98,16 +98,12 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={label} title={expanded ? undefined : label} className={cn(itemClass, !expanded && "justify-center px-0")}>
-          <span className="relative">
-            <Bell className="size-5" aria-hidden="true" />
-            {unread > 0 && (
-              <span className="absolute -right-2 -top-1.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground">
-                {unread > 99 ? "99+" : unread}
-              </span>
-            )}
-          </span>
-          {expanded && <span>Notifications</span>}
+        <button type="button" aria-label={label} title={expanded ? undefined : label} data-ui="destination" className={cn(itemClass, "relative")}>
+          <Bell aria-hidden="true" />
+          {expanded && <span data-nav-label="">Notifications</span>}
+          {unread > 0 && (expanded
+            ? <span data-notice="" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>
+            : <span aria-hidden="true" className="absolute right-1 top-1.5 size-2 rounded-full bg-destructive ring-2 ring-sidebar" />)}
         </button>
       </PopoverTrigger>
       <PopoverContent side="right" align="end" sideOffset={12} className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
