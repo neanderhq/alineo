@@ -294,11 +294,12 @@
     inset: min(0px, calc((100% - 44px) / 2));
   }
 
-  :is([data-slot="button"], [data-slot="tabs-trigger"], [data-slot="input"], [data-slot="select-trigger"]) {
+  /* A dialog, popover or alert around a button renames its data-slot, so buttons match by variant and size. */
+  :is([data-variant][data-size], [data-slot="tabs-trigger"], [data-slot="input"], [data-slot="select-trigger"]) {
     min-height: 44px;
   }
 
-  [data-slot="button"][data-size^="icon"] {
+  [data-variant][data-size^="icon"] {
     min-width: 44px;
   }
 

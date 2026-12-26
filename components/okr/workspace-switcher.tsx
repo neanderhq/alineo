@@ -177,7 +177,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
               )}
             </div>
 
-            <DialogFooter className="flex justify-end gap-2">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"

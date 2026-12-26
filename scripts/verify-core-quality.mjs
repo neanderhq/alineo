@@ -159,6 +159,12 @@ async function verifyReflectionDialog({ page, origin, admin, cycle }) {
   await expectFocus(page, edit);
   await edit.press('Enter');
   assert.equal(await field.inputValue(), text, 'Closing the dialog keeps the draft');
+  // Layout sizes, so the opening animation's scale does not change them.
+  const buttons = await dialog.locator('[data-slot="dialog-footer"] button').evaluateAll(all =>
+    all.map(button => ({ name: button.innerText, top: button.offsetTop, height: button.offsetHeight })));
+  assert.deepEqual(buttons.map(button => button.name), ['Cancel', 'Save reflection']);
+  assert.equal(buttons[0].top, buttons[1].top, 'Dialog buttons share one row on a phone');
+  assert.ok(buttons.every(button => button.height >= 44), 'Dialog buttons are 44px tall on a phone');
   await dialog.getByRole('button', { name: 'Save reflection', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   await expectFocus(page, edit);

@@ -117,7 +117,7 @@ function Section({
           aria-label={count === undefined ? undefined : `${title}, ${count}`}
           onClick={onToggle}
         >
-          <span>{title}{count !== undefined && <CountBadge value={count} />}</span>
+          <span className="inline-flex items-center">{title}{count !== undefined && <CountBadge value={count} />}</span>
           <span className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
             {summary}
             <ChevronDown aria-hidden="true" data-disclosure-icon="" className={`size-4 ${open ? "rotate-180" : ""}`} />

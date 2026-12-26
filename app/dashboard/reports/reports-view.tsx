@@ -113,7 +113,7 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
         </div>
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" aria-label={activeFilters ? `Filters, ${activeFilters}` : undefined}><SlidersHorizontal aria-hidden="true" /><span>Filters{activeFilters > 0 && <CountBadge value={activeFilters} />}</span></Button>
+            <Button variant="outline" aria-label={activeFilters ? `Filters, ${activeFilters}` : undefined}><SlidersHorizontal aria-hidden="true" /><span className="inline-flex items-center">Filters{activeFilters > 0 && <CountBadge value={activeFilters} />}</span></Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-[min(480px,calc(100vw-32px))] p-0">
             <div className="grid gap-3 p-4 sm:grid-cols-2">
