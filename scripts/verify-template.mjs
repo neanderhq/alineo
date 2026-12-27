@@ -13,6 +13,7 @@ import pg from 'pg';
 import { verifyRecovery } from './verify-recovery.mjs';
 import { verifyCoreQuality } from './verify-core-quality.mjs';
 import { verifyLateAnswers } from './verify-late-answers.mjs';
+import { verifyClosingMotion } from './verify-closing-motion.mjs';
 import { signInToDemoHome, verifyWorkflows } from './verify-workflows.mjs';
 import { verifyFirstUse } from './verify-first-use.mjs';
 import { verifyEmailQuality } from './verify-email-quality.mjs';
@@ -154,6 +155,7 @@ async function main(){
     assert.ok(mobileLayout.scrollWidth<=mobileLayout.width+1,'Mobile dashboard has no horizontal page overflow: '+JSON.stringify(mobileLayout));
     await verifyCoreQuality({ page, origin: origin.origin, admin, member, workspace: await json(await admin.get('/api/workspace')) });
     const heldPage=await context.newPage();await heldPage.setViewportSize({width:1440,height:900});await verifyLateAnswers({page:heldPage,origin:origin.origin});await heldPage.close();
+    const motionPage=await context.newPage();await verifyClosingMotion({page:motionPage,origin:origin.origin});await motionPage.close();
 
     const workspace=await json(await admin.get('/api/workspace')),goal=workspace.cycles.flatMap(c=>c.objectives).find(o=>o.id===ROOT),edited='Template edit '+randomUUID().slice(0,8);
     await json(await admin.patch('/api/objectives/'+ROOT,{data:{title:edited,version:goal.version}}));await run('pnpm',['db:seed']);await stop(name);await start(url,origin.origin,name);assert.equal((await json(await admin.get('/api/workspace'))).cycles.flatMap(c=>c.objectives).find(o=>o.id===ROOT).title,edited);
