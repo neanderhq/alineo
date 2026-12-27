@@ -336,7 +336,7 @@
 @keyframes ui-loader-spin { to { transform: rotate(1turn); } }
 @keyframes ui-loader-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 /* The phone menu opens from the left; the shared drawer enters from the right. */
-@keyframes ui-drawer-start { from { translate: calc(-100% - 12px) 0; } }
+@keyframes ui-drawer-start-in { from { translate: calc(-100% - 12px) 0; } }
 @keyframes ui-drawer-start-out { to { translate: calc(-100% - 12px) 0; } }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -349,6 +349,6 @@
     background-size: 200% 100%;
     animation: ui-loader-shimmer 1.6s ease-in-out infinite;
   }
-  [data-motion="drawer"][data-from="start"] { animation-name: ui-drawer-start; }
+  [data-motion="drawer"][data-from="start"] { animation-name: ui-drawer-start-in; }
   [data-motion="drawer"][data-from="start"][data-state="closed"] { animation-name: ui-drawer-start-out; }
 }

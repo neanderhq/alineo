@@ -12,13 +12,14 @@
 /* Shorter than the 16px phone margin, so a slide never widens the page. */
 @keyframes ui-from-end { from { opacity: 0; transform: translateX(14px); } }
 @keyframes ui-from-start { from { opacity: 0; transform: translateX(-14px); } }
-@keyframes ui-fade { from { opacity: 0; } }
+/* Radix ends a closing animation early if its name contains the opening one, so each pair is -in and -out. */
+@keyframes ui-fade-in { from { opacity: 0; } }
 @keyframes ui-fade-out { to { opacity: 0; } }
-@keyframes ui-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+@keyframes ui-pop-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 @keyframes ui-pop-out { to { opacity: 0; transform: translateY(4px) scale(.98); } }
-@keyframes ui-dialog { from { opacity: 0; translate: 0 12px; scale: .98; } }
+@keyframes ui-dialog-in { from { opacity: 0; translate: 0 12px; scale: .98; } }
 @keyframes ui-dialog-out { to { opacity: 0; translate: 0 8px; scale: .98; } }
-@keyframes ui-drawer { from { translate: calc(100% + 12px) 0; } }
+@keyframes ui-drawer-in { from { translate: calc(100% + 12px) 0; } }
 @keyframes ui-drawer-out { to { translate: calc(100% + 12px) 0; } }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -28,18 +29,18 @@
   [data-page-enter] > :nth-child(n + 3) { animation-delay: 80ms; }
   [data-panel-enter] { animation: ui-from-end var(--motion-page) var(--motion-out) backwards; }
   [data-panel-enter="back"] { animation-name: ui-from-start; }
-  [data-content-enter] { animation: ui-fade var(--motion-page) var(--motion-out) backwards; }
+  [data-content-enter] { animation: ui-fade-in var(--motion-page) var(--motion-out) backwards; }
   /* A wait shorter than this never shows a loader. */
-  :is([data-app-loader], [data-page-loader]) { animation: ui-fade 160ms ease-out 140ms backwards; }
+  :is([data-app-loader], [data-page-loader]) { animation: ui-fade-in 160ms ease-out 140ms backwards; }
 
   [data-slide-ready] > [data-slide-mark] { transition: transform var(--motion-page) var(--motion-out), width var(--motion-page) var(--motion-out), height var(--motion-page) var(--motion-out); }
 
   /* Overlays: put data-motion on the element that carries data-state. An app that keeps its own
      overlay motion uses another attribute, so two exits never compete. */
-  [data-motion="overlay"] { animation: ui-fade 200ms ease-out; }
-  [data-motion="popup"] { animation: ui-pop var(--motion-quick) var(--motion-out); }
-  [data-motion="dialog"] { animation: ui-dialog 220ms var(--motion-out); }
-  [data-motion="drawer"] { animation: ui-drawer var(--motion-panel) var(--motion-out); }
+  [data-motion="overlay"] { animation: ui-fade-in 200ms ease-out; }
+  [data-motion="popup"] { animation: ui-pop-in var(--motion-quick) var(--motion-out); }
+  [data-motion="dialog"] { animation: ui-dialog-in 220ms var(--motion-out); }
+  [data-motion="drawer"] { animation: ui-drawer-in var(--motion-panel) var(--motion-out); }
   [data-motion][data-state="closed"] { animation: ui-fade-out 200ms ease-in forwards; }
   [data-motion="popup"][data-state="closed"] { animation: ui-pop-out 100ms var(--motion-in) forwards; }
   [data-motion="dialog"][data-state="closed"] { animation: ui-dialog-out 160ms var(--motion-in) forwards; }
