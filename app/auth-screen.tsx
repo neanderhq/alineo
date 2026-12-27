@@ -1,11 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import Image from "next/image";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { useRef, useState } from "react";
+import { AuthFrame } from "@/components/auth/auth-frame";
+import { PasswordField } from "@/components/auth/password-field";
+import { requestJson } from "@/lib/api-request";
 
 type Mode = "login" | "signup";
 
@@ -17,27 +15,25 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
   const [message, setMessage] = useState<string | null>(initialNotice);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [emailNeeded, setEmailNeeded] = useState(false);
+  const emailInput = useRef<HTMLInputElement>(null);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
+    setEmailNeeded(false);
     setError(null);
     setMessage(null);
     try {
       const endpoint = mode === "login" ? "/api/auth/sign-in/email" : "/api/auth/sign-up/email";
       const body = mode === "login" ? { email, password } : { name, email, password };
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message ?? data.error ?? "Could not sign you in.");
+      const { ok, status, data } = await requestJson(endpoint, "POST", body);
+      if (!ok) throw new Error(String(data.message ?? data.error ?? "Could not sign you in."));
 
-      if (response.status === 202) {
+      if (status === 202) {
         setMode("login");
         setPassword("");
-        setMessage(data.message);
+        setMessage(data.message as string);
         return;
       }
 
@@ -50,18 +46,19 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
   }
 
   async function requestRecovery() {
+    setMessage(null);
+    if (!emailInput.current?.checkValidity()) {
+      setEmailNeeded(true);
+      setError(email ? "Enter a valid email address, then choose Forgot password again." : "Enter your email address, then choose Forgot password again.");
+      emailInput.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
-    setMessage(null);
     try {
-      const response = await fetch("/api/recovery-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Could not create a reset link.");
-      setMessage(data.message);
+      const { ok, data } = await requestJson("/api/recovery-link", "POST", { email });
+      if (!ok) throw new Error(data.error ?? "Could not create a reset link.");
+      setMessage(data.message as string);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create a reset link.");
     } finally {
@@ -72,76 +69,67 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
   function switchMode(nextMode: string) {
     if (nextMode === "login" || nextMode === "signup") {
       setMode(nextMode);
+      setEmailNeeded(false);
       setError(null);
       setMessage(null);
-      }
+    }
   }
-
 
   const isLogin = mode === "login";
 
   return (
-    <main className="auth-page">
-      <div className="auth-layout">
-        <div className="auth-brand">
-          <Image src="/product-mark.svg" alt="" aria-hidden="true" width={44} height={44} priority />
-          <span>Neander Goals & OKRs</span>
-        </div>
-        <section className="auth-card" aria-labelledby="auth-title">
-          <h1 id="auth-title">{isLogin ? "Welcome back" : "Create your account"}</h1>
-          <p className="auth-description">
-            {isLogin ? "Sign in to your OKR workspace." : "Verify your work email to create or join a workspace."}
-          </p>
-          <form className="auth-form" onSubmit={submit}>
-            {!isLogin && (
-              <Field>
-                <FieldLabel htmlFor="name">Full name</FieldLabel>
-                <Input id="name" required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
-              </Field>
-            )}
-            <Field>
-              <FieldLabel htmlFor="email">{isLogin ? "Email address" : "Work email"}</FieldLabel>
-              <Input id="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
-            </Field>
-            <Field>
-              <div className="auth-label-row">
-                <FieldLabel htmlFor="password">Password</FieldLabel>
-                {isLogin && (
-                  <button type="button" onClick={requestRecovery} disabled={busy || !email} className="auth-link">
-                    Forgot password?
-                  </button>
-                )}
-              </div>
-              <Input
-                id="password"
-                type="password"
-                required
-                minLength={isLogin ? undefined : 8}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete={isLogin ? "current-password" : "new-password"}
-                aria-describedby={isLogin ? undefined : "password-hint"}
-              />
-              {!isLogin && <p id="password-hint" className="auth-hint">Use at least 8 characters.</p>}
-            </Field>
-            {(error || message) && (
-              <Alert variant={error ? "destructive" : "default"}>
-                <AlertTitle className="text-xs font-semibold">{error ? "Please try again" : "Notice"}</AlertTitle>
-                <AlertDescription>{error ?? message}</AlertDescription>
-              </Alert>
-            )}
-            <Button type="submit" size="lg" disabled={busy} className="auth-submit">
-              {busy ? (isLogin ? "Signing in…" : "Creating account…") : isLogin ? "Sign in" : "Create account"}
-            </Button>
-          </form>
-          <div className="auth-secondary">
-            <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={() => switchMode(isLogin ? "signup" : "login")}>
-              {isLogin ? "Create an account" : "Back to sign in"}
-            </Button>
+    <AuthFrame
+      title={isLogin ? "Welcome back" : "Create your account"}
+      description={isLogin ? "Sign in to your OKR workspace." : "Verify your work email to create or join a workspace."}
+      options={
+        <button type="button" data-action="secondary" disabled={busy} onClick={() => switchMode(isLogin ? "signup" : "login")}>
+          {isLogin ? "Create an account" : "Back to sign in"}
+        </button>
+      }
+    >
+      <form method="post" data-auth-form="" onSubmit={submit}>
+        {!isLogin && (
+          <div data-auth-field="">
+            <label htmlFor="name">Full name</label>
+            <input id="name" required readOnly={busy} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
           </div>
-        </section>
-        <p className="auth-footer">Goals, key results and check-ins in one place.</p>
-      </div>
-    </main>
+        )}
+        <div data-auth-field="">
+          <label htmlFor="email">Email address</label>
+          <input
+            ref={emailInput}
+            id="email"
+            type="email"
+            required
+            readOnly={busy}
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (emailNeeded) { setEmailNeeded(false); setError(null); }
+            }}
+            autoComplete="email"
+            aria-invalid={emailNeeded || undefined}
+            aria-describedby={emailNeeded ? "auth-message" : undefined}
+          />
+        </div>
+        <PasswordField
+          key={mode}
+          readOnly={busy}
+          minLength={isLogin ? undefined : 8}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete={isLogin ? "current-password" : "new-password"}
+          aria-describedby={isLogin ? undefined : "password-hint"}
+        >
+          {isLogin && <button type="button" data-auth-link="" disabled={busy} onClick={requestRecovery}>Forgot password?</button>}
+          {!isLogin && <p id="password-hint" data-auth-hint="">Use at least 8 characters.</p>}
+        </PasswordField>
+        {error && <p id="auth-message" data-auth-message="error" role="alert">{error}</p>}
+        {!error && message && <p data-auth-message="notice" role="status">{message}</p>}
+        <button type="submit" data-action="primary" disabled={busy} aria-busy={busy}>
+          {busy ? (isLogin ? "Signing in…" : "Creating account…") : isLogin ? "Sign in" : "Create account"}
+        </button>
+      </form>
+    </AuthFrame>
   );
 }

@@ -88,7 +88,7 @@ async function verifyGoalConflict({ page, origin, admin, workspace, cycle }) {
   await page.goto(origin + '/dashboard/goals?goal=' + objective.id);
   const goalEditor = page.getByRole('dialog', { name: 'Edit goal' });
   const description = goalEditor.getByLabel('Description', { exact: true });
-  const due = goalEditor.getByLabel('Due date', { exact: true });
+  const due = goalEditor.getByRole('button', { name: /^Due date:/ });
   const draftDescription = 'The editor must retain this unsaved planning detail.';
   await description.fill(draftDescription);
   await goalEditor.getByRole('button', { name: /Privacy/ }).click();
@@ -114,7 +114,8 @@ async function verifyGoalConflict({ page, origin, admin, workspace, cycle }) {
   assert.equal((await conflict).status(), 409);
   await goalEditor.getByRole('alert').getByText('Someone else changed this goal. Your edits are still here. Review the updated fields and save again.').waitFor();
   assert.equal(await description.inputValue(), draftDescription);
-  assert.equal(await due.inputValue(), newDate);
+  const shown = new Date(newDate + 'T00:00:00Z').toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+  assert.equal(await due.innerText(), shown);
   const accessFor = (person) => goalEditor.getByRole('combobox', { name: 'Access level for ' + person.name, exact: true });
   assert.equal(await accessFor(editorUser).innerText(), 'Editor');
   assert.equal(await accessFor(viewerUser).innerText(), 'Viewer');
@@ -135,6 +136,44 @@ async function verifyGoalConflict({ page, origin, admin, workspace, cycle }) {
     new Map(stored.access.map(({ userId, permission }) => [userId, permission])),
     new Map([[editorUser.id, 'editor'], [viewerUser.id, 'viewer']]),
   );
+}
+
+// A shown value is edited in a dialog. Closing it keeps the draft, and saving returns focus to its button.
+async function verifyReflectionDialog({ page, origin, admin, cycle }) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + '/dashboard/cycles');
+  await page.getByRole('heading', { name: 'Cycles', exact: true }).waitFor();
+  const place = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ visible: true });
+  assert.match(await place.innerText(), /Cycles$/, 'A phone also shows where the page sits');
+  assert.equal(await place.getByRole('link').getAttribute('href'), '/dashboard', 'The workspace in the breadcrumb is a link');
+
+  await page.getByRole('combobox', { name: 'Cycle', exact: true }).click();
+  await page.getByRole('option', { name: cycle.name + ' (open)', exact: true }).click();
+  const edit = page.getByRole('button', { name: /^(Write|Edit) reflection$/ });
+  const dialog = page.getByRole('dialog', { name: 'Final reflection' });
+  const field = dialog.getByLabel('Final reflection', { exact: true });
+  const text = 'Reflection ' + randomUUID().slice(0, 8);
+  await edit.press('Enter');
+  await field.fill(text);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await expectFocus(page, edit);
+  await edit.press('Enter');
+  assert.equal(await field.inputValue(), text, 'Closing the dialog keeps the draft');
+  // Layout sizes, so the opening animation's scale does not change them.
+  const buttons = await dialog.locator('[data-slot="dialog-footer"] button').evaluateAll(all =>
+    all.map(button => ({ name: button.innerText, top: button.offsetTop, height: button.offsetHeight })));
+  assert.deepEqual(buttons.map(button => button.name), ['Cancel', 'Save reflection']);
+  assert.equal(buttons[0].top, buttons[1].top, 'Dialog buttons share one row on a phone');
+  assert.ok(buttons.every(button => button.height >= 44), 'Dialog buttons are 44px tall on a phone');
+  await dialog.getByRole('button', { name: 'Save reflection', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await expectFocus(page, edit);
+  await page.getByText(text, { exact: true }).waitFor();
+  const saved = (await (await admin.get('/api/workspace')).json()).cycles.find(item => item.id === cycle.id);
+  assert.equal(saved.finalReflection, text);
+  assert.equal(saved.status, 'open', 'Saving the reflection does not close the cycle');
+  console.log('PASS: the final reflection is edited in a dialog that keeps drafts and returns focus.');
 }
 
 export async function verifyCoreQuality({ page, origin, admin, member, workspace }) {
@@ -224,4 +263,5 @@ export async function verifyCoreQuality({ page, origin, admin, member, workspace
   await verifyGoalConflict({ page, origin, admin, workspace, cycle });
   await verifyImportGroups({ admin, member, cycle, otherCycle });
   console.log('PASS: role-scoped CSV access and preview, goal and check-in keyboard focus, 375px layouts, and goal conflict recovery with concurrent ACLs.');
+  await verifyReflectionDialog({ page, origin, admin, cycle });
 }

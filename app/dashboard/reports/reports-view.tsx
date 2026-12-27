@@ -9,10 +9,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Search, SlidersHorizontal } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CountBadge } from "@/components/okr/count-badge";
+import { CardsLoading } from "@/components/okr/page-loading";
 import { useWorkspace } from "@/components/okr/workspace-context";
 
 import { reportFilterDefaults, type ReportFilters } from "@/lib/report-filters";
 import { SavedReportViews } from "./saved-report-views";
+import { formatDate } from "@/lib/dates";
 
 interface ReportData {
   cycle: { id: string; name: string; finalReflection: string } | null;
@@ -28,11 +31,13 @@ interface ReportData {
 
 export function ReportsView() {
   const { workspace } = useWorkspace();
-  return workspace ? <WorkspaceReports key={workspace.company.id} cycles={workspace.cycles} /> : null;
+  return workspace ? <WorkspaceReports key={workspace.company.id} company={workspace.company.id} cycles={workspace.cycles} /> : null;
 }
 
-function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof useWorkspace>["workspace"]>["cycles"] }) {
-  const [loaded, setLoaded] = useState<{ query: string; report: ReportData } | null>(null);
+function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNullable<ReturnType<typeof useWorkspace>["workspace"]>["cycles"] }) {
+  // The report opens on its default filters, so that is the one worth keeping.
+  const { pageData } = useWorkspace();
+  const [loaded, setLoaded] = useState(() => (pageData.get(`report:${company}`) ?? null) as { query: string; report: ReportData } | null);
   const [loadError, setLoadError] = useState<{ query: string; message: string } | null>(null);
   const [filters, setFilters] = useState(reportFilterDefaults);
   const { view, status, confidence, q, overdueOnly, staleOnly, includeArchived, cycleId } = filters;
@@ -43,6 +48,8 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
     ...filters, status: status === "all" ? "" : status, confidence: confidence === "all" ? "" : confidence,
     cycleId: cycleId === "all" ? "" : cycleId, report: "true", page: String(page), pageSize: "50",
   }).toString();
+  const [defaultQuery] = useState(query);
+  const [waited] = useState(!loaded);
 
   function apply(next: ReportFilters) {
     setPage(1);
@@ -60,7 +67,9 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
       const value = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok) {
-        setLoaded({ query, report: value });
+        const next = { query, report: value };
+        if (query === defaultQuery) pageData.set(`report:${company}`, next);
+        setLoaded(next);
         setLoadError(null);
       } else {
         setLoadError({ query, message: value.error ?? "Could not load the report." });
@@ -69,11 +78,13 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
       if (!controller.signal.aborted) setLoadError({ query, message: "Could not load the report. Try again." });
     });
     return () => controller.abort();
-  }, [query, periodAvailable]);
+  }, [query, periodAvailable, defaultQuery, company, pageData]);
 
   const error = !periodAvailable ? "This period is unavailable. Choose another report cycle." :
     loadError?.query === query ? loadError.message : null;
-  const data = !error && loaded?.query === query ? loaded.report : null;
+  // A new filter keeps the last report in place until its own arrives.
+  const data = !error && loaded ? loaded.report : null;
+  const refreshing = Boolean(data) && loaded?.query !== query;
   const activeFilters = (["view", "status", "confidence", "overdueOnly", "staleOnly", "includeArchived"] as const).filter((key) => filters[key] !== reportFilterDefaults[key]).length;
 
   return (
@@ -81,7 +92,10 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl">Reports</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Progress, confidence and check-in trends, calculated only from goals you can see.</p>
+          <div className="mt-1 grid text-sm text-muted-foreground *:transition-opacity *:duration-150 *:[grid-area:1/1]">
+            <p className={refreshing ? "opacity-0 delay-150" : undefined}>Progress, confidence and check-in trends, calculated only from goals you can see.</p>
+            <p role="status" className={refreshing ? "delay-150" : "opacity-0"}>{refreshing && "Updating the figures for your new filters…"}</p>
+          </div>
         </div>
         {data && <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline"><a href={`/api/exports/okrs?${query}`}>Export OKRs</a></Button>
@@ -103,7 +117,7 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
         </div>
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline"><SlidersHorizontal aria-hidden="true" />Filters{activeFilters > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] text-primary-foreground">{activeFilters}</span>}</Button>
+            <Button variant="outline" aria-label={activeFilters ? `Filters, ${activeFilters}` : undefined}><SlidersHorizontal aria-hidden="true" /><span className="inline-flex items-center">Filters{activeFilters > 0 && <CountBadge value={activeFilters} />}</span></Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-[min(480px,calc(100vw-32px))] p-0">
             <div className="grid gap-3 p-4 sm:grid-cols-2">
@@ -135,8 +149,8 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
       </div>
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {!data && !error && <p role="status" className="text-sm text-muted-foreground">Loading report…</p>}
-      {data && <>
+      {!data && !error && <CardsLoading label="Loading report" />}
+      {data && <div data-content-enter={waited ? "" : undefined} aria-busy={refreshing} className="space-y-6 transition-opacity duration-150 aria-busy:opacity-50 aria-busy:delay-150">
       {(["company", "team", "owner", "cycle"] as const).map((kind) => (
         <Card key={kind} className="min-w-0 shadow-none">
           <CardHeader><CardTitle className="first-letter:uppercase">{kind} rollups</CardTitle></CardHeader>
@@ -153,11 +167,11 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="shadow-none"><CardHeader><CardTitle>Overdue goals</CardTitle></CardHeader><CardContent className="text-sm">
-          {data.overdueGoals.map((goal) => <p key={goal.id}>{goal.title} · {goal.dueDate} · {goal.ownerName ?? "No owner"}</p>)}
+          {data.overdueGoals.map((goal) => <p key={goal.id}>{goal.title} · {formatDate(goal.dueDate)} · {goal.ownerName ?? "No owner"}</p>)}
           {!data.overdueGoals.length && <p className="text-muted-foreground">None</p>}
         </CardContent></Card>
         <Card className="shadow-none"><CardHeader><CardTitle>Stale check-ins</CardTitle></CardHeader><CardContent className="text-sm">
-          {data.staleKeyResults.map((result) => <p key={result.id}>{result.objectiveTitle} · {result.title} · {result.lastEffectiveDate ?? result.lastCheckInAt ?? "never"}</p>)}
+          {data.staleKeyResults.map((result) => <p key={result.id}>{result.objectiveTitle} · {result.title} · {result.lastEffectiveDate || result.lastCheckInAt ? formatDate(result.lastEffectiveDate ?? result.lastCheckInAt) : "never"}</p>)}
           {!data.staleKeyResults.length && <p className="text-muted-foreground">None</p>}
         </CardContent></Card>
       </div>
@@ -165,7 +179,7 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
       <Card className="shadow-none"><CardHeader><CardTitle>Weekly check-in trend</CardTitle><CardDescription>Average progress and check-in volume.</CardDescription></CardHeader>
         <CardContent className="space-y-2 text-sm">
           {data.checkInTrend.map((week) => (
-            <div key={week.weekOf} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><Badge variant="secondary">{week.weekOf}</Badge>
+            <div key={week.weekOf} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><Badge variant="secondary">{formatDate(week.weekOf)}</Badge>
               <div className="h-2 rounded bg-muted" aria-hidden="true"><div className="h-full rounded bg-primary" style={{ width: `${week.averageProgress}%` }} /></div>
               <span>{week.averageProgress}% · {week.checkInCount} entries</span></div>
           ))}
@@ -188,9 +202,9 @@ function WorkspaceReports({ cycles }: { cycles: NonNullable<ReturnType<typeof us
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.totalGoals} goals</p>
         <div className="flex gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</Button>
-          <Button variant="outline" disabled={!data.pagination.hasNextPage} onClick={() => setPage((value) => value + 1)}>Next</Button></div>
+          <Button variant="outline" disabled={refreshing || !data.pagination.hasNextPage} onClick={() => setPage((value) => value + 1)}>Next</Button></div>
       </div>
-      </>}
+      </div>}
     </div>
   );
 }

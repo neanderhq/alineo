@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { formatDateTime } from "@/lib/dates";
 
 export default function ActivityPage() {
   const { workspace } = useWorkspace();
@@ -36,7 +37,7 @@ export default function ActivityPage() {
                 <TableRow key={entry.id}>
                   <TableCell><Badge variant="secondary">{humanize(entry.action)}</Badge></TableCell>
                   <TableCell>{entry.reason}</TableCell>
-                  <TableCell className="tabular-nums">{new Date(entry.createdAt).toLocaleString()}</TableCell>
+                  <TableCell className="tabular-nums">{formatDateTime(entry.createdAt)}</TableCell>
                 </TableRow>
               ))}
               {!workspace.audit.length && (

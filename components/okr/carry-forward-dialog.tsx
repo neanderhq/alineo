@@ -4,13 +4,15 @@ import { useMemo, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Objective } from "@/app/types";
-import { apiRequest, statusLabels } from "./goal-utils";
+import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
+import { statusLabels } from "./goal-utils";
+import { useMounted } from "./use-mounted";
 import { useWorkspace } from "./workspace-context";
 
 type BaselineMode = "keep" | "current_as_baseline";
@@ -21,7 +23,7 @@ function isUnfinished(objective: Objective) {
   return objective.progress === null || Number(objective.progress) < 100;
 }
 
-export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSourceId: string; onClose: () => void }) {
+export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: boolean; defaultSourceId: string; onClose: () => void }) {
   const { workspace, loadWorkspace, setFeedback, setSelectedCycleId } = useWorkspace();
   const cycles = workspace?.cycles ?? [];
   const [sourceId, setSourceId] = useState(defaultSourceId || cycles[0]?.id || "");
@@ -30,6 +32,7 @@ export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSource
   const [baselineMode, setBaselineMode] = useState<BaselineMode>("keep");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const mounted = useMounted();
 
   const source = cycles.find((cycle) => cycle.id === sourceId);
   const targets = cycles.filter((cycle) => cycle.id !== sourceId && cycle.status !== "closed");
@@ -53,6 +56,7 @@ export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSource
 
   async function carryForward(event: React.FormEvent) {
     event.preventDefault();
+    if (!open || saving) return;
     setError(null);
     if (!targetId) return setError("Choose a draft or open cycle to carry goals into.");
     if (!selected.size) return setError("Select at least one goal to carry forward.");
@@ -64,14 +68,15 @@ export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSource
         baselineMode,
       });
       if (!result.ok) {
+        if (!result.status) void loadWorkspace();
         setError(result.data.error ?? "Goals could not be carried forward.");
         return;
       }
-      await loadWorkspace();
-      setSelectedCycleId(targetId);
+      const refreshed = await loadWorkspace();
+      if (mounted.current) setSelectedCycleId(targetId);
       const carried = Number(result.data.carried ?? selected.size);
       const keyResults = Number(result.data.keyResults ?? 0);
-      setFeedback({ tone: "success", message: `Carried forward ${carried} goal${carried === 1 ? "" : "s"} and ${keyResults} key result${keyResults === 1 ? "" : "s"}.` });
+      setFeedback({ tone: "success", message: savedMessage(`Carried forward ${carried} goal${carried === 1 ? "" : "s"} and ${keyResults} key result${keyResults === 1 ? "" : "s"}.`, refreshed) });
       onClose();
     } finally {
       setSaving(false);
@@ -79,7 +84,7 @@ export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSource
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} unsaved={Boolean(targetId || selected.size) || baselineMode !== "keep"} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Carry forward goals</DialogTitle>
@@ -109,7 +114,7 @@ export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSource
 
           <fieldset className="space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <legend className="text-sm font-medium">Unfinished goals ({selected.size} of {unfinished.length} selected)</legend>
+              <legend className="text-sm font-medium">Unfinished goals <span className="ml-1 font-normal text-muted-foreground">{selected.size} of {unfinished.length} selected</span></legend>
               <Button
                 type="button"
                 variant="link"
@@ -165,12 +170,12 @@ export function CarryForwardDialog({ defaultSourceId, onClose }: { defaultSource
 
           {error && (
             <Alert variant="destructive" role="alert">
-              <AlertTitle>Goals not carried forward</AlertTitle>
+              <AlertTitle>{errorTitle(error, "Goals not carried forward")}</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={saving || !targetId || !selected.size}>
               {saving ? "Carrying forward…" : selected.size ? `Carry forward ${selected.size} goal${selected.size === 1 ? "" : "s"}` : "Carry forward"}
             </Button>

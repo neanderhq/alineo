@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import type { Confidence, Cycle, KeyResult } from "@/app/types";
+import { useLast } from "@/components/motion/motion";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MAX_BATCH_RESULTS, checkInConfidenceLabels, type BatchPreviewRow, type BatchRowIssue } from "@/lib/check-in-batch";
+import { apiRequest, savedMessage } from "@/lib/api-request";
+import { formatDate } from "@/lib/dates";
+import { useLeaveGuard } from "@/lib/leave-guard";
+import { DateField } from "@/components/okr/date-field";
 
 type Draft = { value: string; confidence: Confidence; version: number };
 type Submission = {
@@ -41,6 +46,7 @@ function BatchCheckIns() {
   const [effectiveDate, setEffectiveDate] = useState(() => initialDate(startingCycle));
   const [draft, setDraft] = useState<Record<string, Draft>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
+  const shownPreview = useLast(preview);
   const [busy, setBusy] = useState(false);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState("");
@@ -49,13 +55,14 @@ function BatchCheckIns() {
   const [status, setStatus] = useState("");
   const previewButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
-  const dateInput = useRef<HTMLInputElement>(null);
+  const dateInput = useRef<HTMLButtonElement>(null);
   const feedback = useRef<HTMLParagraphElement>(null);
   const groups = cycle?.objectives.filter(goal => goal.status === "active" && !goal.archivedAt)
     .map(goal => ({ id: goal.id, title: goal.title, results: goal.keyResults.filter(result => result.canCheckIn) }))
     .filter(goal => goal.results.length) ?? [];
   const currentResults = new Map(groups.flatMap(goal => goal.results.map(result => [result.id, result] as const)));
   const selectedIds = Object.keys(draft);
+  useLeaveGuard(busy, selectedIds.length > 0);
   const unavailable = selectedIds.filter(id => !currentResults.has(id));
 
   function clearFeedback() {
@@ -102,30 +109,17 @@ function BatchCheckIns() {
     };
     setBusy(true);
     try {
-      const response = await fetch("/api/check-in-batches", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...submission, action: "preview" }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error ?? "Could not preview the batch.");
-        setIssues(data.rows ?? []);
-        if ([403, 404, 409].includes(response.status)) await refreshDraft();
+      const { ok, status, data } = await apiRequest("/api/check-in-batches", "POST", { ...submission, action: "preview" });
+      if (!ok) {
+        setError(status ? data.error ?? "Could not preview the batch." : "Could not preview the batch. Try again.");
+        setIssues(data.rows as BatchRowIssue[] ?? []);
+        if ([403, 404, 409].includes(status) && !await loadWorkspace()) setError("Could not refresh the results. Try previewing again to reconnect.");
         return;
       }
       setPaused(false);
-      setPreview({ submission, rows: data.rows, requestId: crypto.randomUUID() });
-    } catch {
-      setError("Could not preview the batch. Try again.");
+      setPreview({ submission, rows: data.rows as BatchPreviewRow[], requestId: crypto.randomUUID() });
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function refreshDraft() {
-    try {
-      await loadWorkspace();
-    } catch {
-      setError("Could not refresh the results. Try previewing again to reconnect.");
     }
   }
 
@@ -134,29 +128,24 @@ function BatchCheckIns() {
     setBusy(true);
     setRetryError("");
     try {
-      const response = await fetch("/api/check-in-batches", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...preview.submission, action: "commit", requestId: preview.requestId }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        if (response.status >= 500) {
+      const { ok, status, data } = await apiRequest("/api/check-in-batches", "POST", { ...preview.submission, action: "commit", requestId: preview.requestId });
+      if (!ok) {
+        if (!status || status >= 500) {
           setRetryError("Could not confirm the result. Retry this same submission.");
           return;
         }
         setError(data.error ?? "Could not confirm the batch. Preview the draft again.");
-        setIssues(data.rows ?? []);
+        setIssues(data.rows as BatchRowIssue[] ?? []);
         setPreview(null);
-        await refreshDraft();
+        if (!await loadWorkspace()) setError("Could not refresh the results. Try previewing again to reconnect.");
         return;
       }
+      const { count } = data.receipt as { count: number };
+      const saved = `Saved ${count} ${count === 1 ? "check-in" : "check-ins"}.`;
       setDraft({});
-      setStatus(`Saved ${data.receipt.count} ${data.receipt.count === 1 ? "check-in" : "check-ins"}.`);
+      setStatus(saved);
       setPreview(null);
-      await refreshDraft();
-    } catch {
-      setRetryError("Could not confirm the result. Retry this same submission.");
+      setStatus(savedMessage(saved, await loadWorkspace()));
     } finally {
       setBusy(false);
     }
@@ -206,8 +195,8 @@ function BatchCheckIns() {
         </div>
         <div className="min-w-0 space-y-2">
           <Label htmlFor="batch-date">Effective date</Label>
-          <Input id="batch-date" ref={dateInput} type="date" min={cycle?.startDate} max={cycle?.endDate}
-            disabled={editingLocked || !cycle} value={effectiveDate} onChange={event => { setEffectiveDate(event.target.value); clearFeedback(); }} />
+          <DateField id="batch-date" ref={dateInput} label="Effective date" required min={cycle?.startDate} max={cycle?.endDate}
+            disabled={editingLocked || !cycle} value={effectiveDate} onChange={day => { setEffectiveDate(day); clearFeedback(); }} />
         </div>
       </div>
       {needsReview && <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
@@ -238,7 +227,7 @@ function BatchCheckIns() {
                     Current {Number(result.current).toLocaleString()} · Target {Number(result.target).toLocaleString()} {result.unit}
                   </p>
                 </div>
-                {row && <div className="grid min-w-0 grid-cols-2 items-start gap-2">
+                {row && <div className="grid min-w-0 items-start gap-3 sm:grid-cols-2 sm:gap-2">
                   <div className="min-w-0 space-y-2">
                     <Label htmlFor={valueId}>Value<span className="sr-only"> for {result.title}</span></Label>
                     {result.metricType === "binary" ?
@@ -256,7 +245,7 @@ function BatchCheckIns() {
                       <SelectContent>{Object.entries(checkInConfidenceLabels).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
-                  {issue && <p id={issueId} role="alert" className="col-span-2 text-sm text-destructive">{issue.message}</p>}
+                  {issue && <p id={issueId} role="alert" className="text-sm text-destructive sm:col-span-2">{issue.message}</p>}
                 </div>}
               </li>;
             })}
@@ -271,7 +260,7 @@ function BatchCheckIns() {
       {error && <p role="alert" ref={feedback} tabIndex={-1} className="text-sm text-destructive">{error}</p>}
       {status && <p role="status" ref={feedback} tabIndex={-1} className="text-sm">{status}</p>}
     </form>}
-    <Dialog open={Boolean(preview) && !paused} onOpenChange={open => { if (!open) closePreview(); }}>
+    <Dialog busy={busy} open={Boolean(preview) && !paused} onOpenChange={open => { if (!open) closePreview(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto" showCloseButton={!busy}
         onCloseAutoFocus={event => {
           event.preventDefault();
@@ -279,10 +268,10 @@ function BatchCheckIns() {
         }}>
         <DialogHeader>
           <DialogTitle>Preview batch check-ins</DialogTitle>
-          <DialogDescription>Check the values for {preview?.submission.effectiveDate}. Confirm to post all {preview?.rows.length} together.</DialogDescription>
+          <DialogDescription>Check the values for {shownPreview && formatDate(shownPreview.submission.effectiveDate)}. Confirm to post all {shownPreview?.rows.length} together.</DialogDescription>
         </DialogHeader>
         <ul className="divide-y rounded-md border px-3">
-          {preview?.rows.map(row => <li className="min-w-0 py-3 text-sm" key={row.id}>
+          {shownPreview?.rows.map(row => <li className="min-w-0 py-3 text-sm" key={row.id}>
             <p className="break-words font-medium">{row.title}</p>
             <p>{row.value.toLocaleString()} · {row.progress}% progress · {checkInConfidenceLabels[row.confidence]}</p>
             <p className="text-muted-foreground">{row.wouldBeCurrent ? "Updates current value" : "History only"}</p>

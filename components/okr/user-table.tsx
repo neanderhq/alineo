@@ -11,6 +11,8 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CountBadge } from "@/components/okr/count-badge";
+import { RowsLoading } from "@/components/okr/page-loading";
 import { downloadCsv, filterUsers, splitName, usersCsv, type DirectoryMember, type UserSort } from "@/lib/people";
 
 export function UserTable<Member extends DirectoryMember>({ members, teams, currentUserId, isAdmin, busy, loading, onEdit, onDeactivate }: {
@@ -24,6 +26,7 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
   onDeactivate: (member: Member) => void;
 }) {
   const [filters, setFilters] = useState({ search: "", role: "all", status: "all", team: "all" });
+  const [waited] = useState(loading);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sort, setSort] = useState<UserSort>("email");
   const [descending, setDescending] = useState(false);
@@ -45,11 +48,11 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
           <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search users by name, email or ID" placeholder="Search users" className="pl-9" value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} />
         </div>
-        <Button variant="outline" aria-expanded={filtersOpen} aria-controls="user-filters" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal />Filters{filterCount > 0 && ` (${filterCount})`}</Button>
-        <Button variant="outline" disabled={!filtered.length} onClick={() => downloadCsv(selected.length ? "selected-users.csv" : "filtered-users.csv", usersCsv(selected.length ? selected : filtered))}><Download />Export {selected.length ? `selected (${selected.length})` : `filtered (${filtered.length})`}</Button>
+        <Button variant="outline" aria-expanded={filtersOpen} aria-controls="user-filters" aria-label={filterCount ? `Filters, ${filterCount}` : undefined} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal /><span className="inline-flex items-center">Filters{filterCount > 0 && <CountBadge value={filterCount} />}</span></Button>
+        <Button variant="outline" disabled={!filtered.length} aria-label={loading ? undefined : selected.length ? `Export selected, ${selected.length}` : `Export filtered, ${filtered.length}`} onClick={() => downloadCsv(selected.length ? "selected-users.csv" : "filtered-users.csv", usersCsv(selected.length ? selected : filtered))}><Download /><span className="inline-flex items-center">{selected.length ? "Export selected" : "Export filtered"}{!loading && <CountBadge value={selected.length || filtered.length} />}</span></Button>
       </div>
-      {filtersOpen && (
-        <div id="user-filters" className="grid gap-4 border-y bg-background p-5 sm:grid-cols-3 sm:p-6">
+      <div id="user-filters" data-disclosure={filtersOpen ? "open" : "closed"} inert={!filtersOpen}><div>
+        <div className="grid gap-4 border-y bg-background p-5 sm:grid-cols-3 sm:p-6">
           {([
             ["role", "Role", [["all", "All roles"], ["admin", "Admin"], ["manager", "Manager"], ["member", "Member"]]],
             ["status", "Status", [["all", "All statuses"], ["active", "Active"], ["inactive", "Inactive"]]],
@@ -63,9 +66,10 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
             </Field>
           ))}
         </div>
-      )}
+      </div></div>
+      {loading ? <div className="border-t p-4"><RowsLoading label="Loading users" /></div> : <div data-content-enter={waited ? "" : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-sm text-muted-foreground" role="status">
-        <span>{loading ? "Loading users…" : `${filtered.length} ${filtered.length === 1 ? "user" : "users"} · ${selected.length} selected`}</span>
+        <span>{`${filtered.length} ${filtered.length === 1 ? "user" : "users"} · ${selected.length} selected`}</span>
         {selection.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelection([])}>Clear selection</Button>}
         <span className="text-xs">Export includes {selected.length ? "selected users only" : "all filtered users"}. Changing filters clears selection.</span>
       </div>
@@ -97,9 +101,10 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
               </TableCell>}
             </TableRow>
           ))}
-          {!filtered.length && <TableRow><TableCell colSpan={isAdmin ? 5 : 4} className="h-40 text-center text-muted-foreground">{loading ? "Loading users…" : members.length ? "No users match your search or filters." : "No users available. Check any loading error above."}</TableCell></TableRow>}
+          {!filtered.length && <TableRow><TableCell colSpan={isAdmin ? 5 : 4} className="h-40 text-center text-muted-foreground">{members.length ? "No users match your search or filters." : "No users available. Check any loading error above."}</TableCell></TableRow>}
         </TableBody>
       </Table>
+      </div>}
     </div>
   );
 }

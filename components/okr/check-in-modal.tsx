@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { CheckInEntry, Confidence, Cycle, KeyResult } from "@/app/types";
-import { apiRequest, formatDate } from "./goal-utils";
+import { apiRequest, errorTitle } from "@/lib/api-request";
+import { DateField } from "./date-field";
+import { formatDate } from "@/lib/dates";
 
 export const confidenceLabels: Record<Confidence, string> = {
   on_track: "On track",
@@ -35,6 +37,7 @@ function defaultEffectiveDate(cycle: Pick<Cycle, "startDate" | "endDate">) {
 }
 
 export function CheckInModal({
+  open,
   keyResult,
   cycle,
   correcting,
@@ -43,6 +46,7 @@ export function CheckInModal({
   onSaved,
   onConflict,
 }: {
+  open: boolean;
   keyResult: KeyResult;
   cycle: Pick<Cycle, "startDate" | "endDate">;
   /** Ledger entry this check-in corrects; its values prefill the form. */
@@ -51,8 +55,8 @@ export function CheckInModal({
   returnFocus?: HTMLElement | null;
   /** Reload data and announce success; the dialog closes afterwards. */
   onSaved: (message: string) => Promise<void> | void;
-  /** Reload data after a 409 so the next attempt uses the latest version. */
-  onConflict: () => Promise<void> | void;
+  /** Reload data after a 409 or no answer, so the next attempt uses the latest version. */
+  onConflict: () => Promise<unknown>;
 }) {
   const binary = keyResult.metricType === "binary";
   const [value, setValue] = useState(String(Number(correcting?.value ?? keyResult.current)));
@@ -62,17 +66,26 @@ export function CheckInModal({
   const [blockers, setBlockers] = useState(correcting?.blockers ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const entries = JSON.stringify([value, effectiveDate, confidence, note, blockers]);
+  const [started] = useState(entries);
+  // A refresh must not renew the version on its own: after an unanswered save, the old one is what stops a second copy.
+  const [version, setVersion] = useState(keyResult.version);
+  const [conflict, setConflict] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
+  if (conflict && keyResult.version !== version) setVersion(keyResult.version);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (!open || saving) return;
     setError(null);
     const numeric = Number(value);
     if (value.trim() === "" || !Number.isFinite(numeric)) return setError("Enter the new value as a number.");
     if (!effectiveDate) return setError("Choose the date this value applies to.");
+    setConflict(false);
     setSaving(true);
     try {
       const result = await apiRequest(`/api/key-results/${keyResult.id}/check-ins`, "POST", {
-        version: keyResult.version,
+        version,
         value: numeric,
         effectiveDate,
         confidence,
@@ -82,10 +95,15 @@ export function CheckInModal({
       });
       if (!result.ok) {
         if (result.status === 409) {
-          setError(CONFLICT_MESSAGE);
+          setError(unanswered ? "This key result changed after your first try. That check-in may already be saved, so check its history before saving again." : CONFLICT_MESSAGE);
+          setConflict(true);
           await onConflict();
         } else {
           setError(result.data.error ?? "The check-in could not be saved.");
+          if (!result.status) {
+            setUnanswered(true);
+            void onConflict();
+          }
         }
         return;
       }
@@ -100,7 +118,7 @@ export function CheckInModal({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} unsaved={entries !== started} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           if (!returnFocus?.isConnected) return;
@@ -137,15 +155,7 @@ export function CheckInModal({
             </Field>
             <Field>
               <FieldLabel htmlFor="check-in-effective-date">Effective date</FieldLabel>
-              <Input
-                id="check-in-effective-date"
-                type="date"
-                required
-                min={cycle.startDate}
-                max={cycle.endDate}
-                value={effectiveDate}
-                onChange={(event) => setEffectiveDate(event.target.value)}
-              />
+              <DateField id="check-in-effective-date" label="Effective date" required min={cycle.startDate} max={cycle.endDate} value={effectiveDate} onChange={setEffectiveDate} />
             </Field>
           </div>
           <FieldDescription>An earlier date is kept in history but won't replace a newer check-in's value.</FieldDescription>
@@ -175,12 +185,12 @@ export function CheckInModal({
           </Field>
           {error && (
             <Alert variant="destructive" role="alert">
-              <AlertTitle>Check-in not saved</AlertTitle>
+              <AlertTitle>{errorTitle(error, "Check-in not saved")}</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={saving}>{saving ? "Saving…" : correcting ? "Save correction" : "Save check-in"}</Button>
           </DialogFooter>
         </form>

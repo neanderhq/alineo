@@ -1,21 +1,22 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
   CalendarRange,
-  ChevronsLeft,
-  ChevronsRight,
-  ChevronsUpDown,
+  ChevronDown,
+  ChevronRight,
   History,
   Home,
   LogOut,
   ListChecks,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Sun,
   Target,
   TrendingUp,
@@ -23,12 +24,15 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { avatarColor, initials } from "@/lib/avatar";
 import { NotificationBell } from "@/components/okr/notification-bell";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { PageEnter, SlideMark } from "@/components/motion/motion";
+import { PageLoading } from "@/components/okr/page-loading";
 import { cn } from "@/lib/utils";
 import type { Workspace } from "@/app/types";
 import { WorkspaceSwitcher } from "@/components/okr/workspace-switcher";
@@ -54,16 +58,16 @@ const navItems: NavItem[] = [
 
 const SIDEBAR_KEY = "okr-sidebar-expanded";
 
-const extraLabels: Record<string, string> = {
-  "/dashboard/check-in-batch": "Batch check-ins",
-  "/dashboard/alignment": "Alignment",
-  "/dashboard/people": "Team",
-};
+type Crumb = { href: string; name: string };
 
-function pageLabel(pathname: string) {
-  if (extraLabels[pathname]) return extraLabels[pathname];
-  const match = [...navItems].reverse().find((item) => item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href));
-  return match?.label ?? "Home";
+/** The page's place in the workspace. A page opened from another page names that page too. */
+function trail(pathname: string, workspaceName: string): Crumb[] {
+  const root = { href: "/dashboard", name: workspaceName };
+  if (pathname === "/dashboard/check-in-batch") {
+    return [root, { href: "/dashboard/goals", name: "Goals" }, { href: pathname, name: "Batch check-ins" }];
+  }
+  const page = navItems.find((item) => item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href)) ?? navItems[0];
+  return [root, { href: page.href, name: page.label }];
 }
 
 function useTheme() {
@@ -78,23 +82,32 @@ function useTheme() {
   return { isDark, toggle };
 }
 
-function TopBar({ workspace }: { workspace: Workspace }) {
-  const pathname = usePathname();
+function Breadcrumbs({ crumbs, onNavigate, className }: { crumbs: Crumb[]; onNavigate: (href: string) => void; className?: string }) {
   return (
-    <header className="app-topbar sticky top-0 z-30 hidden h-14 items-center border-b bg-background/90 px-6 backdrop-blur md:flex">
-      <nav aria-label="Breadcrumb">
-        <ol className="flex items-center gap-2 text-sm">
-          <li className="text-muted-foreground">{workspace.company.name}</li>
-          <li aria-hidden="true" className="text-muted-foreground/60">/</li>
-          <li aria-current="page" className="font-medium text-foreground">{pageLabel(pathname)}</li>
-        </ol>
-      </nav>
-    </header>
+    <nav aria-label="Breadcrumb" className={cn("min-w-0", className)}>
+      <ol className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+        {crumbs.map(({ href, name }, index) => {
+          const current = index === crumbs.length - 1;
+          return (
+            <Fragment key={name}>
+              {index > 0 && <li role="presentation" aria-hidden="true"><ChevronRight className="size-3.5" /></li>}
+              <li className={current ? "shrink-0" : "min-w-0"}>
+                {current ? <span aria-current="page" className="text-foreground">{name}</span> : (
+                  <Link href={href} title={name} onNavigate={(event) => { event.preventDefault(); onNavigate(href); }} className="flex h-11 items-center transition-colors hover:text-foreground">
+                    <span className="truncate">{name}</span>
+                  </Link>
+                )}
+              </li>
+            </Fragment>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 
 const itemClass =
-  "flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring";
+  "w-full rounded-md text-left text-sidebar-foreground transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring";
 
 function SidebarTip({ show, label, children }: { show: boolean; label: string; children: React.ReactNode }) {
   return (
@@ -105,129 +118,141 @@ function SidebarTip({ show, label, children }: { show: boolean; label: string; c
   );
 }
 
-function NavList({ items, expanded, onNavigate }: {
+function NavList({ items, expanded, path, onNavigate }: {
   items: NavItem[];
   expanded: boolean;
-  onNavigate?: () => void;
+  path: string;
+  onNavigate: (href: string) => void;
 }) {
-  const pathname = usePathname();
   return (
-    <ul className="grid gap-1">
-      {items.map((item) => {
-        const Icon = item.icon;
-        const isActive = item.href === "/dashboard"
-          ? pathname === "/dashboard"
-          : pathname.startsWith(item.href);
-        return (
-          <li key={item.id}>
-            <SidebarTip show={!expanded} label={item.label}>
-              <Link
-                href={item.href}
-                onClick={onNavigate}
-                aria-label={item.label}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                  itemClass,
-                  !expanded && "justify-center px-0",
-                  isActive && "bg-brand-teal text-sidebar hover:bg-brand-teal hover:text-sidebar",
-                )}
-              >
-                <Icon className="size-5 shrink-0" aria-hidden="true" />
-                {expanded && <span className="truncate">{item.label}</span>}
-              </Link>
-            </SidebarTip>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function SidebarFooter({ workspace, expanded, onSignOut, onNavigate }: {
-  workspace: Workspace;
-  expanded: boolean;
-  onSignOut: () => void;
-  onNavigate?: () => void;
-}) {
-  const { isDark, toggle } = useTheme();
-  const profileLabel = `${workspace.user.name} · ${workspace.user.email} · ${workspace.company.role}`;
-  return (
-    <div className="grid gap-1 border-t border-sidebar-border pt-3">
-      <NotificationBell expanded={expanded} itemClass={itemClass} onNavigate={onNavigate} />
-      <DropdownMenu>
-        <SidebarTip show={!expanded} label={profileLabel}>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Account menu for ${workspace.user.name}`}
-              className={cn("flex w-full items-center gap-3 rounded-lg py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring", expanded ? "px-1.5" : "justify-center")}
-            >
-              <span className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(workspace.user.name)} aria-hidden="true">
-                {initials(workspace.user.name)}
-              </span>
-              {expanded && (
-                <>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-sidebar-foreground">{workspace.user.name}</span>
-                    <span className="block truncate text-xs capitalize text-sidebar-muted">{workspace.company.role} · {workspace.company.name}</span>
-                  </span>
-                  <ChevronsUpDown className="size-4 shrink-0 text-sidebar-muted" aria-hidden="true" />
-                </>
-              )}
-            </button>
-          </DropdownMenuTrigger>
-        </SidebarTip>
-        <DropdownMenuContent side={expanded ? "top" : "right"} align={expanded ? "start" : "end"} className="w-60">
-          <DropdownMenuLabel className="font-normal">
-            <span className="block truncate text-sm font-semibold">{workspace.user.name}</span>
-            <span className="block truncate text-xs text-muted-foreground">{workspace.user.email}</span>
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggle(); }}>
-            {isDark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-            {isDark ? "Light theme" : "Dark theme"}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => { onNavigate?.(); onSignOut(); }}>
-            <LogOut aria-hidden="true" /> Sign out
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <div data-slide-track="">
+      <SlideMark className="rounded-md bg-[var(--nav-active)]" />
+      <ul data-nav-group="">
+        {items.map((item) => {
+          const Icon = item.icon;
+          const isActive = item.href === "/dashboard"
+            ? path === "/dashboard"
+            : path.startsWith(item.href) || (item.id === "goals" && path === "/dashboard/check-in-batch");
+          return (
+            <li key={item.id}>
+              <SidebarTip show={!expanded} label={item.label}>
+                <Link
+                  href={item.href}
+                  prefetch
+                  onNavigate={(event) => { event.preventDefault(); onNavigate(item.href); }}
+                  aria-label={item.label}
+                  aria-current={isActive ? "page" : undefined}
+                  data-ui="destination"
+                  className={itemClass}
+                >
+                  <Icon aria-hidden="true" />
+                  {expanded && <span data-nav-label="" className="truncate">{item.label}</span>}
+                </Link>
+              </SidebarTip>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
 
-function Logo() {
-  return <Image src="/product-mark.svg" alt="" aria-hidden="true" width={28} height={28} className="size-7 shrink-0" />;
+/** What belongs to the workspace rather than a page: which one is open, and what happened in it. */
+function SidebarFooter({ workspace, expanded, onNavigate }: { workspace: Workspace; expanded: boolean; onNavigate?: () => void }) {
+  return (
+    <div data-nav-group="" className="border-t border-sidebar-border p-2">
+      <WorkspaceSwitcher workspace={workspace} expanded={expanded} className={itemClass} />
+      <NotificationBell expanded={expanded} itemClass={itemClass} onNavigate={onNavigate} />
+    </div>
+  );
+}
+
+function AccountMenu({ workspace, onSignOut }: { workspace: Workspace; onSignOut: () => void }) {
+  const { isDark, toggle } = useTheme();
+  const { user, company } = workspace;
+  const avatar = (
+    <span data-ui="avatar" className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(user.name)} aria-hidden="true">
+      {initials(user.name)}
+    </span>
+  );
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger data-ui="account" aria-label={`Account menu for ${user.name}`} className="flex min-h-11 shrink-0 items-center gap-1 rounded-md px-1.5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent">
+        {avatar}
+        <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} collisionPadding={16} className="w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))]">
+        <DropdownMenuLabel className="flex items-center gap-3 font-normal">
+          {avatar}
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="flex min-w-0 items-center gap-2">
+              <span data-account-name="" title={user.name} className="truncate text-sm font-semibold">{user.name}</span>
+              <Badge variant="secondary" className="shrink-0 font-normal capitalize text-muted-foreground">{company.role}</Badge>
+            </span>
+            <span data-account-email="" title={user.email} className="truncate text-xs text-muted-foreground">{user.email}</span>
+            <span title={company.name} className="truncate text-xs text-muted-foreground">{company.name}</span>
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggle(); }}>
+          {isDark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+          <span>{isDark ? "Light theme" : "Dark theme"}</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onSignOut}>
+          <LogOut aria-hidden="true" /><span>Sign out</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const PRODUCT = "Neander Goals & OKRs";
+
+function Mark({ className }: { className?: string }) {
+  return <Image data-ui="brand-mark" src="/product-mark.svg" alt="" aria-hidden="true" width={28} height={28} className={cn("size-7 shrink-0 rounded-full", className)} />;
+}
+
+function Brand() {
+  return (
+    <>
+      <Mark />
+      <span data-ui="brand-name" className="whitespace-nowrap text-sm font-semibold leading-5">{PRODUCT}</span>
+    </>
+  );
 }
 
 export function AppShell({
   workspace,
   onSignOut,
+  notice,
   children,
 }: {
   workspace: Workspace;
   onSignOut: () => void;
   peopleView?: boolean;
+  /** Saved and failed messages. They sit outside the page, so they never replay its entrance. */
+  notice?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  // The highlight moves on the click, before the next page is ready.
+  const router = useRouter();
+  const pathname = usePathname();
+  const [moving, startMoving] = useTransition();
+  const [destination, setDestination] = useState(pathname);
+  const path = moving ? destination : pathname;
+  // The shell only appears once the workspace has loaded, so the saved width is right from the first frame.
+  const [expanded, setExpanded] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(SIDEBAR_KEY) === "1");
   const canManage = workspace.company.role !== "member";
+  const crumbs = trail(path, workspace.company.name);
   const items = navItems.filter((item) => canManage || !item.managersOnly);
 
-  useEffect(() => {
-    setExpanded(window.localStorage.getItem(SIDEBAR_KEY) === "1");
-  }, []);
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawerOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawerOpen]);
+  function navigate(href: string) {
+    setDrawerOpen(false);
+    setDestination(href);
+    startMoving(() => router.push(href));
+  }
 
   function toggleExpanded() {
     setExpanded((current) => {
@@ -241,89 +266,81 @@ export function AppShell({
       <div className="min-h-dvh bg-background">
         <aside
           aria-label="Sidebar"
+          data-ui="sidebar"
           className={cn(
-            "group/sidebar fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-sidebar-border bg-sidebar px-3 py-4 text-sidebar-foreground transition-[width] duration-200 md:flex",
-            expanded ? "w-60" : "w-[4.5rem]",
+            "fixed inset-y-0 left-0 z-40 hidden flex-col overflow-hidden bg-sidebar text-sidebar-foreground shadow-[inset_-1px_0_0_var(--sidebar-border)] transition-[width] duration-200 md:flex",
+            expanded ? "w-64" : "w-12",
           )}
         >
-          <div className={cn("relative -mt-4 mb-2 flex h-14 shrink-0 items-center gap-2", expanded ? "px-1.5" : "justify-center")}>
-            <span className={cn("flex min-w-0 items-center gap-2", !expanded && "transition-opacity group-hover/sidebar:opacity-0 group-has-[:focus-visible]/sidebar:opacity-0")}>
-              <Logo />
-              {expanded && <span className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">Neander Goals & OKRs</span>}
-            </span>
-            <button
-              type="button"
-              onClick={toggleExpanded}
-              aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-              aria-expanded={expanded}
-              className={cn(
-                "grid size-8 place-items-center rounded-md text-sidebar-muted opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-hover/sidebar:opacity-100",
-                expanded ? "ml-auto" : "absolute inset-0 m-auto",
-              )}
-            >
-              {expanded ? <ChevronsLeft className="size-4" /> : <ChevronsRight className="size-4" />}
-            </button>
+          <div data-nav-brand={expanded ? "" : undefined} className={cn("h-14 shrink-0", !expanded && "grid place-items-center")}>
+            {expanded && <Brand />}
+            <SidebarTip show label={expanded ? "Collapse sidebar" : "Expand sidebar"}>
+              <button
+                type="button"
+                data-ui="rail-toggle"
+                onClick={toggleExpanded}
+                aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+                aria-expanded={expanded}
+                className={cn(
+                  "group/brand grid size-7 shrink-0 place-items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                  expanded ? "rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground" : "rounded-full bg-[var(--product-mark)] text-white",
+                )}
+              >
+                {expanded ? <PanelLeftClose aria-hidden="true" className="size-4" /> : (
+                  <>
+                    <Mark className="group-hover/brand:hidden group-focus-visible/brand:hidden" />
+                    <PanelLeftOpen aria-hidden="true" className="hidden size-4 group-hover/brand:block group-focus-visible/brand:block" />
+                  </>
+                )}
+              </button>
+            </SidebarTip>
           </div>
-          {expanded && (
-            <div className="mb-4 min-w-0">
-              <WorkspaceSwitcher workspace={workspace} />
-            </div>
-          )}
-          <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto">
-            <NavList items={items} expanded={expanded} />
+          <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-3">
+            <NavList items={items} expanded={expanded} path={path} onNavigate={navigate} />
           </nav>
-          <SidebarFooter workspace={workspace} expanded={expanded} onSignOut={onSignOut} />
+          <SidebarFooter workspace={workspace} expanded={expanded} />
         </aside>
 
-        <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-sidebar-border bg-sidebar px-4 text-sidebar-foreground md:hidden">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <button
-              type="button"
-              className="touch-target rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        <div className={cn("transition-[padding] duration-200", expanded ? "md:pl-64" : "md:pl-12")}>
+          <header data-ui="shell-header" className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4 md:px-6">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-ml-3 shrink-0 md:hidden"
               onClick={() => setDrawerOpen(true)}
               id="mobile-navigation-toggle"
               aria-label="Open navigation menu"
               aria-expanded={drawerOpen}
             >
               <Menu className="size-5" />
-            </button>
-            <Logo />
-            <div className="min-w-0 flex-1">
-              <WorkspaceSwitcher workspace={workspace} />
-            </div>
-          </div>
-        </header>
-
-        <div className={cn("transition-[padding] duration-200", expanded ? "md:pl-60" : "md:pl-[4.5rem]")}>
-          <TopBar workspace={workspace} />
-          <main className="mx-auto max-w-[90rem] space-y-6 p-4 md:p-6">{children}</main>
+            </Button>
+            <Link href="/dashboard" onNavigate={(event) => { event.preventDefault(); navigate("/dashboard"); }} className="flex h-11 min-w-0 items-center gap-2 rounded-md hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden">
+              <Brand />
+            </Link>
+            <Breadcrumbs crumbs={crumbs} onNavigate={navigate} className="max-md:hidden" />
+            <div className="ml-auto flex shrink-0"><AccountMenu workspace={workspace} onSignOut={onSignOut} /></div>
+          </header>
+          {/* The phone header holds the product name, so the page's place gets its own row. */}
+          <Breadcrumbs crumbs={crumbs} onNavigate={navigate} className="-mb-3 px-4 pt-1 md:hidden" />
+          <main className="mx-auto max-w-[90rem] space-y-6 p-4 md:p-6">
+            {notice}
+            <PageEnter page={path}>{path === pathname ? children : <PageLoading path={path} />}</PageEnter>
+          </main>
         </div>
 
         <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
-            <DialogContent showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); document.getElementById("mobile-navigation-toggle")?.focus(); }} className="inset-y-0 left-0 flex h-dvh w-[86%] max-w-xs translate-x-0 translate-y-0 flex-col gap-4 rounded-none border-0 bg-sidebar p-4 text-sidebar-foreground sm:max-w-xs">
+            <DialogContent data-ui="drawer" data-motion="drawer" data-from="start" showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); document.getElementById("mobile-navigation-toggle")?.focus(); }} className="right-auto m-0 flex h-dvh w-72 max-w-[86%] flex-col gap-0 rounded-none border-0 border-r bg-sidebar p-0 text-sidebar-foreground sm:max-w-72">
               <DialogTitle className="sr-only">Navigation menu</DialogTitle>
-              <div className="flex items-center justify-between">
-                <div className="flex min-w-0 items-center gap-2 flex-1 pr-2">
-                  <Logo />
-                  <div className="min-w-0 flex-1">
-                    <WorkspaceSwitcher workspace={workspace} />
-                  </div>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                  onClick={() => setDrawerOpen(false)}
-                  aria-label="Close navigation menu"
-                  autoFocus
-                >
-                  <X className="size-5" />
+              <div data-nav-brand="" className="h-14 shrink-0">
+                <Brand />
+                <Button variant="ghost" size="icon" className="-mr-2 ml-auto shrink-0" onClick={() => setDrawerOpen(false)} aria-label="Close navigation menu" autoFocus>
+                  <X />
                 </Button>
               </div>
-              <nav aria-label="Mobile navigation" className="flex-1 overflow-y-auto">
-                <NavList items={items} expanded onNavigate={() => setDrawerOpen(false)} />
+              <nav aria-label="Mobile navigation" className="flex-1 overflow-y-auto px-2 pb-2 pt-3">
+                <NavList items={items} expanded path={path} onNavigate={navigate} />
               </nav>
-              <SidebarFooter workspace={workspace} expanded onSignOut={onSignOut} onNavigate={() => setDrawerOpen(false)} />
+              <SidebarFooter workspace={workspace} expanded onNavigate={() => setDrawerOpen(false)} />
             </DialogContent>
         </Dialog>
       </div>

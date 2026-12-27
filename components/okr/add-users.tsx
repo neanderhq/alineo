@@ -13,6 +13,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { apiRequest, LONG_LIMIT_MS, PREVIEW_LIMIT_MS } from "@/lib/api-request";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { downloadCsv, parseEmails } from "@/lib/people";
 import { EMPLOYEE_CSV_HEADERS } from "@/server/csv";
 import type { Role } from "@/app/types";
@@ -50,7 +52,7 @@ export const deliveryLabels: Record<string, string> = {
   unknown: "Delivery status unavailable — check Invitations",
 };
 
-export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChanged: () => Promise<void> }) {
+export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChanged: () => Promise<boolean> }) {
   const [method, setMethod] = useState("manual");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -61,8 +63,11 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
   const [csvText, setCsvText] = useState(CSV_TEMPLATE);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [confirmImport, setConfirmImport] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [discard, setDiscard] = useState(false);
   const complete = result?.dryRun === false;
+  const unsaved = Boolean(staged.length || chips.length || emailInput.trim() || (!complete && csvText !== CSV_TEMPLATE));
+  useLeaveGuard(busy && !previewing && (method === "csv" ? "importing people" : "creating invitations"), unsaved);
 
   function collectEmails(stage: boolean, input = emailInput) {
     const parsed = parseEmails(input, [...chips, ...staged.map((person) => person.email)]);
@@ -76,44 +81,54 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
   }
 
   async function addStaged() {
+    if (busy) return;
     setBusy(true);
+    setPreviewing(false);
     setNotice("");
     const batch: InviteOutcome[] = [];
     for (const person of staged) {
-      try {
-        const response = await fetch("/api/invitations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(person) });
-        if (response.status === 401) { window.location.href = "/?session=expired"; break; }
-        const data = await response.json();
-        const created = response.ok && Boolean(data.invitation?.id);
-        batch.push({ email: person.email, created, message: created ? `Invitation created. ${deliveryLabels[data.invitation.emailDeliveryStatus] ?? deliveryLabels.unknown}${data.invitation.emailError ? `: ${data.invitation.emailError}` : "."}` : data.error ?? "Could not confirm creation. Check Invitations before retrying.", link: data.inviteUrl });
-      } catch {
+      const { ok, status, data } = await apiRequest("/api/invitations", "POST", person);
+      const invitation = data.invitation as { id: string; emailDeliveryStatus: string; emailError: string | null } | undefined;
+      if (status === 401) break;
+      if (status) {
+        const created = ok && Boolean(invitation?.id);
+        batch.push({ email: person.email, created, message: created ? `Invitation created. ${deliveryLabels[invitation!.emailDeliveryStatus] ?? deliveryLabels.unknown}${invitation!.emailError ? `: ${invitation!.emailError}` : "."}` : data.error ?? "Could not confirm creation. Check Invitations before retrying.", link: data.inviteUrl as string | undefined });
+      } else {
         batch.push({ email: person.email, created: false, message: "Connection interrupted. Creation is unconfirmed; check Invitations before retrying." });
       }
       setOutcomes((current) => [...current.filter((outcome) => outcome.email !== person.email), batch[batch.length - 1]]);
     }
     setStaged((current) => current.filter((person) => !batch.some((outcome) => outcome.email === person.email && outcome.created)));
     setBusy(false);
-    await onChanged();
+    await refreshUsers();
+  }
+
+  async function refreshUsers() {
+    if (!await onChanged()) setNotice("The results below are up to date, but the user list could not be refreshed. Reload the page to see it.");
   }
 
   async function runImport(dryRun: boolean) {
+    if (busy) return;
     setBusy(true);
     setNotice("");
     setConfirmImport(false);
+    setPreviewing(dryRun);
     try {
-      const response = await fetch("/api/imports/employees", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csv: csvText, dryRun }) });
-      if (response.status === 401) { window.location.href = "/?session=expired"; return; }
-      const data = await response.json();
-      if (!response.ok) {
+      const { ok, status, data } = await apiRequest("/api/imports/employees", "POST", { csv: csvText, dryRun }, dryRun ? PREVIEW_LIMIT_MS : LONG_LIMIT_MS);
+      if (status === 401) return;
+      if (!status) {
         setResult(null);
-        setNotice(`${data.error ?? "Import failed."}${data.errors?.map((error: { row: number; message: string }) => ` Row ${error.row}: ${error.message}`).join("") ?? ""}`);
+        setNotice(dryRun ? "Could not preview the CSV. Please try again." : "Import outcome is unconfirmed. Check Users and Invitations before importing again; some changes may already be saved.");
+        if (!dryRun) void onChanged();
         return;
       }
-      setResult(data);
-      if (!dryRun) await onChanged();
-    } catch {
-      setResult(null);
-      setNotice(dryRun ? "Could not preview the CSV. Please try again." : "Import outcome is unconfirmed. Check Users and Invitations before importing again; some changes may already be saved.");
+      if (!ok) {
+        setResult(null);
+        setNotice(`${data.error ?? "Import failed."}${(data.errors as { row: number; message: string }[] | undefined)?.map((error) => ` Row ${error.row}: ${error.message}`).join("") ?? ""}`);
+        return;
+      }
+      setResult(data as unknown as ImportResult);
+      if (!dryRun) await refreshUsers();
     } finally { setBusy(false); }
   }
 
@@ -126,7 +141,7 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
   }
 
   function finish() {
-    if (staged.length || chips.length || emailInput.trim() || (!complete && csvText !== CSV_TEMPLATE)) setDiscard(true);
+    if (unsaved) setDiscard(true);
     else onFinish();
   }
 
@@ -173,6 +188,7 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
               <Field><FieldLabel htmlFor="csv-file">Upload a CSV file</FieldLabel><Input id="csv-file" type="file" accept=".csv,text/csv" disabled={busy} onChange={(event) => void readFile(event.target.files?.[0])} /><FieldDescription>Headers: {EMPLOYEE_CSV_HEADERS.join(", ")}. Blank role, manager, team and job title keep existing values. CSV does not reassign goals; use Deactivate from Users when reassignment is needed.</FieldDescription></Field>
               <Field><FieldLabel htmlFor="csv-text">Or paste CSV</FieldLabel><Textarea id="csv-text" rows={8} className="font-mono text-xs" value={csvText} disabled={busy} onChange={(event) => { setCsvText(event.target.value); setResult(null); }} /></Field>
               <div className="flex flex-wrap gap-3"><Button variant="outline" onClick={() => void runImport(true)} disabled={busy || !csvText.trim()}>{busy ? "Working…" : "Preview changes"}</Button><Button onClick={() => setConfirmImport(true)} disabled={busy || !result?.dryRun || !result.rows?.some((row) => ["update", "invite"].includes(row.action))}>Review and import</Button></div>
+              {busy && !previewing && <p role="status" className="text-sm text-muted-foreground">Importing… Invitations are sent one by one. A large file can take several minutes, so keep this page open.</p>}
             </div>
           </>}
           {result && <div className="space-y-5 bg-card p-5 sm:p-8" role="status">

@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { createNotifications, deliverNotificationEmails, type NotificationEntry } from "./notifications";
 import { loadOrgChart } from "./org-access";
 import { keyResults, notifications, objectives, okrCycles } from "./schema";
+import { formatDate } from "../lib/dates";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const CADENCE_DAYS = { weekly: 7, biweekly: 14, monthly: 30 } as const;
@@ -281,14 +282,14 @@ async function sweepCompany(companyId: string, now: Date) {
       entries.push({
         companyId, recipientId: ownerId, actorId: null, type: "overdue_update", objectiveId, entityType, entityId: item.id,
         title: `${label} overdue: ${item.title}`,
-        body: `It was due ${item.dueDate} and is at ${Number(Number(item.progress ?? 0).toFixed(0))}%. Post an update or adjust the due date.`,
+        body: `It was due ${formatDate(item.dueDate)} and is at ${Number(Number(item.progress ?? 0).toFixed(0))}%. Post an update or adjust the due date.`,
         dedupKey: `overdue:${item.id}:${ownerId}:${week}`,
       });
     } else if (item.dueDate <= dueSoonLimit) {
       entries.push({
         companyId, recipientId: ownerId, actorId: null, type: "approaching_deadline", objectiveId, entityType, entityId: item.id,
         title: `${label} due soon: ${item.title}`,
-        body: `Due ${item.dueDate}; currently ${Number(Number(item.progress ?? 0).toFixed(0))}%.`,
+        body: `Due ${formatDate(item.dueDate)}; currently ${Number(Number(item.progress ?? 0).toFixed(0))}%.`,
         dedupKey: `due_soon:${item.id}:${ownerId}:${item.dueDate}`,
       });
     }
@@ -311,7 +312,7 @@ async function sweepCompany(companyId: string, now: Date) {
     entries.push({
       companyId, recipientId: ownerId, actorId: null, type: "check_in_cadence", objectiveId: goal.id, entityType: "key_result", entityId: result.id,
       title: `Check-in due: ${result.title}`,
-      body: `No check-in since ${isoDate(result.lastCheckInAt ?? result.createdAt)}. ${cycle.name} expects a ${cycle.checkInCadence} update.`,
+      body: `No check-in since ${formatDate(isoDate(result.lastCheckInAt ?? result.createdAt))}. ${cycle.name} expects a ${cycle.checkInCadence} update.`,
       dedupKey: `stale:${result.id}:${ownerId}:${bucket}`,
     });
   }

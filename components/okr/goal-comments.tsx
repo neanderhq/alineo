@@ -5,16 +5,16 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RowsLoading } from "./page-loading";
 import type { GoalComment, PersonSummary } from "@/app/types";
+import { apiRequest } from "@/lib/api-request";
 import { cn } from "@/lib/utils";
 import { initials } from "./goal-utils";
+import { formatDateTime } from "@/lib/dates";
 
 const MAX_BODY = 5000;
 const MENTION_TOKEN = /@\[([^\]\s]+)\]/g;
 
-function timestamp(value: string) {
-  return new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
 
 /** Renders stored `@[userId]` tokens as highlighted names. */
 function CommentBody({ body, names }: { body: string; names: Map<string, string> }) {
@@ -32,7 +32,7 @@ function CommentBody({ body, names }: { body: string; names: Map<string, string>
  * Discussion on a goal. Typing `@` suggests only people who can already see the goal (the server
  * enforces the same rule), and the chosen names are sent as `@[id]` tokens so emails stay private.
  */
-export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed }: { objectiveId: string; cycleClosed?: boolean; closed?: boolean }) {
+export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed, posting, onPosting, onUnsent }: { posting: boolean; onPosting: (posting: boolean) => void; /** True while a typed comment is not posted. */ onUnsent: (unsent: boolean) => void; objectiveId: string; cycleClosed?: boolean; closed?: boolean }) {
   const [comments, setComments] = useState<GoalComment[]>([]);
   const [mentionable, setMentionable] = useState<PersonSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,7 +42,6 @@ export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed
   const [picked, setPicked] = useState<PersonSummary[]>([]);
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(0);
-  const [posting, setPosting] = useState(false);
   const [message, setMessage] = useState<{ tone: "error" | "info"; text: string } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -64,6 +63,9 @@ export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed
   useEffect(() => {
     void load();
   }, [load]);
+
+  const unsent = Boolean(text.trim());
+  useEffect(() => { onUnsent(unsent); }, [unsent, onUnsent]);
 
   const names = useMemo(() => {
     const map = new Map(mentionable.map((person) => [person.id, person.name]));
@@ -143,39 +145,34 @@ export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed
     for (const person of [...picked].sort((left, right) => right.name.length - left.name.length)) {
       body = body.replaceAll(`@${person.name}`, `@[${person.id}]`);
     }
-    setPosting(true);
+    onPosting(true);
     setMessage(null);
     try {
-      const response = await fetch("/api/comments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ objectiveId, body }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
+      const { ok, data } = await apiRequest("/api/comments", "POST", { objectiveId, body });
+      if (!ok) {
         setMessage({ tone: "error", text: data.error ?? "The comment could not be posted." });
         return;
       }
       setText("");
       setPicked([]);
-      setComments((current) => [...current, data.comment]);
+      setComments((current) => [...current, data.comment as GoalComment]);
       if (data.notified) setMessage({ tone: "info", text: `Notified ${data.notified} ${data.notified === 1 ? "person" : "people"}.` });
     } finally {
-      setPosting(false);
+      onPosting(false);
     }
   }
 
   return (
     <div className="space-y-4">
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading comments…</p>
+        <RowsLoading label="Loading comments" count={2} />
       ) : comments.length ? (
         <ul className="space-y-3">
           {comments.map((comment) => (
             <li key={comment.id} className="flex gap-3">
               <span className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(comment.authorName)} aria-hidden="true">{initials(comment.authorName)}</span>
               <div className="min-w-0 flex-1 rounded-lg border bg-muted/20 px-3 py-2">
-                <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">{comment.authorName}</span> · {timestamp(comment.createdAt)}</p>
+                <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">{comment.authorName}</span> · {formatDateTime(comment.createdAt)}</p>
                 <CommentBody body={comment.body} names={names} />
               </div>
             </li>

@@ -1,13 +1,15 @@
 "use client";
 
+import { CountBadge } from "@/components/okr/count-badge";
 import { DateField } from "@/components/okr/date-field";
 import { avatarColor } from "@/lib/avatar";
+import { formatDate } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,14 +18,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import type { Cycle, GoalLevel, GoalStatus, GoalVisibility, KeyResult, Objective } from "@/app/types";
-import { apiRequest, approvalLabels, describeSaveError, initials, levelLabels, selfAndDescendantIds, statusLabels } from "./goal-utils";
+import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
+import { approvalLabels, bothChanged, describeSaveError, initials, levelLabels, remainingEdits, selfAndDescendantIds, statusLabels } from "./goal-utils";
 import { GoalComments } from "./goal-comments";
+import { TheirChanges } from "./their-changes";
 import { useWorkspace } from "./workspace-context";
 
 const NONE = "none";
 const HIDDEN_PARENT = "hidden-parent";
 
 type Permission = "viewer" | "editor";
+
+const fieldLabels: Record<Exclude<keyof GoalDraft, "access">, string> = {
+  title: "Title", description: "Description", level: "Level", teamId: "Team", ownerId: "Owner",
+  dueDate: "Due date", status: "Status", parentObjectiveId: "Aligned to", visibility: "Privacy",
+};
 
 interface GoalDraft {
   title: string;
@@ -67,6 +76,12 @@ function sameIds(left: string[], right: string[]) {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
+function sameAccess(left: GoalDraft["access"], right: GoalDraft["access"]) {
+  return sameIds(idsWith(left, "viewer"), idsWith(right, "viewer")) && sameIds(idsWith(left, "editor"), idsWith(right, "editor"));
+}
+
+const permissionFor = (access: GoalDraft["access"], userId: string) => access.find((entry) => entry.userId === userId)?.permission;
+
 function rebaseAccessEdits(
   original: GoalDraft["access"],
   edited: GoalDraft["access"],
@@ -92,6 +107,7 @@ function Section({
   id,
   title,
   summary,
+  count,
   open,
   onToggle,
   children,
@@ -99,6 +115,7 @@ function Section({
   id: string;
   title: string;
   summary?: string;
+  count?: number;
   open: boolean;
   onToggle: () => void;
   children: React.ReactNode;
@@ -111,23 +128,27 @@ function Section({
           className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left text-base font-semibold hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
           aria-expanded={open}
           aria-controls={`${id}-panel`}
+          aria-label={count === undefined ? undefined : `${title}, ${count}`}
           onClick={onToggle}
         >
-          <span>{title}</span>
+          <span className="inline-flex items-center">{title}{count !== undefined && <CountBadge value={count} />}</span>
           <span className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
             {summary}
-            <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
+            <ChevronDown aria-hidden="true" data-disclosure-icon="" className={`size-4 ${open ? "rotate-180" : ""}`} />
           </span>
         </button>
       </h3>
-      <div id={`${id}-panel`} hidden={!open} className="space-y-4 px-6 pb-6">
-        {children}
+      <div id={`${id}-panel`} data-disclosure={open ? "open" : "closed"} inert={!open}>
+        <div>
+          <div className="space-y-4 px-6 pb-6">{children}</div>
+        </div>
       </div>
     </section>
   );
 }
 
 export function GoalSheet({
+  open,
   cycle,
   objective,
   onClose,
@@ -135,6 +156,7 @@ export function GoalSheet({
   onAddKeyResult,
   onEditKeyResult,
 }: {
+  open: boolean;
   cycle: Cycle;
   /** Goal being edited; null creates a new goal in `cycle`. */
   objective: Objective | null;
@@ -164,11 +186,18 @@ export function GoalSheet({
   const [edits, setEdits] = useState<Partial<GoalDraft>>({});
   const draft = { ...base.values, ...edits };
   const [openSections, setOpenSections] = useState({ basics: true, privacy: isCreate, keyResults: false, comments: false });
+  const [commentsOpened, setCommentsOpened] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<"title" | "team" | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const teamTrigger = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [commentUnsent, setCommentUnsent] = useState(false);
+  const [overlap, setOverlap] = useState<(keyof GoalDraft)[]>([]);
+  const [accessOverlap, setAccessOverlap] = useState<string[]>([]);
+  // A conflict after a save without an answer can be this person's own earlier save.
+  const [unanswered, setUnanswered] = useState(false);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
   const [newAccessUserId, setNewAccessUserId] = useState("");
   const [newAccessPermission, setNewAccessPermission] = useState<Permission>("viewer");
@@ -176,13 +205,26 @@ export function GoalSheet({
   useEffect(() => {
     if (!reloadAfterConflict || !objective || objective.version === base.version) return;
     const latest = draftFrom(objective);
-    setEdits((previous) => previous.access
-      ? { ...previous, access: rebaseAccessEdits(base.values.access, previous.access, latest.access) }
-      : previous);
+    const { access, ...fields } = edits;
+    const mine = access && rebaseAccessEdits(base.values.access, access, latest.access);
+    const changed = bothChanged(base.values, fields as Partial<GoalDraft>, latest);
+    // Two private parents look the same here, so the person hears of one whenever they chose another.
+    if (fields.parentObjectiveId && latest.parentObjectiveId === HIDDEN_PARENT) changed.push("parentObjectiveId");
+    setOverlap((previous) => [...new Set([...previous, ...changed])]);
+    if (access) {
+      const changedByBoth = [...new Set([...base.values.access, ...access].map((entry) => entry.userId))].filter((id) => {
+        const [before, edited, theirs] = [base.values.access, access, latest.access].map((list) => permissionFor(list, id));
+        return edited !== before && theirs !== before && theirs !== edited;
+      });
+      setAccessOverlap((previous) => [...new Set([...previous, ...changedByBoth])]);
+    }
+    setEdits({ ...remainingEdits(fields as Partial<GoalDraft>, latest), ...(mine && !sameAccess(mine, latest.access) ? { access: mine } : {}) });
     setBase({ version: objective.version, values: latest });
     setReloadAfterConflict(false);
-    setError("Someone else changed this goal. Your edits are still here. Review the updated fields and save again.");
-  }, [base, objective, reloadAfterConflict]);
+    setError(unanswered
+      ? "This goal changed after your first try. It may be your own earlier save. Check the fields, and save again only if something is missing."
+      : "Someone else changed this goal. Your edits are still here. Review the updated fields and save again.");
+  }, [base, edits, objective, reloadAfterConflict, unanswered]);
 
   useEffect(() => {
     if (!openSections.basics) return;
@@ -219,10 +261,31 @@ export function GoalSheet({
     }
     setEdits((previous) => {
       const next = { ...previous, [key]: value };
-      if (value === base.values[key]) delete next[key];
+      if (value === base.values[key] || key === "access" && sameAccess(value as GoalDraft["access"], base.values.access)) delete next[key];
       return next;
     });
   }
+
+  function shown(key: Exclude<keyof GoalDraft, "access">) {
+    const saved = base.values;
+    if (key === "level") return levelLabels[saved.level];
+    if (key === "status") return statusLabels[saved.status];
+    if (key === "visibility") return visibilityOptions.find((option) => option.value === saved.visibility)!.label;
+    if (key === "teamId") return saved.teamId === NONE ? "No team" : teams.find((team) => team.id === saved.teamId)?.name ?? "Another team";
+    if (key === "ownerId") return saved.ownerId === NONE ? "No owner" : memberById.get(saved.ownerId)?.name ?? "Former member";
+    if (key === "dueDate") return saved.dueDate ? formatDate(saved.dueDate) : "No date";
+    if (key === "parentObjectiveId") return saved.parentObjectiveId === NONE ? "Not aligned"
+      : (workspace?.cycles ?? []).flatMap((candidate) => candidate.objectives).find((candidate) => candidate.id === saved.parentObjectiveId)?.title ?? "Private goal";
+    return saved[key];
+  }
+
+  const theirChanges = [
+    ...overlap.filter((key) => key !== "access" && key in edits).map((key) => ({ label: fieldLabels[key as keyof typeof fieldLabels], value: shown(key as keyof typeof fieldLabels) })),
+    ...accessOverlap.filter((id) => permissionFor(draft.access, id) !== permissionFor(base.values.access, id)).map((id) => {
+      const permission = permissionFor(base.values.access, id);
+      return { label: `Access for ${memberById.get(id)?.name ?? "Former member"}`, value: permission === "editor" ? "Editor" : permission === "viewer" ? "Viewer" : "Removed" };
+    }),
+  ];
 
   function addAccess() {
     if (!newAccessUserId) return;
@@ -256,11 +319,12 @@ export function GoalSheet({
     if (fields.teamId !== nullable(before.teamId)) body.teamId = fields.teamId;
     if (fields.dueDate !== (before.dueDate || null)) body.dueDate = fields.dueDate;
     if (fields.status !== before.status) body.status = fields.status;
-    if (fields.parentObjectiveId !== nullable(before.parentObjectiveId)) body.parentObjectiveId = fields.parentObjectiveId;
+    // A private parent comes without its id, so compare the choices: removing it sends null too.
+    if (draft.parentObjectiveId !== before.parentObjectiveId) body.parentObjectiveId = fields.parentObjectiveId;
     if (canEditPrivacy) {
       if (privacy.ownerId !== nullable(before.ownerId)) body.ownerId = privacy.ownerId;
       if (privacy.visibility !== before.visibility) body.visibility = privacy.visibility;
-      if (!sameIds(privacy.viewerIds, idsWith(before.access, "viewer")) || !sameIds(privacy.editorIds, idsWith(before.access, "editor"))) {
+      if (!sameAccess(draft.access, before.access)) {
         body.viewerIds = privacy.viewerIds;
         body.editorIds = privacy.editorIds;
       }
@@ -270,8 +334,14 @@ export function GoalSheet({
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (!open || saving) return;
     setError(null);
     setInvalidField(null);
+    if (commentUnsent) {
+      setOpenSections((previous) => ({ ...previous, comments: true }));
+      setError("Post or clear your comment first. Saving closes this goal.");
+      return;
+    }
     if (!draft.title.trim()) {
       setInvalidField("title");
       titleInput.current?.focus();
@@ -298,16 +368,22 @@ export function GoalSheet({
         : await apiRequest("/api/objectives", "POST", body);
       if (!result.ok) {
         if (result.status === 409) {
-          setError("Someone else changed this goal. Your edits are still here. Try again to load the latest version.");
+          setError(unanswered
+            ? "This goal changed after your first try. It may be your own earlier save. Try again to load the latest version."
+            : "Someone else changed this goal. Your edits are still here. Try again to load the latest version.");
           setReloadAfterConflict(true);
-          await loadWorkspace().catch(() => undefined);
+          await loadWorkspace();
         } else {
           setError(describeSaveError(result, "goal"));
+          if (!result.status) {
+            setUnanswered(true);
+            void loadWorkspace();
+          }
         }
         return;
       }
-      await loadWorkspace();
-      setFeedback({ tone: "success", message: objective ? "Goal updated." : "Goal created." });
+      const refreshed = await loadWorkspace();
+      setFeedback({ tone: "success", message: savedMessage(objective ? "Goal updated." : "Goal created.", refreshed) });
       onClose();
     } finally {
       setSaving(false);
@@ -317,7 +393,7 @@ export function GoalSheet({
   const visibilityLabel = visibilityOptions.find((option) => option.value === draft.visibility)?.label;
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving || posting} unsaved={Boolean(Object.keys(edits).length || newAccessUserId) || commentUnsent} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onOpenAutoFocus={(event) => {
           if (!titleInput.current || titleInput.current.disabled) return;
@@ -329,7 +405,8 @@ export function GoalSheet({
           event.preventDefault();
           returnFocus.focus();
         }}
-        className="top-0 right-0 left-auto flex h-dvh max-h-dvh w-full max-w-xl translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-xl data-[state=closed]:slide-out-to-right data-[state=closed]:zoom-out-100 data-[state=open]:slide-in-from-right data-[state=open]:zoom-in-100"
+        data-motion="drawer"
+        className="left-auto m-0 flex h-dvh max-h-dvh w-full max-w-xl flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-xl"
       >
         <DialogHeader className="border-b px-6 py-5 text-left">
           <DialogTitle className="text-2xl font-normal">{isCreate ? "Create goal" : "Edit goal"}</DialogTitle>
@@ -427,7 +504,7 @@ export function GoalSheet({
             <Section
               id="goal-privacy"
               title="Privacy"
-              summary={visibilityLabel ? `(${visibilityLabel})` : undefined}
+              summary={visibilityLabel}
               open={openSections.privacy}
               onToggle={() => setOpenSections((previous) => ({ ...previous, privacy: !previous.privacy }))}
             >
@@ -537,7 +614,7 @@ export function GoalSheet({
               <Section
                 id="goal-key-results"
                 title="Key results"
-                summary={`(${objective.keyResults.length})`}
+                count={objective.keyResults.length}
                 open={openSections.keyResults}
                 onToggle={() => setOpenSections((previous) => ({ ...previous, keyResults: !previous.keyResults }))}
               >
@@ -569,22 +646,23 @@ export function GoalSheet({
                 id="goal-comments"
                 title="Comments"
                 open={openSections.comments}
-                onToggle={() => setOpenSections((previous) => ({ ...previous, comments: !previous.comments }))}
+                onToggle={() => { setCommentsOpened(true); setOpenSections((previous) => ({ ...previous, comments: !previous.comments })); }}
               >
-                {openSections.comments && <GoalComments objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
+                {commentsOpened && <GoalComments posting={posting} onPosting={setPosting} onUnsent={setCommentUnsent} objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
               </Section>
             )}
           </div>
 
           <div className="space-y-3 border-t px-6 py-4">
+            <TheirChanges maybeOwn={unanswered} changes={theirChanges} />
             {error && (
               <Alert variant="destructive" role="alert">
-                <AlertTitle>Goal not saved</AlertTitle>
+                <AlertTitle>{errorTitle(error, "Goal not saved")}</AlertTitle>
                 <AlertDescription id="goal-save-error">{error}</AlertDescription>
               </Alert>
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
               <Button type="submit" disabled={saving || !canEditContent}>
                 {saving ? "Saving…" : isCreate ? "Create goal" : "Save goal"}
               </Button>

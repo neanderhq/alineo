@@ -38,6 +38,45 @@ async function typeCredentials(page,email,secret) {
   await page.getByLabel('Password',{exact:true}).fill(secret);
 }
 
+// People can submit before scripts load, so the browser sends the form itself.
+async function verifyPasswordStaysOutOfAddress(browser,urls) {
+  const context=await browser.newContext({javaScriptEnabled:false});
+  try {
+    for (const url of urls) {
+      const page=await context.newPage();
+      await page.goto(url);
+      for (const field of await page.locator('form input:not([readonly])').all()) {
+        await field.fill(await field.getAttribute('type')==='email' ? 'made-up@alineo.test' : 'Made-up-value-1');
+      }
+      const [response]=await Promise.all([
+        page.waitForResponse(result => result.request().isNavigationRequest()),
+        page.locator('form button[type=submit]').click(),
+      ]);
+      assert.equal(response.status(),200,'The page still opens');
+      await page.locator('form input[type=password]').first().waitFor();
+      assert.equal(page.url(),url,'A password never reaches the page address');
+      await page.close();
+    }
+  } finally { await context.close(); }
+}
+
+// Each kind of session settles on one page from both entrances. A redirect loop fails the request.
+async function verifyEntry(page,origin,settled,signIn=false) {
+  for (const path of ['/','/dashboard','/?session=expired']) {
+    const response=await page.request.get(origin+path);
+    assert.equal(response.status(),200);
+    const {pathname,search}=new URL(response.url());
+    assert.equal(pathname,settled,`${path} settles on ${settled}`);
+    if (signIn && path!=='/') {
+      assert.equal(search,'?session=expired');
+      assert.match(await response.text(),/Your session ended/);
+    }
+  }
+  const reset=await page.request.get(origin+'/?reset=success');
+  assert.equal(new URL(reset.url()).pathname,'/','A finished reset asks for the new password');
+  assert.match(await reset.text(),/Password updated/);
+}
+
 export async function verifyFirstUse({browser,origin,db,fixtures}) {
   for (const table of ['companies','"user"','objectives','okr_cycles']) {
     assert.equal((await db.query('SELECT count(*)::int AS count FROM '+table)).rows[0].count,0,'First-use database starts empty');
@@ -70,6 +109,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     await admin.getByRole('heading',{name:'Create your workspace',exact:true}).waitFor();
     const name=admin.getByLabel('Workspace name',{exact:true});
     await name.and(admin.locator(':focus')).waitFor();
+    await verifyEntry(admin,origin,'/onboarding');
     await name.fill(company);
     await capture(admin,'desktop-workspace-setup');
     await admin.setViewportSize({width:375,height:812});
@@ -170,6 +210,7 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
     } finally { await reader.close(); }
 
     const member=await phone.newPage();
+    await verifyPasswordStaysOutOfAddress(browser,[origin+'/',origin+'/reset-password',link]);
     await member.goto(link);
     await member.getByText('Join '+company,{exact:true}).waitFor();
     await size(member);
@@ -295,12 +336,18 @@ export async function verifyFirstUse({browser,origin,db,fixtures}) {
       const affected=await db.query('UPDATE session SET created_at=$1::timestamp WHERE id=$2',[revokedAt,digest]);
       assert.equal(affected.rowCount,1);
       assert.equal((await device.request.get(origin+'/api/workspace')).status(),401,'Same-second app session was revoked');
+      await verifyEntry(device,origin,'/',true);
       assert.equal((await admin.request.get(origin+'/api/workspace')).status(),200,'Unrelated session remains active');
       assert.equal((await post(member,origin,'/api/auth/reset-password',{token:code.oobCode,newPassword})).status(),400);
       assert.equal((await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password})).status(),401);
       await read(await post(member,origin,'/api/auth/sign-in/email',{email:memberEmail,password:newPassword}));
     } finally { await secondDevice.close(); }
     assert.equal((await read(await member.request.get(origin+'/api/workspace'))).company.id,companyId);
+    await verifyEntry(member,origin,'/dashboard');
+    const setActive=active => db.query('UPDATE company_memberships SET is_active=$1 WHERE user_id=(SELECT id FROM "user" WHERE email=$2)',[active,memberEmail]);
+    assert.equal((await setActive(false)).rowCount,1);
+    await verifyEntry(member,origin,'/deactivated');
+    await setActive(true);
     const identity=await fixtureAuth().getUserByEmail(memberEmail);
     await fixtureAuth().updateUser(identity.uid,{disabled:true});
     assert.equal((await member.request.get(origin+'/api/workspace')).status(),401,'Existing app cookie obeys native disablement');

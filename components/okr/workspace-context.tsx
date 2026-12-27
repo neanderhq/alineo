@@ -2,12 +2,16 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { Cycle, Workspace } from "@/app/types";
+import { apiRequest, requestJson, savedMessage } from "@/lib/api-request";
+import { askBefore, releaseGuards } from "@/lib/leave-guard";
 
 export type Feedback = { tone: "success" | "error"; message: string } | null;
 
 interface WorkspaceContextType {
   workspace: Workspace | null;
   loading: boolean;
+  /** What pages last loaded, so returning to one shows it at once while it refreshes. */
+  pageData: Map<string, unknown>;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   feedback: Feedback;
@@ -17,10 +21,11 @@ interface WorkspaceContextType {
   selectedCycle: Cycle | undefined;
   selectedOpenCycle: Cycle | undefined;
   teamCount: number | null;
-  loadWorkspace: () => Promise<void>;
-  send: (url: string, method: string, body?: unknown, successMessage?: string) => Promise<any>;
+  /** False when it could not refresh. The page keeps what it has, and the caller says so. */
+  loadWorkspace: () => Promise<boolean>;
+  send: (url: string, method: string, body?: unknown, successMessage?: string, slow?: { limit: number; unconfirmed: string }) => Promise<any>;
   exportCycle: () => void;
-  logout: () => Promise<void>;
+  logout: () => void;
   canManage: boolean;
   isAdmin: boolean;
 }
@@ -40,40 +45,35 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [pageData] = useState(() => new Map<string, unknown>());
   const [selectedCycleId, setSelectedCycleId] = useState("");
   const [teamCount, setTeamCount] = useState<number | null>(null);
 
   const loadWorkspace = useCallback(async () => {
-    try {
-      const response = await fetch("/api/workspace", { cache: "no-store" });
-      if (response.status === 401) {
-        window.location.href = "/?session=expired";
-        return;
-      }
-      if (response.status === 403) {
-        window.location.href = "/deactivated";
-        return;
-      }
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setFeedback({ tone: "error", message: data.error ?? "Could not load the workspace." });
-        return;
-      }
-      const loaded = data as Workspace;
-      setWorkspace(loaded);
-      setSelectedCycleId((currentSelected) => {
-        if (currentSelected && loaded.cycles.some((cycle) => cycle.id === currentSelected)) {
-          return currentSelected;
-        }
-        return loaded.cycles[0]?.id ?? "";
-      });
-    } finally {
-      setLoading(false);
+    const { ok, status, data } = await apiRequest("/api/workspace", "GET");
+    if (status === 401) return true;
+    if (status === 403) {
+      releaseGuards();
+      window.location.href = "/deactivated";
+      return true;
     }
+    if (!ok || !Array.isArray(data.cycles)) return false;
+    const loaded = data as unknown as Workspace;
+    setWorkspace(loaded);
+    setSelectedCycleId((currentSelected) => {
+      if (currentSelected && loaded.cycles.some((cycle) => cycle.id === currentSelected)) {
+        return currentSelected;
+      }
+      return loaded.cycles[0]?.id ?? "";
+    });
+    return true;
   }, []);
 
   useEffect(() => {
-    void loadWorkspace();
+    void loadWorkspace().then((loaded) => {
+      if (!loaded) setFeedback({ tone: "error", message: "Could not load the workspace. Check your connection and reload the page." });
+      setLoading(false);
+    });
   }, [loadWorkspace]);
 
   const workspaceRole = workspace?.company.role;
@@ -92,32 +92,25 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [workspaceRole]);
 
   const cycles = workspace?.cycles ?? [];
-  const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId);
+  // A cycle that was just created is not listed yet if the refresh failed.
+  const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId) ?? cycles[0];
   const selectedOpenCycle = selectedCycle?.status === "open" ? selectedCycle : undefined;
 
-  async function send(url: string, method: string, body?: unknown, successMessage = "Saved.") {
+  async function send(url: string, method: string, body?: unknown, successMessage = "Saved.", slow?: { limit: number; unconfirmed: string }) {
     setBusy(true);
     setFeedback(null);
     try {
-      const response = await fetch(url, {
-        method,
-        headers: body ? { "Content-Type": "application/json" } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      if (response.status === 401) {
-        window.location.href = "/?session=expired";
+      const { ok, status, data } = await apiRequest(url, method, body, slow?.limit);
+      if (status === 401) return null;
+      if (!ok) {
+        const message = data.error ?? "Request failed.";
+        setFeedback({ tone: "error", message: status ? `${status}: ${message}` : slow?.unconfirmed ?? message });
+        if (status === 409) await loadWorkspace();
+        // It may have gone through, so the page behind the form shows what is really saved.
+        else if (!status) void loadWorkspace();
         return null;
       }
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setFeedback({ tone: "error", message: `${response.status}: ${data.error ?? "Request failed."}` });
-        if (response.status === 409) {
-          await loadWorkspace();
-        }
-        return null;
-      }
-      setFeedback({ tone: "success", message: successMessage });
-      await loadWorkspace();
+      setFeedback({ tone: "success", message: savedMessage(successMessage, await loadWorkspace()) });
       return data;
     } finally {
       setBusy(false);
@@ -136,22 +129,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   async function logout() {
     setBusy(true);
     setFeedback(null);
-    try {
-      const response = await fetch("/api/auth/sign-out", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      if (!response.ok) {
-        setFeedback({ tone: "error", message: "Signing out failed - please try again" });
-        return;
-      }
-      window.location.href = "/";
-    } catch {
+    const { ok } = await requestJson("/api/auth/sign-out", "POST", {});
+    setBusy(false);
+    if (!ok) {
       setFeedback({ tone: "error", message: "Signing out failed - please try again" });
-    } finally {
-      setBusy(false);
+      return;
     }
+    pageData.clear();
+    releaseGuards();
+    window.location.href = "/";
   }
 
   const canManage = workspace?.company.role === "admin" || workspace?.company.role === "manager";
@@ -162,6 +148,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       value={{
         workspace,
         loading,
+        pageData,
         busy,
         setBusy,
         feedback,
@@ -174,7 +161,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         loadWorkspace,
         send,
         exportCycle,
-        logout,
+        logout: () => askBefore(() => void logout()),
         canManage,
         isAdmin,
       }}

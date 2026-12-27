@@ -4,6 +4,7 @@ import { useState } from "react";
 import { TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Cycle, CycleSummary, Objective, PeriodComparison } from "@/app/types";
+import { formatDate } from "@/lib/dates";
 
 type Status = "on_track" | "at_risk" | "off_track" | "no_krs";
 
@@ -151,7 +152,7 @@ function ProgressTrendChart({ summaries, selectedId }: { summaries: CycleSummary
               style={{ left: `${hoveredPoint.x}%`, top: hoveredPoint.y - 12 }}
             >
               <p className="font-semibold">{hoveredPoint.summary.name}</p>
-              <p className="text-muted-foreground">{hoveredPoint.summary.startDate} – {hoveredPoint.summary.endDate}</p>
+              <p className="text-muted-foreground">{formatDate(hoveredPoint.summary.startDate)} – {formatDate(hoveredPoint.summary.endDate)}</p>
               <p className="mt-1 tabular-nums">
                 {formatPercent(hoveredPoint.summary.averageProgress)} average · {hoveredPoint.summary.objectiveCount} objectives
               </p>
@@ -167,7 +168,7 @@ function ProgressTrendChart({ summaries, selectedId }: { summaries: CycleSummary
             {summaries.map((summary) => (
               <tr key={summary.id}>
                 <td>{summary.name}</td>
-                <td>{summary.startDate} – {summary.endDate}</td>
+                <td>{formatDate(summary.startDate)} – {formatDate(summary.endDate)}</td>
                 <td>{formatPercent(summary.averageProgress)}</td>
               </tr>
             ))}

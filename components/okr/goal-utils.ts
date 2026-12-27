@@ -1,3 +1,4 @@
+import type { ApiResult } from "@/lib/api-request";
 import { Building2, User, Users, type LucideIcon } from "lucide-react";
 import type { ApprovalStatus, GoalLevel, GoalStatus, Objective } from "@/app/types";
 import type { ProgressTone } from "./progress";
@@ -33,12 +34,6 @@ export function initials(name: string) {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
 }
 
-export function formatDate(value: string | null) {
-  if (!value) return "—";
-  const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
-
 export function progressTone(progress: number): ProgressTone {
   if (progress >= 70) return "on_track";
   if (progress >= 40) return "at_risk";
@@ -64,30 +59,19 @@ export function selfAndDescendantIds(objectives: Objective[], objectiveId: strin
   return excluded;
 }
 
-export interface ApiResult {
-  ok: boolean;
-  status: number;
-  data: Record<string, unknown> & { error?: string };
-}
-
-/** Plain fetch wrapper for dialogs that show their own inline errors instead of the page banner. */
-export async function apiRequest(url: string, method: string, body?: unknown): Promise<ApiResult> {
-  const response = await fetch(url, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (response.status === 401) window.location.href = "/?session=expired";
-  const data = await response.json().catch(() => ({}));
-  return { ok: response.ok, status: response.status, data };
-}
-
 /** Turns API failures into messages that say what happened and what to do next. */
+/** The fields this person edited that someone else also changed, to something different. */
+export function bothChanged<T extends object>(before: T, edits: Partial<T>, latest: T) {
+  return (Object.keys(edits) as (keyof T)[]).filter((key) => latest[key] !== before[key] && latest[key] !== edits[key]);
+}
+
+/** Edits that still differ from what is saved. */
+export function remainingEdits<T extends object>(edits: Partial<T>, saved: T) {
+  return Object.fromEntries(Object.entries(edits).filter(([key, value]) => value !== saved[key as keyof T])) as Partial<T>;
+}
+
 export function describeSaveError(result: ApiResult, noun: "goal" | "key result") {
   const serverMessage = result.data.error ?? "The request failed.";
-  if (result.status === 409) {
-    return `Someone else changed this ${noun} while you were editing. The latest version has been loaded — check the values below and save again.`;
-  }
   if (result.status === 403 && /closed/i.test(serverMessage)) {
     return `This cycle is closed, so its ${noun}s can't be changed. An admin can reopen the cycle from the Cycles page.`;
   }

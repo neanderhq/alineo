@@ -4,12 +4,15 @@ import { DateField } from "@/components/okr/date-field";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { KeyResult, Objective } from "@/app/types";
-import { apiRequest, describeSaveError } from "./goal-utils";
+import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
+import { formatDate } from "@/lib/dates";
+import { bothChanged, describeSaveError, remainingEdits } from "./goal-utils";
+import { TheirChanges } from "./their-changes";
 import { useWorkspace } from "./workspace-context";
 
 const NONE = "none";
@@ -19,6 +22,11 @@ const metricLabels: Record<KeyResult["metricType"], string> = {
   percentage: "Percentage",
   currency: "Currency",
   binary: "Done / not done",
+};
+
+const fieldLabels: Record<keyof KeyResultDraft, string> = {
+  title: "Title", metricType: "Metric type", direction: "Direction", unit: "Unit", baseline: "Baseline",
+  target: "Target", current: "Current", ownerId: "Owner", dueDate: "Due date",
 };
 
 interface KeyResultDraft {
@@ -48,53 +56,83 @@ function draftFrom(keyResult: KeyResult): KeyResultDraft {
 }
 
 export function KeyResultDialog({
+  open,
   objective,
   keyResult,
   onClose,
 }: {
+  open: boolean;
   objective: Objective;
   /** Key result being edited; null adds a new one to `objective`. */
   keyResult: KeyResult | null;
   onClose: () => void;
 }) {
   const { workspace, loadWorkspace, setFeedback } = useWorkspace();
-  const [draft, setDraft] = useState<KeyResultDraft>(() => keyResult ? draftFrom(keyResult) : {
-    title: "",
-    metricType: "numeric",
-    direction: "increasing",
-    unit: "",
-    baseline: "0",
-    target: "100",
-    current: "0",
-    ownerId: objective.ownerId ?? NONE,
-    dueDate: objective.dueDate ?? "",
-  });
+  const [base, setBase] = useState<{ version: number | undefined; values: KeyResultDraft }>(() => ({
+    version: keyResult?.version,
+    values: keyResult ? draftFrom(keyResult) : {
+      title: "",
+      metricType: "numeric",
+      direction: "increasing",
+      unit: "",
+      baseline: "0",
+      target: "100",
+      current: "0",
+      ownerId: objective.ownerId ?? NONE,
+      dueDate: objective.dueDate ?? "",
+    },
+  }));
+  const [edits, setEdits] = useState<Partial<KeyResultDraft>>({});
+  const draft = { ...base.values, ...edits };
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [overlap, setOverlap] = useState<(keyof KeyResultDraft)[]>([]);
+  // A conflict after a save without an answer can be this person's own earlier save.
+  const [unanswered, setUnanswered] = useState(false);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
 
+  // The latest version comes in under this person's own edits.
   useEffect(() => {
-    if (reloadAfterConflict && keyResult) {
-      setDraft(draftFrom(keyResult));
-      setReloadAfterConflict(false);
-    }
-  }, [keyResult?.version]);
+    if (!reloadAfterConflict || !keyResult || keyResult.version === base.version) return;
+    const latest = draftFrom(keyResult);
+    setOverlap((previous) => [...new Set([...previous, ...bothChanged(base.values, edits, latest)])]);
+    setEdits(remainingEdits(edits, latest));
+    setBase({ version: keyResult.version, values: latest });
+    setReloadAfterConflict(false);
+    setError(unanswered
+      ? "This key result changed after your first try. It may be your own earlier save. Check the fields, and save again only if something is missing."
+      : "Someone else changed this key result. Your edits are still here. Review the updated fields and save again.");
+  }, [base, edits, keyResult, reloadAfterConflict, unanswered]);
 
   const members = (workspace?.members ?? []).filter((member) => member.isActive);
   const binary = draft.metricType === "binary";
 
+  function change(patch: Partial<KeyResultDraft>) {
+    setEdits((previous) => remainingEdits({ ...previous, ...patch }, base.values));
+  }
+
   function update<K extends keyof KeyResultDraft>(key: K, value: KeyResultDraft[K]) {
-    setDraft((previous) => ({ ...previous, [key]: value }));
+    change({ [key]: value });
   }
 
   function changeMetric(metricType: KeyResult["metricType"]) {
-    setDraft((previous) => metricType === "binary"
-      ? { ...previous, metricType, direction: "increasing", baseline: "0", target: "1", current: previous.current === "1" ? "1" : "0" }
-      : { ...previous, metricType, unit: metricType === "percentage" && !previous.unit ? "%" : previous.unit });
+    change(metricType === "binary"
+      ? { metricType, direction: "increasing", baseline: "0", target: "1", current: draft.current === "1" ? "1" : "0" }
+      : { metricType, unit: metricType === "percentage" && !draft.unit ? "%" : draft.unit });
+  }
+
+  function shown(key: keyof KeyResultDraft) {
+    const value = base.values[key];
+    if (key === "metricType") return metricLabels[base.values.metricType];
+    if (key === "direction") return base.values.direction === "increasing" ? "Increase to target" : "Decrease to target";
+    if (key === "ownerId") return value === NONE ? "No owner" : workspace?.members.find((member) => member.id === value)?.name ?? "Former member";
+    if (key === "dueDate") return value ? formatDate(value) : "No date";
+    return value;
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (!open || saving) return;
     setError(null);
     const values = { baseline: Number(draft.baseline), target: Number(draft.target), current: Number(draft.current) };
     if (!draft.title.trim()) return setError("Give the key result a title.");
@@ -114,8 +152,8 @@ export function KeyResultDialog({
     };
     let body: Record<string, unknown>;
     if (keyResult) {
-      const before = draftFrom(keyResult);
-      body = { version: keyResult.version };
+      const before = base.values;
+      body = { version: base.version };
       if (fields.title !== before.title) body.title = fields.title;
       if (fields.metricType !== before.metricType) body.metricType = fields.metricType;
       if (fields.direction !== before.direction) body.direction = fields.direction;
@@ -123,8 +161,8 @@ export function KeyResultDialog({
       if (fields.baseline !== Number(before.baseline)) body.baseline = fields.baseline;
       if (fields.target !== Number(before.target)) body.target = fields.target;
       if (fields.current !== Number(before.current)) body.current = fields.current;
-      if (fields.ownerId !== keyResult.ownerId) body.ownerId = fields.ownerId;
-      if (fields.dueDate !== keyResult.dueDate) body.dueDate = fields.dueDate;
+      if (fields.ownerId !== (before.ownerId === NONE ? null : before.ownerId)) body.ownerId = fields.ownerId;
+      if (fields.dueDate !== (before.dueDate || null)) body.dueDate = fields.dueDate;
       if (Object.keys(body).length === 1) return onClose();
     } else {
       body = { objectiveId: objective.id, ...fields };
@@ -136,15 +174,23 @@ export function KeyResultDialog({
         ? await apiRequest(`/api/key-results/${keyResult.id}`, "PATCH", body)
         : await apiRequest("/api/key-results", "POST", body);
       if (!result.ok) {
-        setError(describeSaveError(result, "key result"));
         if (result.status === 409) {
+          setError(unanswered
+            ? "This key result changed after your first try. It may be your own earlier save. Try again to load the latest version."
+            : "Someone else changed this key result. Your edits are still here. Try again to load the latest version.");
           setReloadAfterConflict(true);
           await loadWorkspace();
+        } else {
+          setError(describeSaveError(result, "key result"));
+          if (!result.status) {
+            setUnanswered(true);
+            void loadWorkspace();
+          }
         }
         return;
       }
-      await loadWorkspace();
-      setFeedback({ tone: "success", message: keyResult ? "Key result updated." : "Key result added." });
+      const refreshed = await loadWorkspace();
+      setFeedback({ tone: "success", message: savedMessage(keyResult ? "Key result updated." : "Key result added.", refreshed) });
       onClose();
     } finally {
       setSaving(false);
@@ -152,7 +198,7 @@ export function KeyResultDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} unsaved={Object.keys(edits).length > 0} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{keyResult ? "Edit key result" : "Add key result"}</DialogTitle>
@@ -235,14 +281,15 @@ export function KeyResultDialog({
               <DateField id="kr-due" label="Due date" value={draft.dueDate} onChange={(value) => update("dueDate", value)} />
             </Field>
           </div>
+          <TheirChanges maybeOwn={unanswered} changes={overlap.filter((key) => key in edits).map((key) => ({ label: fieldLabels[key], value: shown(key) }))} />
           {error && (
             <Alert variant="destructive" role="alert">
-              <AlertTitle>Key result not saved</AlertTitle>
+              <AlertTitle>{errorTitle(error, "Key result not saved")}</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={saving}>{saving ? "Saving…" : keyResult ? "Save key result" : "Add key result"}</Button>
           </DialogFooter>
         </form>

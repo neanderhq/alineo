@@ -1,12 +1,20 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AppLoader } from "@/components/motion/motion";
+import { errorTitle } from "@/lib/api-request";
+import { LeaveQuestion } from "./leave-question";
 import { AppShell } from "./app-shell";
 import { useWorkspace, WorkspaceProvider } from "./workspace-context";
 
 function DashboardShellContent({ children }: { children: React.ReactNode }) {
   const { workspace, feedback, logout, loading } = useWorkspace();
+
+  if (!workspace && loading) {
+    return <AppLoader mark={<Image src="/product-mark.svg" alt="" width={32} height={32} priority />} label="Loading your workspace" />;
+  }
 
   if (!workspace) {
     return (
@@ -17,20 +25,19 @@ function DashboardShellContent({ children }: { children: React.ReactNode }) {
             <AlertDescription>{feedback.message}</AlertDescription>
           </Alert>
         ) : (
-          <p className="text-muted-foreground">{loading ? "Loading your workspace…" : "No workspace data found."}</p>
+          <p className="text-muted-foreground">No workspace data found.</p>
         )}
       </div>
     );
   }
 
   return (
-    <AppShell workspace={workspace} onSignOut={logout}>
-      {feedback && (
+    <AppShell workspace={workspace} onSignOut={logout} notice={feedback && (
         <Alert variant={feedback.tone === "error" ? "destructive" : "default"} className="mb-6">
-          <AlertTitle>{feedback.tone === "error" ? "Action blocked" : "Done"}</AlertTitle>
+          <AlertTitle>{feedback.tone === "error" ? errorTitle(feedback.message, "Action blocked") : "Done"}</AlertTitle>
           <AlertDescription>{feedback.message}</AlertDescription>
         </Alert>
-      )}
+      )}>
       {children}
     </AppShell>
   );
@@ -40,6 +47,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <WorkspaceProvider>
       <DashboardShellContent>{children}</DashboardShellContent>
+      <LeaveQuestion />
     </WorkspaceProvider>
   );
 }

@@ -378,7 +378,8 @@ export async function captureGalleryWorkflows({ origin, admin, managerPage, memb
   const { previewButton, value } = await openBatchDraft(memberPage, origin, cycle, first, binary);
   await previewButton.waitFor();
   await memberPage.getByText('2 of 20 selected', { exact: true }).waitFor();
-  assert.equal(await memberPage.getByLabel('Effective date', { exact: true }).inputValue(), effectiveDate);
+  assert.equal(await memberPage.getByRole('button', { name: /^Effective date:/ }).innerText(),
+    date.toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' }));
   assert.equal(await value.inputValue(), '70');
   await capture(memberPage, 'batch-check-ins');
 }
@@ -424,6 +425,9 @@ async function verifyBrowser({ browser, origin, manager, member, cycle, first, b
       if (phone) await phoneFits(page);
       await capture(page, prefix + 'saved-view');
       await page.keyboard.press('Escape');
+      const discard = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+      await waitFocused(discard.getByRole('button', { name: 'Keep editing' }), page, 'The discard question starts on Keep editing');
+      await discard.getByRole('button', { name: 'Discard changes' }).press('Enter');
       await saveDialog.waitFor({ state: 'hidden' });
       await waitFocused(save, page, 'Report Escape restores the save trigger');
       await save.press('Enter');

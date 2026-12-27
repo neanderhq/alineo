@@ -137,6 +137,7 @@ test("sweep and immediate notifications share workspace, recipient and sender em
   };
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      if (specifier === "../lib/dates") return next(specifier + ".ts", context);
       if (!context.parentURL?.startsWith(root.href) || !specifier.startsWith("./")) return next(specifier, context);
       const name = specifier.slice(2);
       if (stubs[name]) return next("data:text/javascript," + encodeURIComponent(
