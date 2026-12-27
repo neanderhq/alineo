@@ -13,7 +13,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { apiRequest, LONG_LIMIT_MS } from "@/lib/api-request";
+import { apiRequest, LONG_LIMIT_MS, PREVIEW_LIMIT_MS } from "@/lib/api-request";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { downloadCsv, parseEmails } from "@/lib/people";
 import { EMPLOYEE_CSV_HEADERS } from "@/server/csv";
@@ -114,7 +114,7 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
     setConfirmImport(false);
     setPreviewing(dryRun);
     try {
-      const { ok, status, data } = await apiRequest("/api/imports/employees", "POST", { csv: csvText, dryRun }, dryRun ? undefined : LONG_LIMIT_MS);
+      const { ok, status, data } = await apiRequest("/api/imports/employees", "POST", { csv: csvText, dryRun }, dryRun ? PREVIEW_LIMIT_MS : LONG_LIMIT_MS);
       if (status === 401) return;
       if (!status) {
         setResult(null);

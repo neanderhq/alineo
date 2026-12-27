@@ -196,6 +196,8 @@ export function GoalSheet({
   const [commentUnsent, setCommentUnsent] = useState(false);
   const [overlap, setOverlap] = useState<(keyof GoalDraft)[]>([]);
   const [accessOverlap, setAccessOverlap] = useState<string[]>([]);
+  // A conflict after a save without an answer can be this person's own earlier save.
+  const [unanswered, setUnanswered] = useState(false);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
   const [newAccessUserId, setNewAccessUserId] = useState("");
   const [newAccessPermission, setNewAccessPermission] = useState<Permission>("viewer");
@@ -205,7 +207,10 @@ export function GoalSheet({
     const latest = draftFrom(objective);
     const { access, ...fields } = edits;
     const mine = access && rebaseAccessEdits(base.values.access, access, latest.access);
-    setOverlap((previous) => [...new Set([...previous, ...bothChanged(base.values, fields as Partial<GoalDraft>, latest)])]);
+    const changed = bothChanged(base.values, fields as Partial<GoalDraft>, latest);
+    // Two private parents look the same here, so the person hears of one whenever they chose another.
+    if (fields.parentObjectiveId && latest.parentObjectiveId === HIDDEN_PARENT) changed.push("parentObjectiveId");
+    setOverlap((previous) => [...new Set([...previous, ...changed])]);
     if (access) {
       const changedByBoth = [...new Set([...base.values.access, ...access].map((entry) => entry.userId))].filter((id) => {
         const [before, edited, theirs] = [base.values.access, access, latest.access].map((list) => permissionFor(list, id));
@@ -216,8 +221,10 @@ export function GoalSheet({
     setEdits({ ...remainingEdits(fields as Partial<GoalDraft>, latest), ...(mine && !sameAccess(mine, latest.access) ? { access: mine } : {}) });
     setBase({ version: objective.version, values: latest });
     setReloadAfterConflict(false);
-    setError("Someone else changed this goal. Your edits are still here. Review the updated fields and save again.");
-  }, [base, edits, objective, reloadAfterConflict]);
+    setError(unanswered
+      ? "This goal changed after your first try. It may be your own earlier save. Check the fields, and save again only if something is missing."
+      : "Someone else changed this goal. Your edits are still here. Review the updated fields and save again.");
+  }, [base, edits, objective, reloadAfterConflict, unanswered]);
 
   useEffect(() => {
     if (!openSections.basics) return;
@@ -312,7 +319,8 @@ export function GoalSheet({
     if (fields.teamId !== nullable(before.teamId)) body.teamId = fields.teamId;
     if (fields.dueDate !== (before.dueDate || null)) body.dueDate = fields.dueDate;
     if (fields.status !== before.status) body.status = fields.status;
-    if (fields.parentObjectiveId !== nullable(before.parentObjectiveId)) body.parentObjectiveId = fields.parentObjectiveId;
+    // A private parent comes without its id, so compare the choices: removing it sends null too.
+    if (draft.parentObjectiveId !== before.parentObjectiveId) body.parentObjectiveId = fields.parentObjectiveId;
     if (canEditPrivacy) {
       if (privacy.ownerId !== nullable(before.ownerId)) body.ownerId = privacy.ownerId;
       if (privacy.visibility !== before.visibility) body.visibility = privacy.visibility;
@@ -360,12 +368,17 @@ export function GoalSheet({
         : await apiRequest("/api/objectives", "POST", body);
       if (!result.ok) {
         if (result.status === 409) {
-          setError("Someone else changed this goal. Your edits are still here. Try again to load the latest version.");
+          setError(unanswered
+            ? "This goal changed after your first try. It may be your own earlier save. Try again to load the latest version."
+            : "Someone else changed this goal. Your edits are still here. Try again to load the latest version.");
           setReloadAfterConflict(true);
           await loadWorkspace();
         } else {
           setError(describeSaveError(result, "goal"));
-          if (!result.status) void loadWorkspace();
+          if (!result.status) {
+            setUnanswered(true);
+            void loadWorkspace();
+          }
         }
         return;
       }
@@ -641,7 +654,7 @@ export function GoalSheet({
           </div>
 
           <div className="space-y-3 border-t px-6 py-4">
-            <TheirChanges changes={theirChanges} />
+            <TheirChanges maybeOwn={unanswered} changes={theirChanges} />
             {error && (
               <Alert variant="destructive" role="alert">
                 <AlertTitle>{errorTitle(error, "Goal not saved")}</AlertTitle>

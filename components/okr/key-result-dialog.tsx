@@ -87,6 +87,8 @@ export function KeyResultDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [overlap, setOverlap] = useState<(keyof KeyResultDraft)[]>([]);
+  // A conflict after a save without an answer can be this person's own earlier save.
+  const [unanswered, setUnanswered] = useState(false);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
 
   // The latest version comes in under this person's own edits.
@@ -97,8 +99,10 @@ export function KeyResultDialog({
     setEdits(remainingEdits(edits, latest));
     setBase({ version: keyResult.version, values: latest });
     setReloadAfterConflict(false);
-    setError("Someone else changed this key result. Your edits are still here. Review the updated fields and save again.");
-  }, [base, edits, keyResult, reloadAfterConflict]);
+    setError(unanswered
+      ? "This key result changed after your first try. It may be your own earlier save. Check the fields, and save again only if something is missing."
+      : "Someone else changed this key result. Your edits are still here. Review the updated fields and save again.");
+  }, [base, edits, keyResult, reloadAfterConflict, unanswered]);
 
   const members = (workspace?.members ?? []).filter((member) => member.isActive);
   const binary = draft.metricType === "binary";
@@ -171,12 +175,17 @@ export function KeyResultDialog({
         : await apiRequest("/api/key-results", "POST", body);
       if (!result.ok) {
         if (result.status === 409) {
-          setError("Someone else changed this key result. Your edits are still here. Try again to load the latest version.");
+          setError(unanswered
+            ? "This key result changed after your first try. It may be your own earlier save. Try again to load the latest version."
+            : "Someone else changed this key result. Your edits are still here. Try again to load the latest version.");
           setReloadAfterConflict(true);
           await loadWorkspace();
         } else {
           setError(describeSaveError(result, "key result"));
-          if (!result.status) void loadWorkspace();
+          if (!result.status) {
+            setUnanswered(true);
+            void loadWorkspace();
+          }
         }
         return;
       }
@@ -272,7 +281,7 @@ export function KeyResultDialog({
               <DateField id="kr-due" label="Due date" value={draft.dueDate} onChange={(value) => update("dueDate", value)} />
             </Field>
           </div>
-          <TheirChanges changes={overlap.filter((key) => key in edits).map((key) => ({ label: fieldLabels[key], value: shown(key) }))} />
+          <TheirChanges maybeOwn={unanswered} changes={overlap.filter((key) => key in edits).map((key) => ({ label: fieldLabels[key], value: shown(key) }))} />
           {error && (
             <Alert variant="destructive" role="alert">
               <AlertTitle>{errorTitle(error, "Key result not saved")}</AlertTitle>

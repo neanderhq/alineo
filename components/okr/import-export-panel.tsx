@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
-import { apiRequest, LONG_LIMIT_MS, savedMessage } from "@/lib/api-request";
+import { apiRequest, LONG_LIMIT_MS, PREVIEW_LIMIT_MS, savedMessage } from "@/lib/api-request";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useWorkspace } from "./workspace-context";
 
@@ -36,7 +36,7 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
     setErrors([]);
     setPreviewedCsv(null);
     try {
-      const result = await apiRequest("/api/imports/okrs", "POST", { csv, dryRun }, dryRun ? undefined : LONG_LIMIT_MS);
+      const result = await apiRequest("/api/imports/okrs", "POST", { csv, dryRun }, dryRun ? PREVIEW_LIMIT_MS : LONG_LIMIT_MS);
       const data = result.data as ImportResponse;
       setErrors(data.errors);
       if (!result.status) {

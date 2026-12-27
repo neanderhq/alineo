@@ -668,6 +668,58 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       await held.stop();
     });
 
+    await step('Own earlier save', async () => {
+      for (const { name, url, save, open, own } of [
+        { name: 'Edit goal', url: '^/api/objectives/[^/]+$', save: 'Save goal', open: menu('[id^=goal-actions-]', 'Edit'), own: goal => goal },
+        { name: 'Edit key result', url: '^/api/key-results/[^/]+$', save: 'Save key result', open: async () => { await goalRow(); await menu('[id^=key-result-actions-]', 'Edit key result')(); }, own: goal => goal.keyResults[0] },
+      ]) {
+        await go('/goals');
+        await open();
+        const dialog = page.getByRole('dialog', { name });
+        await dialog.getByLabel('Title', { exact: true }).fill(word);
+        const held = await holdSaves(page, url);
+        await dialog.getByRole('button', { name: save }).click();
+        await held.request();
+        const { version } = held.body();
+        // The save went through, only its answer was lost.
+        changeWorkspace = (data, goal) => Object.assign(own(goal), { version: version + 1, title: word });
+        await page.clock.fastForward(60_000);
+        await settle();
+        await held.drop();
+        await dialog.getByLabel('Title', { exact: true }).fill(`${word} again`);
+        await dialog.getByRole('button', { name: save }).click();
+        await held.request();
+        await held.answer(409, { error: REFUSAL });
+        const alert = dialog.getByRole('alert');
+        await alert.getByText(/Check the fields|Review the updated fields/).waitFor();
+        check(`${name}: after a lost answer, says that it may be their own earlier save`, await alert.getByText(/may be your own earlier save/).count() === 1 && await dialog.getByText(/someone else|other person|you both/i).count() === 0, await alert.innerText());
+        check(`${name}: after a lost answer, still shows the saved value`, await dialog.getByLabel('The saved version').innerText() === `Title: ${word}`);
+        await held.stop();
+      }
+    });
+
+    await step('Private parent', async () => {
+      changeWorkspace = (data, goal) => Object.assign(goal, { parentObjectiveId: null, parentRestricted: true });
+      await go('/goals');
+      await menu('[id^=goal-actions-]', 'Edit')();
+      const dialog = page.getByRole('dialog', { name: 'Edit goal' });
+      const parent = dialog.getByLabel('Aligned to', { exact: true });
+      check('Private parent: is shown without its name', await parent.innerText() === 'Private goal');
+      await parent.click();
+      await page.getByRole('option', { name: 'Not aligned', exact: true }).click();
+      const held = await holdSaves(page, '^/api/objectives/[^/]+$');
+      await dialog.getByRole('button', { name: 'Save goal' }).click();
+      await held.request();
+      const { version } = held.body();
+      check('Private parent: choosing Not aligned is sent', JSON.stringify(held.body()) === JSON.stringify({ version, parentObjectiveId: null }), JSON.stringify(held.body()));
+      changeWorkspace = (data, goal) => Object.assign(goal, { version: version + 5, parentObjectiveId: null, parentRestricted: true });
+      await held.answer(409, { error: REFUSAL });
+      await dialog.getByText(/Your edits are still here\. Review/).waitFor();
+      check('Private parent: a conflict lists it, since it may be another one', await theirs(dialog).count() === 1 && await theirs(dialog).innerText() === 'Aligned to: Private goal');
+      check('Private parent: the choice is kept', await parent.innerText() === 'Not aligned');
+      await held.stop();
+    });
+
     await step('Previews and imports', async () => {
       for (const { name, path, url, field, open, preview, answer, confirm, running, notice } of [
         { name: 'Goal import', path: '/goals', url: '^/api/imports/okrs$', field: () => page.getByLabel('OKR CSV'), open: () => button('Import and export CSV').click(), preview: 'Preview import',

@@ -2,6 +2,8 @@ import { releaseGuards } from "./leave-guard.ts";
 
 /** Long enough for a slow connection. After this the person gets their form back. */
 const ANSWER_LIMIT_MS = 20_000;
+/** For import previews: nothing is saved, but the limit includes uploading the file. */
+export const PREVIEW_LIMIT_MS = 60_000;
 /** For imports and anything else that sends many emails, one after another. */
 export const LONG_LIMIT_MS = 15 * 60_000;
 
