@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { useLast } from "@/components/motion/motion";
 import { apiRequest } from "@/lib/api-request";
-import { releaseGuards, tryToLeave } from "@/lib/leave-guard";
+import { askBefore, releaseGuards } from "@/lib/leave-guard";
 
 interface WorkspaceSwitcherProps {
   workspace: Workspace;
@@ -49,7 +49,6 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
     : [currentCompany];
 
   async function switchWorkspace(target: { id: string; name: string }) {
-    if (target.id === currentCompany.id) return;
     setBusy(true);
     setError(null);
     setSwitchingTo(target);
@@ -116,7 +115,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
             return (
               <DropdownMenuItem
                 key={ws.id}
-                onClick={() => tryToLeave(() => void switchWorkspace(ws))}
+                onClick={() => { if (!isCurrent) askBefore(() => void switchWorkspace(ws)); }}
                 className="flex items-center justify-between cursor-pointer focus:bg-sidebar-accent focus:text-sidebar-foreground"
               >
                 <div className="min-w-0 pr-2">
@@ -131,7 +130,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
           <DropdownMenuSeparator className="bg-sidebar-border" />
 
           <DropdownMenuItem
-            onClick={() => { setError(null); setCreateDialogOpen(true); }}
+            onClick={() => askBefore(() => { setError(null); setCreateDialogOpen(true); })}
             className="cursor-pointer text-brand-teal focus:bg-brand-teal/10 focus:text-brand-teal font-medium"
           >
             <Plus className="mr-2 size-4" />

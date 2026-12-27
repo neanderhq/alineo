@@ -24,16 +24,19 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
   const [previewedCsv, setPreviewedCsv] = useState<string | null>(null);
   const [errors, setErrors] = useState<ImportResponse["errors"]>([]);
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState("");
-  useLeaveGuard(busy, Boolean(csv.trim()));
+  useLeaveGuard(importing && "importing goals", Boolean(csv.trim()));
 
   async function submit(dryRun: boolean) {
+    if (busy) return;
     setBusy(true);
+    setImporting(!dryRun);
     setMessage("");
     setErrors([]);
     setPreviewedCsv(null);
     try {
-      const result = await apiRequest("/api/imports/okrs", "POST", { csv, dryRun }, LONG_LIMIT_MS);
+      const result = await apiRequest("/api/imports/okrs", "POST", { csv, dryRun }, dryRun ? undefined : LONG_LIMIT_MS);
       const data = result.data as ImportResponse;
       setErrors(data.errors);
       if (!result.status) {
@@ -50,6 +53,7 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
       }
     } finally {
       setBusy(false);
+      setImporting(false);
     }
   }
 
@@ -77,7 +81,7 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
               <Button variant="outline" disabled={busy || !csv.trim()} onClick={() => void submit(true)}>Preview import</Button>
               <Button disabled={busy || previewedCsv !== csv} onClick={() => void submit(false)}>Import goals</Button>
             </div>
-            <p role="status" className="text-sm empty:hidden">{message}</p>
+            <p role="status" className="text-sm empty:hidden">{importing ? "Importing… A large file can take several minutes, so keep this page open." : message}</p>
             {!!errors?.length && (
               <ul className="space-y-1 text-sm">
                 {errors.map((error, index) => (

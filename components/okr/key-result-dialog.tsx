@@ -10,7 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { KeyResult, Objective } from "@/app/types";
 import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
-import { describeSaveError } from "./goal-utils";
+import { formatDate } from "@/lib/dates";
+import { bothChanged, describeSaveError, remainingEdits } from "./goal-utils";
+import { TheirChanges } from "./their-changes";
 import { useWorkspace } from "./workspace-context";
 
 const NONE = "none";
@@ -20,6 +22,11 @@ const metricLabels: Record<KeyResult["metricType"], string> = {
   percentage: "Percentage",
   currency: "Currency",
   binary: "Done / not done",
+};
+
+const fieldLabels: Record<keyof KeyResultDraft, string> = {
+  title: "Title", metricType: "Metric type", direction: "Direction", unit: "Unit", baseline: "Baseline",
+  target: "Target", current: "Current", ownerId: "Owner", dueDate: "Due date",
 };
 
 interface KeyResultDraft {
@@ -79,22 +86,25 @@ export function KeyResultDialog({
   const draft = { ...base.values, ...edits };
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [overlap, setOverlap] = useState<(keyof KeyResultDraft)[]>([]);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
 
   // The latest version comes in under this person's own edits.
   useEffect(() => {
     if (!reloadAfterConflict || !keyResult || keyResult.version === base.version) return;
-    setBase({ version: keyResult.version, values: draftFrom(keyResult) });
+    const latest = draftFrom(keyResult);
+    setOverlap((previous) => [...new Set([...previous, ...bothChanged(base.values, edits, latest)])]);
+    setEdits(remainingEdits(edits, latest));
+    setBase({ version: keyResult.version, values: latest });
     setReloadAfterConflict(false);
     setError("Someone else changed this key result. Your edits are still here. Review the updated fields and save again.");
-  }, [base, keyResult, reloadAfterConflict]);
+  }, [base, edits, keyResult, reloadAfterConflict]);
 
   const members = (workspace?.members ?? []).filter((member) => member.isActive);
   const binary = draft.metricType === "binary";
 
   function change(patch: Partial<KeyResultDraft>) {
-    setEdits((previous) => Object.fromEntries(Object.entries({ ...previous, ...patch })
-      .filter(([key, value]) => value !== base.values[key as keyof KeyResultDraft])));
+    setEdits((previous) => remainingEdits({ ...previous, ...patch }, base.values));
   }
 
   function update<K extends keyof KeyResultDraft>(key: K, value: KeyResultDraft[K]) {
@@ -105,6 +115,15 @@ export function KeyResultDialog({
     change(metricType === "binary"
       ? { metricType, direction: "increasing", baseline: "0", target: "1", current: draft.current === "1" ? "1" : "0" }
       : { metricType, unit: metricType === "percentage" && !draft.unit ? "%" : draft.unit });
+  }
+
+  function shown(key: keyof KeyResultDraft) {
+    const value = base.values[key];
+    if (key === "metricType") return metricLabels[base.values.metricType];
+    if (key === "direction") return base.values.direction === "increasing" ? "Increase to target" : "Decrease to target";
+    if (key === "ownerId") return value === NONE ? "No owner" : workspace?.members.find((member) => member.id === value)?.name ?? "Former member";
+    if (key === "dueDate") return value ? formatDate(value) : "No date";
+    return value;
   }
 
   async function save(event: React.FormEvent) {
@@ -253,6 +272,7 @@ export function KeyResultDialog({
               <DateField id="kr-due" label="Due date" value={draft.dueDate} onChange={(value) => update("dueDate", value)} />
             </Field>
           </div>
+          <TheirChanges changes={overlap.filter((key) => key in edits).map((key) => ({ label: fieldLabels[key], value: shown(key) }))} />
           {error && (
             <Alert variant="destructive" role="alert">
               <AlertTitle>{errorTitle(error, "Key result not saved")}</AlertTitle>

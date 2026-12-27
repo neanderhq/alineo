@@ -4,6 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { returnFocusTo } from "./return-focus";
 
 /** One short form in a dialog. The page owns the values, so closing it never loses what was typed. */
 export function FormDialog({ open, title, description, submitLabel, busy, canSubmit = true, error, onSubmit, onClose, children }: {
@@ -26,11 +27,8 @@ export function FormDialog({ open, title, description, submitLabel, busy, canSub
         onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          // Saving can remove the button that opened this, so the page heading is the fallback.
-          const button = opener.current;
-          const heading = document.querySelector<HTMLElement>("main h1");
-          if (button?.isConnected && button !== document.body && !button.matches(":disabled")) button.focus();
-          else if (heading) { heading.tabIndex = -1; heading.style.outline = "none"; heading.focus(); }
+          // Saving can remove the button that opened this.
+          returnFocusTo(opener.current);
         }}
       >
         <DialogHeader>

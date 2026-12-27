@@ -25,7 +25,7 @@ import { useWorkspace } from "@/components/okr/workspace-context";
 import { LONG_LIMIT_MS } from "@/lib/api-request";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
-import type { CheckInCadence } from "@/app/types";
+import type { CheckInCadence, Cycle } from "@/app/types";
 
 const today = new Date().toISOString().slice(0, 10);
 const thisYear = String(new Date().getFullYear());
@@ -71,8 +71,9 @@ export default function CyclesPage() {
 
   // What was saved last shows even when the refresh after it failed.
   const [lastSaved, setLastSaved] = useState<{ cycleId: string; version: number; text: string } | null>(null);
-  const savedReflection = lastSaved && lastSaved.cycleId === selectedCycle?.id && lastSaved.version >= selectedCycle.version
-    ? lastSaved.text : selectedCycle?.finalReflection ?? "";
+  const savedText = (cycle: Cycle) => lastSaved && lastSaved.cycleId === cycle.id && lastSaved.version >= cycle.version
+    ? lastSaved.text : cycle.finalReflection ?? "";
+  const savedReflection = selectedCycle ? savedText(selectedCycle) : "";
   // Each cycle keeps its own draft. Without one, a refresh brings in the saved text.
   const [drafts, setDrafts] = useState<Record<string, { text: string; base: string }>>({});
   const draft = selectedCycle && drafts[selectedCycle.id];
@@ -90,10 +91,12 @@ export default function CyclesPage() {
     setDrafts(({ [cycle.id]: _saved, ...others }) => others);
   }
 
+  // A draft equal to the saved text, for example after a save whose answer never came, has nothing left to lose.
+  const unsavedDrafts = (workspace?.cycles ?? []).filter((cycle) => cycle.id in drafts && drafts[cycle.id].text.trim() !== savedText(cycle).trim());
   const newCycleChanged = Boolean(cycleName.trim()) || form === "new" && (requireApproval || checkInCadence !== "weekly"
     || (dateMode === "custom" ? startDate !== today || endDate !== today : presetYear !== thisYear || presetQuarter !== thisQuarter));
   // Closing a form keeps what was typed. Leaving the page would lose it.
-  useLeaveGuard(false, newCycleChanged || Object.keys(drafts).length > 0 || openReason !== CLOSING_NOTE || Boolean(reopenReason.trim()));
+  useLeaveGuard(false, newCycleChanged || unsavedDrafts.length > 0 || openReason !== CLOSING_NOTE || Boolean(reopenReason.trim()));
 
   function openForm(next: "new" | "reflection" | "close" | "reopen") {
     setFeedback(null);
@@ -113,6 +116,13 @@ export default function CyclesPage() {
     if (created?.cycle?.id && mounted.current) {
       setSelectedCycleId(created.cycle.id);
       setCycleName("");
+      setDateMode("preset");
+      setPresetYear(thisYear);
+      setPresetQuarter(thisQuarter);
+      setStartDate(today);
+      setEndDate(today);
+      setRequireApproval(false);
+      setCheckInCadence("weekly");
       setForm(null);
     }
   }
@@ -230,7 +240,7 @@ export default function CyclesPage() {
                 <div className="space-y-1">
                   <h3 className="text-sm font-medium">Final reflection</h3>
                   <p className={cn("max-w-3xl whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", !savedReflection && "text-muted-foreground")}>{savedReflection || "Not written yet."}</p>
-                  {reflectionDraft !== savedReflection && form === null && <p className="text-sm text-muted-foreground" role="status">Your draft is kept here but not saved yet.</p>}
+                  {unsavedDrafts.some((cycle) => cycle.id === selectedCycle.id) && form === null && <p className="text-sm text-muted-foreground" role="status">Your draft is kept here but not saved yet.</p>}
                 </div>
                 {canManage && (
                   <div className="flex flex-wrap gap-2">

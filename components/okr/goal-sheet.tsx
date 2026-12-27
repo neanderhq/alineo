@@ -3,6 +3,7 @@
 import { CountBadge } from "@/components/okr/count-badge";
 import { DateField } from "@/components/okr/date-field";
 import { avatarColor } from "@/lib/avatar";
+import { formatDate } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -18,14 +19,20 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { Cycle, GoalLevel, GoalStatus, GoalVisibility, KeyResult, Objective } from "@/app/types";
 import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
-import { approvalLabels, describeSaveError, initials, levelLabels, selfAndDescendantIds, statusLabels } from "./goal-utils";
+import { approvalLabels, bothChanged, describeSaveError, initials, levelLabels, remainingEdits, selfAndDescendantIds, statusLabels } from "./goal-utils";
 import { GoalComments } from "./goal-comments";
+import { TheirChanges } from "./their-changes";
 import { useWorkspace } from "./workspace-context";
 
 const NONE = "none";
 const HIDDEN_PARENT = "hidden-parent";
 
 type Permission = "viewer" | "editor";
+
+const fieldLabels: Record<Exclude<keyof GoalDraft, "access">, string> = {
+  title: "Title", description: "Description", level: "Level", teamId: "Team", ownerId: "Owner",
+  dueDate: "Due date", status: "Status", parentObjectiveId: "Aligned to", visibility: "Privacy",
+};
 
 interface GoalDraft {
   title: string;
@@ -68,6 +75,12 @@ function idsWith(access: GoalDraft["access"], permission: Permission) {
 function sameIds(left: string[], right: string[]) {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
+
+function sameAccess(left: GoalDraft["access"], right: GoalDraft["access"]) {
+  return sameIds(idsWith(left, "viewer"), idsWith(right, "viewer")) && sameIds(idsWith(left, "editor"), idsWith(right, "editor"));
+}
+
+const permissionFor = (access: GoalDraft["access"], userId: string) => access.find((entry) => entry.userId === userId)?.permission;
 
 function rebaseAccessEdits(
   original: GoalDraft["access"],
@@ -181,6 +194,8 @@ export function GoalSheet({
   const [saving, setSaving] = useState(false);
   const [posting, setPosting] = useState(false);
   const [commentUnsent, setCommentUnsent] = useState(false);
+  const [overlap, setOverlap] = useState<(keyof GoalDraft)[]>([]);
+  const [accessOverlap, setAccessOverlap] = useState<string[]>([]);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
   const [newAccessUserId, setNewAccessUserId] = useState("");
   const [newAccessPermission, setNewAccessPermission] = useState<Permission>("viewer");
@@ -188,13 +203,21 @@ export function GoalSheet({
   useEffect(() => {
     if (!reloadAfterConflict || !objective || objective.version === base.version) return;
     const latest = draftFrom(objective);
-    setEdits((previous) => previous.access
-      ? { ...previous, access: rebaseAccessEdits(base.values.access, previous.access, latest.access) }
-      : previous);
+    const { access, ...fields } = edits;
+    const mine = access && rebaseAccessEdits(base.values.access, access, latest.access);
+    setOverlap((previous) => [...new Set([...previous, ...bothChanged(base.values, fields as Partial<GoalDraft>, latest)])]);
+    if (access) {
+      const changedByBoth = [...new Set([...base.values.access, ...access].map((entry) => entry.userId))].filter((id) => {
+        const [before, edited, theirs] = [base.values.access, access, latest.access].map((list) => permissionFor(list, id));
+        return edited !== before && theirs !== before && theirs !== edited;
+      });
+      setAccessOverlap((previous) => [...new Set([...previous, ...changedByBoth])]);
+    }
+    setEdits({ ...remainingEdits(fields as Partial<GoalDraft>, latest), ...(mine && !sameAccess(mine, latest.access) ? { access: mine } : {}) });
     setBase({ version: objective.version, values: latest });
     setReloadAfterConflict(false);
     setError("Someone else changed this goal. Your edits are still here. Review the updated fields and save again.");
-  }, [base, objective, reloadAfterConflict]);
+  }, [base, edits, objective, reloadAfterConflict]);
 
   useEffect(() => {
     if (!openSections.basics) return;
@@ -231,10 +254,31 @@ export function GoalSheet({
     }
     setEdits((previous) => {
       const next = { ...previous, [key]: value };
-      if (value === base.values[key]) delete next[key];
+      if (value === base.values[key] || key === "access" && sameAccess(value as GoalDraft["access"], base.values.access)) delete next[key];
       return next;
     });
   }
+
+  function shown(key: Exclude<keyof GoalDraft, "access">) {
+    const saved = base.values;
+    if (key === "level") return levelLabels[saved.level];
+    if (key === "status") return statusLabels[saved.status];
+    if (key === "visibility") return visibilityOptions.find((option) => option.value === saved.visibility)!.label;
+    if (key === "teamId") return saved.teamId === NONE ? "No team" : teams.find((team) => team.id === saved.teamId)?.name ?? "Another team";
+    if (key === "ownerId") return saved.ownerId === NONE ? "No owner" : memberById.get(saved.ownerId)?.name ?? "Former member";
+    if (key === "dueDate") return saved.dueDate ? formatDate(saved.dueDate) : "No date";
+    if (key === "parentObjectiveId") return saved.parentObjectiveId === NONE ? "Not aligned"
+      : (workspace?.cycles ?? []).flatMap((candidate) => candidate.objectives).find((candidate) => candidate.id === saved.parentObjectiveId)?.title ?? "Private goal";
+    return saved[key];
+  }
+
+  const theirChanges = [
+    ...overlap.filter((key) => key !== "access" && key in edits).map((key) => ({ label: fieldLabels[key as keyof typeof fieldLabels], value: shown(key as keyof typeof fieldLabels) })),
+    ...accessOverlap.filter((id) => permissionFor(draft.access, id) !== permissionFor(base.values.access, id)).map((id) => {
+      const permission = permissionFor(base.values.access, id);
+      return { label: `Access for ${memberById.get(id)?.name ?? "Former member"}`, value: permission === "editor" ? "Editor" : permission === "viewer" ? "Viewer" : "Removed" };
+    }),
+  ];
 
   function addAccess() {
     if (!newAccessUserId) return;
@@ -272,7 +316,7 @@ export function GoalSheet({
     if (canEditPrivacy) {
       if (privacy.ownerId !== nullable(before.ownerId)) body.ownerId = privacy.ownerId;
       if (privacy.visibility !== before.visibility) body.visibility = privacy.visibility;
-      if (!sameIds(privacy.viewerIds, idsWith(before.access, "viewer")) || !sameIds(privacy.editorIds, idsWith(before.access, "editor"))) {
+      if (!sameAccess(draft.access, before.access)) {
         body.viewerIds = privacy.viewerIds;
         body.editorIds = privacy.editorIds;
       }
@@ -597,6 +641,7 @@ export function GoalSheet({
           </div>
 
           <div className="space-y-3 border-t px-6 py-4">
+            <TheirChanges changes={theirChanges} />
             {error && (
               <Alert variant="destructive" role="alert">
                 <AlertTitle>{errorTitle(error, "Goal not saved")}</AlertTitle>

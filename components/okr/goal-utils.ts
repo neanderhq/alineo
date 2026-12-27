@@ -60,6 +60,16 @@ export function selfAndDescendantIds(objectives: Objective[], objectiveId: strin
 }
 
 /** Turns API failures into messages that say what happened and what to do next. */
+/** The fields this person edited that someone else also changed, to something different. */
+export function bothChanged<T extends object>(before: T, edits: Partial<T>, latest: T) {
+  return (Object.keys(edits) as (keyof T)[]).filter((key) => latest[key] !== before[key] && latest[key] !== edits[key]);
+}
+
+/** Edits that still differ from what is saved. */
+export function remainingEdits<T extends object>(edits: Partial<T>, saved: T) {
+  return Object.fromEntries(Object.entries(edits).filter(([key, value]) => value !== saved[key as keyof T])) as Partial<T>;
+}
+
 export function describeSaveError(result: ApiResult, noun: "goal" | "key result") {
   const serverMessage = result.data.error ?? "The request failed.";
   if (result.status === 403 && /closed/i.test(serverMessage)) {

@@ -68,6 +68,11 @@ export function CheckInModal({
   const [saving, setSaving] = useState(false);
   const entries = JSON.stringify([value, effectiveDate, confidence, note, blockers]);
   const [started] = useState(entries);
+  // A refresh must not renew the version on its own: after an unanswered save, the old one is what stops a second copy.
+  const [version, setVersion] = useState(keyResult.version);
+  const [conflict, setConflict] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
+  if (conflict && keyResult.version !== version) setVersion(keyResult.version);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -76,10 +81,11 @@ export function CheckInModal({
     const numeric = Number(value);
     if (value.trim() === "" || !Number.isFinite(numeric)) return setError("Enter the new value as a number.");
     if (!effectiveDate) return setError("Choose the date this value applies to.");
+    setConflict(false);
     setSaving(true);
     try {
       const result = await apiRequest(`/api/key-results/${keyResult.id}/check-ins`, "POST", {
-        version: keyResult.version,
+        version,
         value: numeric,
         effectiveDate,
         confidence,
@@ -89,11 +95,15 @@ export function CheckInModal({
       });
       if (!result.ok) {
         if (result.status === 409) {
-          setError(CONFLICT_MESSAGE);
+          setError(unanswered ? "This key result changed after your first try. That check-in may already be saved, so check its history before saving again." : CONFLICT_MESSAGE);
+          setConflict(true);
           await onConflict();
         } else {
           setError(result.data.error ?? "The check-in could not be saved.");
-          if (!result.status) void onConflict();
+          if (!result.status) {
+            setUnanswered(true);
+            void onConflict();
+          }
         }
         return;
       }

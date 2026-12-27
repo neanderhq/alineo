@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { Cycle, Workspace } from "@/app/types";
 import { apiRequest, requestJson, savedMessage } from "@/lib/api-request";
-import { releaseGuards, tryToLeave } from "@/lib/leave-guard";
+import { askBefore, releaseGuards } from "@/lib/leave-guard";
 
 export type Feedback = { tone: "success" | "error"; message: string } | null;
 
@@ -136,6 +136,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     pageData.clear();
+    releaseGuards();
     window.location.href = "/";
   }
 
@@ -160,7 +161,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         loadWorkspace,
         send,
         exportCycle,
-        logout: () => tryToLeave(() => void logout()),
+        logout: () => askBefore(() => void logout()),
         canManage,
         isAdmin,
       }}
