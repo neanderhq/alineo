@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
 import { PasswordField } from "@/components/auth/password-field";
+import { requestJson } from "@/lib/api-request";
 
 type Mode = "login" | "signup";
 
@@ -26,18 +27,13 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
     try {
       const endpoint = mode === "login" ? "/api/auth/sign-in/email" : "/api/auth/sign-up/email";
       const body = mode === "login" ? { email, password } : { name, email, password };
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message ?? data.error ?? "Could not sign you in.");
+      const { ok, status, data } = await requestJson(endpoint, "POST", body);
+      if (!ok) throw new Error(String(data.message ?? data.error ?? "Could not sign you in."));
 
-      if (response.status === 202) {
+      if (status === 202) {
         setMode("login");
         setPassword("");
-        setMessage(data.message);
+        setMessage(data.message as string);
         return;
       }
 
@@ -60,14 +56,9 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/recovery-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Could not create a reset link.");
-      setMessage(data.message);
+      const { ok, data } = await requestJson("/api/recovery-link", "POST", { email });
+      if (!ok) throw new Error(data.error ?? "Could not create a reset link.");
+      setMessage(data.message as string);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create a reset link.");
     } finally {
@@ -100,7 +91,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
         {!isLogin && (
           <div data-auth-field="">
             <label htmlFor="name">Full name</label>
-            <input id="name" required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
+            <input id="name" required readOnly={busy} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
           </div>
         )}
         <div data-auth-field="">
@@ -110,6 +101,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
             id="email"
             type="email"
             required
+            readOnly={busy}
             value={email}
             onChange={(event) => {
               setEmail(event.target.value);
@@ -122,6 +114,7 @@ export function AuthScreen({ initialNotice = null }: { initialNotice?: string | 
         </div>
         <PasswordField
           key={mode}
+          readOnly={busy}
           minLength={isLogin ? undefined : 8}
           value={password}
           onChange={(event) => setPassword(event.target.value)}

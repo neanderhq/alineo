@@ -5,11 +5,19 @@ import { cn } from "../../lib/utils"
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { Button } from "./button"
+import { BusyContext, BusyFields, keepOpenWhile } from "./busy-fields"
 
+/** While `busy`, nothing closes the dialog and nothing in it can be edited. */
 function AlertDialog({
+  busy = false,
+  onOpenChange,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+}: React.ComponentProps<typeof AlertDialogPrimitive.Root> & { busy?: boolean }) {
+  return (
+    <BusyContext value={busy}>
+      <AlertDialogPrimitive.Root data-slot="alert-dialog" onOpenChange={keepOpenWhile(busy, onOpenChange)} {...props} />
+    </BusyContext>
+  )
 }
 
 function AlertDialogTrigger({
@@ -48,6 +56,7 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
+  children,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
@@ -64,7 +73,9 @@ function AlertDialogContent({
           className
         )}
         {...props}
-      />
+      >
+        <BusyFields>{children}</BusyFields>
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   )
 }

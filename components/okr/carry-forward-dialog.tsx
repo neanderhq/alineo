@@ -10,7 +10,9 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Objective } from "@/app/types";
-import { apiRequest, statusLabels } from "./goal-utils";
+import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
+import { statusLabels } from "./goal-utils";
+import { useMounted } from "./use-mounted";
 import { useWorkspace } from "./workspace-context";
 
 type BaselineMode = "keep" | "current_as_baseline";
@@ -30,6 +32,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
   const [baselineMode, setBaselineMode] = useState<BaselineMode>("keep");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const mounted = useMounted();
 
   const source = cycles.find((cycle) => cycle.id === sourceId);
   const targets = cycles.filter((cycle) => cycle.id !== sourceId && cycle.status !== "closed");
@@ -67,11 +70,11 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
         setError(result.data.error ?? "Goals could not be carried forward.");
         return;
       }
-      await loadWorkspace();
-      setSelectedCycleId(targetId);
+      const refreshed = await loadWorkspace();
+      if (mounted.current) setSelectedCycleId(targetId);
       const carried = Number(result.data.carried ?? selected.size);
       const keyResults = Number(result.data.keyResults ?? 0);
-      setFeedback({ tone: "success", message: `Carried forward ${carried} goal${carried === 1 ? "" : "s"} and ${keyResults} key result${keyResults === 1 ? "" : "s"}.` });
+      setFeedback({ tone: "success", message: savedMessage(`Carried forward ${carried} goal${carried === 1 ? "" : "s"} and ${keyResults} key result${keyResults === 1 ? "" : "s"}.`, refreshed) });
       onClose();
     } finally {
       setSaving(false);
@@ -79,7 +82,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
   }
 
   return (
-    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Carry forward goals</DialogTitle>
@@ -165,7 +168,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
 
           {error && (
             <Alert variant="destructive" role="alert">
-              <AlertTitle>Goals not carried forward</AlertTitle>
+              <AlertTitle>{errorTitle(error, "Goals not carried forward")}</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}

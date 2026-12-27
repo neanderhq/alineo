@@ -9,7 +9,8 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { KeyResult, Objective } from "@/app/types";
-import { apiRequest, describeSaveError } from "./goal-utils";
+import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
+import { describeSaveError } from "./goal-utils";
 import { useWorkspace } from "./workspace-context";
 
 const NONE = "none";
@@ -138,15 +139,13 @@ export function KeyResultDialog({
         ? await apiRequest(`/api/key-results/${keyResult.id}`, "PATCH", body)
         : await apiRequest("/api/key-results", "POST", body);
       if (!result.ok) {
-        setError(describeSaveError(result, "key result"));
-        if (result.status === 409) {
-          setReloadAfterConflict(true);
-          await loadWorkspace();
-        }
+        if (result.status === 409) setReloadAfterConflict(true);
+        const latest = result.status !== 409 || await loadWorkspace();
+        setError(latest ? describeSaveError(result, "key result") : "Someone else changed this key result, and the latest version could not be loaded. Your entries are still here. Try again.");
         return;
       }
-      await loadWorkspace();
-      setFeedback({ tone: "success", message: keyResult ? "Key result updated." : "Key result added." });
+      const refreshed = await loadWorkspace();
+      setFeedback({ tone: "success", message: savedMessage(keyResult ? "Key result updated." : "Key result added.", refreshed) });
       onClose();
     } finally {
       setSaving(false);
@@ -154,7 +153,7 @@ export function KeyResultDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{keyResult ? "Edit key result" : "Add key result"}</DialogTitle>
@@ -239,7 +238,7 @@ export function KeyResultDialog({
           </div>
           {error && (
             <Alert variant="destructive" role="alert">
-              <AlertTitle>Key result not saved</AlertTitle>
+              <AlertTitle>{errorTitle(error, "Key result not saved")}</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}

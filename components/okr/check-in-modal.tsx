@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { CheckInEntry, Confidence, Cycle, KeyResult } from "@/app/types";
-import { apiRequest } from "./goal-utils";
+import { apiRequest, errorTitle } from "@/lib/api-request";
 import { DateField } from "./date-field";
 import { formatDate } from "@/lib/dates";
 
@@ -56,7 +56,7 @@ export function CheckInModal({
   /** Reload data and announce success; the dialog closes afterwards. */
   onSaved: (message: string) => Promise<void> | void;
   /** Reload data after a 409 so the next attempt uses the latest version. */
-  onConflict: () => Promise<void> | void;
+  onConflict: () => Promise<unknown>;
 }) {
   const binary = keyResult.metricType === "binary";
   const [value, setValue] = useState(String(Number(correcting?.value ?? keyResult.current)));
@@ -104,7 +104,7 @@ export function CheckInModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           if (!returnFocus?.isConnected) return;
@@ -171,7 +171,7 @@ export function CheckInModal({
           </Field>
           {error && (
             <Alert variant="destructive" role="alert">
-              <AlertTitle>Check-in not saved</AlertTitle>
+              <AlertTitle>{errorTitle(error, "Check-in not saved")}</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}

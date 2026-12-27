@@ -26,7 +26,9 @@ import {
   Send,
   Target,
 } from "lucide-react";
+import { savedMessage } from "@/lib/api-request";
 import { goalTone } from "@/lib/status";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -90,7 +92,9 @@ function ProgressCell({ value, label }: { value: number | null; label: string })
 }
 
 export default function GoalsPage() {
-  const { workspace, selectedCycle, setSelectedCycleId, busy, send, exportCycle, loadWorkspace, setFeedback, isAdmin } = useWorkspace();
+  const { workspace, selectedCycle, setSelectedCycleId, busy, send, exportCycle, loadWorkspace, feedback, setFeedback, isAdmin } = useWorkspace();
+  // Shown in the open dialog, where the page notice behind it cannot be seen.
+  const failure = feedback?.tone === "error" ? feedback.message : null;
   const [tab, setTab] = useState<GoalTab>("mine");
   const [ownerFilter, setOwnerFilter] = useState(ALL);
   const [statusFilter, setStatusFilter] = useState(ALL);
@@ -307,7 +311,7 @@ export default function GoalsPage() {
               <DropdownMenuItem disabled={busy} onSelect={() => void approval(objective, "approve")}>
                 <CheckCircle2 /> Approve
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={busy} onSelect={() => { setReviewNote(""); setReviewTarget(objective); }}>
+              <DropdownMenuItem disabled={busy} onSelect={() => { setFeedback(null); setReviewNote(""); setReviewTarget(objective); }}>
                 <MessageSquareWarning /> Request changes
               </DropdownMenuItem>
             </>
@@ -315,13 +319,13 @@ export default function GoalsPage() {
           {writable && objective.canManage && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={() => setArchiveTarget(objective)}>
+              <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => { setFeedback(null); setArchiveTarget(objective); }}>
                 <Archive /> Archive
               </DropdownMenuItem>
             </>
           )}
           {Boolean(objective.archivedAt) && objective.canManage && (
-            <DropdownMenuItem disabled={busy} onSelect={() => setRestoreTarget(objective)}>
+            <DropdownMenuItem disabled={busy} onSelect={() => { setFeedback(null); setRestoreTarget(objective); }}>
               <RotateCcw /> Restore
             </DropdownMenuItem>
           )}
@@ -658,7 +662,7 @@ export default function GoalsPage() {
         }}
       </KeepWhileClosing>
 
-      <Dialog open={reviewTarget !== null} onOpenChange={(open) => { if (!open) setReviewTarget(null); }}>
+      <Dialog busy={busy} open={reviewTarget !== null} onOpenChange={(open) => { if (!open) setReviewTarget(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Request changes</DialogTitle>
@@ -668,6 +672,7 @@ export default function GoalsPage() {
             <FieldLabel htmlFor="review-note">What needs to change</FieldLabel>
             <Textarea id="review-note" value={reviewNote} maxLength={2000} onChange={(event) => setReviewNote(event.target.value)} />
           </Field>
+          {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setReviewTarget(null)}>Cancel</Button>
             <Button disabled={busy || !reviewNote.trim()} onClick={confirmRequestChanges}>Send request</Button>
@@ -675,7 +680,7 @@ export default function GoalsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={archiveTarget !== null} onOpenChange={(open) => { if (!open) setArchiveTarget(null); }}>
+      <Dialog busy={busy} open={archiveTarget !== null} onOpenChange={(open) => { if (!open) setArchiveTarget(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Archive goal?</DialogTitle>
@@ -683,6 +688,7 @@ export default function GoalsPage() {
               “{archiving?.title}” and its key results will be archived. Goals aligned to it stay in the cycle but are no longer aligned. You can restore this goal with its key results and history at any time.
             </DialogDescription>
           </DialogHeader>
+          {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setArchiveTarget(null)}>Cancel</Button>
             <Button variant="destructive" disabled={busy} onClick={confirmArchive}>Archive goal</Button>
@@ -712,6 +718,7 @@ export default function GoalsPage() {
                   variant="outline"
                   disabled={busy}
                   onClick={() => {
+                    setFeedback(null);
                     setRestoreListOpen(false);
                     setRestoreTarget(goal);
                   }}
@@ -729,7 +736,7 @@ export default function GoalsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={restoreTarget !== null} onOpenChange={(open) => { if (!open) setRestoreTarget(null); }}>
+      <Dialog busy={busy} open={restoreTarget !== null} onOpenChange={(open) => { if (!open) setRestoreTarget(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Restore goal?</DialogTitle>
@@ -737,6 +744,7 @@ export default function GoalsPage() {
               “{restoring?.title}” and its key results, check-in history and permissions will be restored to active status in this cycle.
             </DialogDescription>
           </DialogHeader>
+          {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setRestoreTarget(null)}>Cancel</Button>
             <Button disabled={busy} onClick={confirmRestore}>Restore goal</Button>
@@ -772,8 +780,8 @@ export default function GoalsPage() {
               onClose={() => setCheckIn(null)}
               returnFocus={shown.opener}
               onSaved={async (message) => {
-                await loadWorkspace();
-                setFeedback({ tone: "success", message });
+                const refreshed = await loadWorkspace();
+                setFeedback({ tone: "success", message: savedMessage(message, refreshed) });
               }}
               onConflict={loadWorkspace}
             />

@@ -6,11 +6,19 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "./button"
+import { BusyContext, BusyFields, keepOpenWhile } from "./busy-fields"
 
+/** While `busy`, nothing closes the dialog and nothing in it can be edited. */
 function Dialog({
+  busy = false,
+  onOpenChange,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+}: React.ComponentProps<typeof DialogPrimitive.Root> & { busy?: boolean }) {
+  return (
+    <BusyContext value={busy}>
+      <DialogPrimitive.Root data-slot="dialog" onOpenChange={keepOpenWhile(busy, onOpenChange)} {...props} />
+    </BusyContext>
+  )
 }
 
 function DialogTrigger({
@@ -68,16 +76,18 @@ function DialogContent({
         )}
         {...props}
       >
+        <BusyFields>
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none disabled:opacity-30 data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}
+        </BusyFields>
       </DialogPrimitive.Content>
     </DialogPortal>
   )

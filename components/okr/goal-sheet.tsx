@@ -17,7 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import type { Cycle, GoalLevel, GoalStatus, GoalVisibility, KeyResult, Objective } from "@/app/types";
-import { apiRequest, approvalLabels, describeSaveError, initials, levelLabels, selfAndDescendantIds, statusLabels } from "./goal-utils";
+import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
+import { approvalLabels, describeSaveError, initials, levelLabels, selfAndDescendantIds, statusLabels } from "./goal-utils";
 import { GoalComments } from "./goal-comments";
 import { useWorkspace } from "./workspace-context";
 
@@ -178,6 +179,7 @@ export function GoalSheet({
   const titleInput = useRef<HTMLInputElement>(null);
   const teamTrigger = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
+  const [posting, setPosting] = useState(false);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
   const [newAccessUserId, setNewAccessUserId] = useState("");
   const [newAccessPermission, setNewAccessPermission] = useState<Permission>("viewer");
@@ -309,14 +311,14 @@ export function GoalSheet({
         if (result.status === 409) {
           setError("Someone else changed this goal. Your edits are still here. Try again to load the latest version.");
           setReloadAfterConflict(true);
-          await loadWorkspace().catch(() => undefined);
+          await loadWorkspace();
         } else {
           setError(describeSaveError(result, "goal"));
         }
         return;
       }
-      await loadWorkspace();
-      setFeedback({ tone: "success", message: objective ? "Goal updated." : "Goal created." });
+      const refreshed = await loadWorkspace();
+      setFeedback({ tone: "success", message: savedMessage(objective ? "Goal updated." : "Goal created.", refreshed) });
       onClose();
     } finally {
       setSaving(false);
@@ -326,7 +328,7 @@ export function GoalSheet({
   const visibilityLabel = visibilityOptions.find((option) => option.value === draft.visibility)?.label;
 
   return (
-    <Dialog open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving || posting} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onOpenAutoFocus={(event) => {
           if (!titleInput.current || titleInput.current.disabled) return;
@@ -581,7 +583,7 @@ export function GoalSheet({
                 open={openSections.comments}
                 onToggle={() => { setCommentsOpened(true); setOpenSections((previous) => ({ ...previous, comments: !previous.comments })); }}
               >
-                {commentsOpened && <GoalComments objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
+                {commentsOpened && <GoalComments posting={posting} onPosting={setPosting} objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
               </Section>
             )}
           </div>
@@ -589,7 +591,7 @@ export function GoalSheet({
           <div className="space-y-3 border-t px-6 py-4">
             {error && (
               <Alert variant="destructive" role="alert">
-                <AlertTitle>Goal not saved</AlertTitle>
+                <AlertTitle>{errorTitle(error, "Goal not saved")}</AlertTitle>
                 <AlertDescription id="goal-save-error">{error}</AlertDescription>
               </Alert>
             )}

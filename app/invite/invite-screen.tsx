@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
 import { PasswordField } from "@/components/auth/password-field";
+import { requestJson } from "@/lib/api-request";
 import { SignOutButton } from "../deactivated/sign-out-button";
 import { formatDate } from "@/lib/dates";
 
@@ -29,13 +30,8 @@ export function InviteScreen({ token, details, signedInEmail }: {
   const [busy, setBusy] = useState(false);
 
   async function accept() {
-    const response = await fetch("/api/invitations/accept", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error ?? "Could not accept the invitation.");
+    const { ok, data } = await requestJson("/api/invitations/accept", "POST", { token });
+    if (!ok) throw new Error(data.error ?? "Could not accept the invitation.");
     window.location.href = "/dashboard";
   }
 
@@ -58,11 +54,10 @@ export function InviteScreen({ token, details, signedInEmail }: {
     await run(async () => {
       const endpoint = mode === "login" ? "/api/auth/sign-in/email" : "/api/auth/sign-up/email";
       const body = mode === "login" ? { email: details.email, password } : { name, email: details.email, password };
-      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message ?? data.error ?? "Could not sign you in.");
-      if (response.status === 202) {
-        setNotice(data.message);
+      const { ok, status, data } = await requestJson(endpoint, "POST", body);
+      if (!ok) throw new Error(String(data.message ?? data.error ?? "Could not sign you in."));
+      if (status === 202) {
+        setNotice(data.message as string);
         setMode("login");
         setPassword("");
         return;
@@ -140,7 +135,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
           {!isLogin && (
             <div data-auth-field="">
               <label htmlFor="invite-name">Full name</label>
-              <input id="invite-name" required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
+              <input id="invite-name" required readOnly={busy} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
             </div>
           )}
           <div data-auth-field="">
@@ -148,6 +143,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
             <input id={isLogin ? "invite-login-email" : "invite-email"} type="email" value={details.email} readOnly />
           </div>
           <PasswordField
+            readOnly={busy}
             id={isLogin ? "invite-login-password" : "invite-password"}
             minLength={isLogin ? undefined : 8}
             value={password}

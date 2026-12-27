@@ -13,6 +13,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { apiRequest } from "@/lib/api-request";
 import { downloadCsv, parseEmails } from "@/lib/people";
 import { EMPLOYEE_CSV_HEADERS } from "@/server/csv";
 import type { Role } from "@/app/types";
@@ -50,7 +51,7 @@ export const deliveryLabels: Record<string, string> = {
   unknown: "Delivery status unavailable — check Invitations",
 };
 
-export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChanged: () => Promise<void> }) {
+export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChanged: () => Promise<boolean> }) {
   const [method, setMethod] = useState("manual");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -80,20 +81,24 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
     setNotice("");
     const batch: InviteOutcome[] = [];
     for (const person of staged) {
-      try {
-        const response = await fetch("/api/invitations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(person) });
-        if (response.status === 401) { window.location.href = "/?session=expired"; break; }
-        const data = await response.json();
-        const created = response.ok && Boolean(data.invitation?.id);
-        batch.push({ email: person.email, created, message: created ? `Invitation created. ${deliveryLabels[data.invitation.emailDeliveryStatus] ?? deliveryLabels.unknown}${data.invitation.emailError ? `: ${data.invitation.emailError}` : "."}` : data.error ?? "Could not confirm creation. Check Invitations before retrying.", link: data.inviteUrl });
-      } catch {
+      const { ok, status, data } = await apiRequest("/api/invitations", "POST", person);
+      const invitation = data.invitation as { id: string; emailDeliveryStatus: string; emailError: string | null } | undefined;
+      if (status === 401) break;
+      if (status) {
+        const created = ok && Boolean(invitation?.id);
+        batch.push({ email: person.email, created, message: created ? `Invitation created. ${deliveryLabels[invitation!.emailDeliveryStatus] ?? deliveryLabels.unknown}${invitation!.emailError ? `: ${invitation!.emailError}` : "."}` : data.error ?? "Could not confirm creation. Check Invitations before retrying.", link: data.inviteUrl as string | undefined });
+      } else {
         batch.push({ email: person.email, created: false, message: "Connection interrupted. Creation is unconfirmed; check Invitations before retrying." });
       }
       setOutcomes((current) => [...current.filter((outcome) => outcome.email !== person.email), batch[batch.length - 1]]);
     }
     setStaged((current) => current.filter((person) => !batch.some((outcome) => outcome.email === person.email && outcome.created)));
     setBusy(false);
-    await onChanged();
+    await refreshUsers();
+  }
+
+  async function refreshUsers() {
+    if (!await onChanged()) setNotice("The results below are up to date, but the user list could not be refreshed. Reload the page to see it.");
   }
 
   async function runImport(dryRun: boolean) {
@@ -101,19 +106,20 @@ export function AddUsers({ onFinish, onChanged }: { onFinish: () => void; onChan
     setNotice("");
     setConfirmImport(false);
     try {
-      const response = await fetch("/api/imports/employees", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csv: csvText, dryRun }) });
-      if (response.status === 401) { window.location.href = "/?session=expired"; return; }
-      const data = await response.json();
-      if (!response.ok) {
+      const { ok, status, data } = await apiRequest("/api/imports/employees", "POST", { csv: csvText, dryRun });
+      if (status === 401) return;
+      if (!status) {
         setResult(null);
-        setNotice(`${data.error ?? "Import failed."}${data.errors?.map((error: { row: number; message: string }) => ` Row ${error.row}: ${error.message}`).join("") ?? ""}`);
+        setNotice(dryRun ? "Could not preview the CSV. Please try again." : "Import outcome is unconfirmed. Check Users and Invitations before importing again; some changes may already be saved.");
         return;
       }
-      setResult(data);
-      if (!dryRun) await onChanged();
-    } catch {
-      setResult(null);
-      setNotice(dryRun ? "Could not preview the CSV. Please try again." : "Import outcome is unconfirmed. Check Users and Invitations before importing again; some changes may already be saved.");
+      if (!ok) {
+        setResult(null);
+        setNotice(`${data.error ?? "Import failed."}${(data.errors as { row: number; message: string }[] | undefined)?.map((error) => ` Row ${error.row}: ${error.message}`).join("") ?? ""}`);
+        return;
+      }
+      setResult(data as unknown as ImportResult);
+      if (!dryRun) await refreshUsers();
     } finally { setBusy(false); }
   }
 

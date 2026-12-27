@@ -9,12 +9,12 @@ import { CardsLoading } from "@/components/okr/page-loading";
 import { FormDialog } from "@/components/okr/form-dialog";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { UserTable } from "@/components/okr/user-table";
+import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
 import { splitName } from "@/lib/people";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -146,62 +146,44 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   const [inviteJobTitle, setInviteJobTitle] = useState("");
 
 
+  /** False when it could not refresh. The lists stay as they were, and the caller says so. */
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-    const requests = [fetch("/api/members", { cache: "no-store" }), fetch("/api/teams", { cache: "no-store" })];
-    if (isAdmin) requests.push(fetch("/api/invitations", { cache: "no-store" }));
-    const responses = await Promise.all(requests);
-    if (responses.some((response) => response.status === 401)) {
-      window.location.href = "/?session=expired";
-      return;
-    }
-    const [memberData, teamData, invitationData] = await Promise.all(responses.map((response) => response.json().catch(() => ({}))));
-    const failed = responses.find((response) => !response.ok);
-    if (failed) {
-      setFeedback({ tone: "error", message: "Could not load people data. Reload to try again." });
-      return;
-    }
-    const next = { members: memberData.members ?? [], teams: teamData.teams ?? [], invitations: invitationData?.invitations ?? [] };
+    const results = await Promise.all(["members", "teams", ...(isAdmin ? ["invitations"] : [])].map((name) => apiRequest(`/api/${name}`, "GET")));
+    setLoading(false);
+    if (results.some((result) => result.status === 401)) return true;
+    if (results.some((result) => !result.ok)) return false;
+    const next = Object.assign({ ...noPeople }, ...results.map((result) => result.data)) as People;
     pageData.set(peopleKey, next);
     setPeople(next);
-    } catch {
-      setFeedback({ tone: "error", message: "Could not load people data. Check your connection and try again." });
-    } finally { setLoading(false); }
+    return true;
   }, [isAdmin, pageData, peopleKey]);
 
-  useEffect(() => {
-    void load();
+  const reload = useCallback(async () => {
+    if (!await load()) setFeedback({ tone: "error", message: "Could not load people data. Check your connection and try again." });
   }, [load]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   async function send(url: string, method: string, body: unknown, successMessage: string) {
     setBusy(true);
     setFeedback(null);
     try {
-      const response = await fetch(url, {
-        method,
-        headers: body ? { "Content-Type": "application/json" } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      if (response.status === 401) {
-        window.location.href = "/?session=expired";
-        return null;
-      }
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
+      const { ok, status, data } = await apiRequest(url, method, body);
+      if (status === 401) return null;
+      if (!ok) {
         setFeedback({ tone: "error", message: data.error ?? "Request failed." });
         return null;
       }
-      const delivery = data.invitation?.emailDeliveryStatus;
+      const invitation = data.invitation as Pick<Invitation, "emailError"> & { emailDeliveryStatus?: string } | undefined;
+      const delivery = invitation?.emailDeliveryStatus;
       const message = delivery === "limited"
-        ? data.invitation.emailError
+        ? invitation?.emailError ?? successMessage
         : `${successMessage}${delivery ? ` ${deliveryLabels[delivery] ?? deliveryLabels.unknown}.` : ""}`;
-      setFeedback({ tone: "success", message, link: data.inviteUrl });
-      await load();
+      setFeedback({ tone: "success", message: savedMessage(message, await load()), link: data.inviteUrl as string | undefined });
       return data;
-    } catch {
-      setFeedback({ tone: "error", message: "Connection interrupted. The change could not be confirmed; reload before retrying." });
-      return null;
     } finally {
       setBusy(false);
     }
@@ -306,10 +288,10 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
       <div className="space-y-4">
         {feedback && (
           <Alert variant={feedback.tone === "error" ? "destructive" : "default"}>
-            <AlertTitle>{feedback.tone === "error" ? "Needs attention" : "Done"}</AlertTitle>
+            <AlertTitle>{feedback.tone === "error" ? errorTitle(feedback.message, "Needs attention") : "Done"}</AlertTitle>
             <AlertDescription>
               <p>{feedback.message}</p>
-              {feedback.tone === "error" && <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>Reload people</Button>}
+              {feedback.tone === "error" && <Button variant="outline" size="sm" onClick={() => { setFeedback(null); void reload(); }} disabled={loading}>Reload people</Button>}
               {feedback.link && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="text-xs">Share this invitation link directly if email was not delivered:</span>
@@ -368,7 +350,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                         <p className="font-semibold">{team.name}</p>
                         {team.description && <p className="text-sm text-muted-foreground">{team.description}</p>}
                       </div>
-                      <Button size="sm" variant="ghost" onClick={() => setArchivingTeam(team)} disabled={busy}>Archive</Button>
+                      <Button size="sm" variant="ghost" onClick={() => { setFeedback(null); setArchivingTeam(team); }} disabled={busy}>Archive</Button>
                     </div>
                     <ul className="space-y-1">
                       {team.members.map((member) => (
@@ -562,7 +544,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
         </div>
       </FormDialog>
 
-      <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !busy) setEditing(null); }}>
+      <Dialog busy={busy} open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(null); }}>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-xl">
           <DialogHeader className="shrink-0 border-b p-6"><DialogTitle>Edit User</DialogTitle><DialogDescription>Update profile and workspace access. Email is read-only.</DialogDescription></DialogHeader>
           <div className="min-h-0 space-y-5 overflow-y-auto px-6 py-2">
@@ -587,9 +569,9 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
           <DialogFooter className="shrink-0 border-t bg-card p-6"><Button variant="outline" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button><Button onClick={() => void saveEdit()} disabled={busy || (Boolean(edited?.nameEditable) && (!editFirstName.trim() || `${editFirstName.trim()} ${editLastName.trim()}`.trim().length > 160))}>{busy ? "Saving…" : "Save changes"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={editConfirm} onOpenChange={(open) => { if (!busy) setEditConfirm(open); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Deactivate {edited?.name} and save changes?</AlertDialogTitle><AlertDialogDescription>This removes workspace access and preserves history. {reassignTo ? "Their objectives and key results will be reassigned." : "Their current goal ownership will be kept."}</AlertDialogDescription></AlertDialogHeader>{feedback?.tone === "error" && <p role="alert" className="text-sm text-destructive">{feedback.message}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Go back</AlertDialogCancel><Button variant="destructive" disabled={busy} onClick={() => void saveEdit(true)}>Deactivate and save</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+      <AlertDialog busy={busy} open={editConfirm} onOpenChange={setEditConfirm}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Deactivate {edited?.name} and save changes?</AlertDialogTitle><AlertDialogDescription>This removes workspace access and preserves history. {reassignTo ? "Their objectives and key results will be reassigned." : "Their current goal ownership will be kept."}</AlertDialogDescription></AlertDialogHeader>{feedback?.tone === "error" && <p role="alert" className="text-sm text-destructive">{feedback.message}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Go back</AlertDialogCancel><Button variant="destructive" disabled={busy} onClick={() => void saveEdit(true)}>Deactivate and save</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
 
-      <Dialog open={Boolean(deactivating)} onOpenChange={(open) => { if (!open && !busy) setDeactivating(null); }}>
+      <Dialog busy={busy} open={Boolean(deactivating)} onOpenChange={(open) => { if (!open) setDeactivating(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Deactivate {leaving?.name}?</DialogTitle>
@@ -620,23 +602,23 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={Boolean(archivingTeam)} onOpenChange={(open) => { if (!open) setArchivingTeam(null); }}>
+      <AlertDialog busy={busy} open={Boolean(archivingTeam)} onOpenChange={(open) => { if (!open) setArchivingTeam(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Archive {archivedTeam?.name}?</AlertDialogTitle>
             <AlertDialogDescription>The team is hidden from lists. Its goals and history stay intact.</AlertDialogDescription>
           </AlertDialogHeader>
+          {feedback?.tone === "error" && <Alert variant="destructive"><AlertDescription>{feedback.message}</AlertDescription></Alert>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
+            <Button
               disabled={busy}
               onClick={async () => {
-                if (archivingTeam) await send(`/api/teams/${archivingTeam.id}`, "DELETE", null, `${archivingTeam.name} archived.`);
-                setArchivingTeam(null);
+                if (archivingTeam && await send(`/api/teams/${archivingTeam.id}`, "DELETE", null, `${archivingTeam.name} archived.`)) setArchivingTeam(null);
               }}
             >
               Archive team
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

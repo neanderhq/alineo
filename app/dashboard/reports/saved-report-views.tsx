@@ -9,6 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { apiRequest } from "@/lib/api-request";
 import type { ReportFilters, SavedReportView } from "@/lib/report-filters";
 
 export function SavedReportViews({ filters, onApply, periodAvailable }: {
@@ -22,6 +23,9 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A slow answer must not put back filters or a view the person has moved on from.
+  const current = useRef({ filters, activeId });
+  useEffect(() => { current.current = { filters, activeId }; });
   const opener = useRef<HTMLButtonElement | null>(null);
   const nameInput = useRef<HTMLInputElement | null>(null);
   const active = views.find(view => view.id === activeId);
@@ -57,16 +61,11 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
     }
     setBusy(true);
     try {
-      const response = await fetch(operation === "save" ? "/api/report-views" : `/api/report-views/${activeId}`, {
-        method: operation === "save" ? "POST" : operation === "delete" ? "DELETE" : "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: operation === "delete" ? undefined : JSON.stringify(
-          operation === "save" ? { name, filters } : operation === "rename" ? { name } : { filters }),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => null);
-        setError(result?.error ?? "Could not update the saved view.");
-        if (operation === "save" || operation === "rename") nameInput.current?.focus();
+      const { ok, data } = await apiRequest(operation === "save" ? "/api/report-views" : `/api/report-views/${activeId}`,
+        operation === "save" ? "POST" : operation === "delete" ? "DELETE" : "PATCH",
+        operation === "delete" ? undefined : operation === "save" ? { name, filters } : operation === "rename" ? { name } : { filters });
+      if (!ok) {
+        setError(data.error ?? "Could not update the saved view.");
         return;
       }
       if (operation === "delete") {
@@ -74,19 +73,24 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
         setActiveId("none");
         setNotice("Saved view deleted. The current filters are still applied.");
       } else {
-        const { view } = await response.json() as { view: SavedReportView };
+        const view = data.view as SavedReportView;
         setViews(list => [...list.filter(item => item.id !== view.id), view].sort((left, right) => left.name.localeCompare(right.name)));
-        setActiveId(view.id);
-        if (operation !== "rename") onApply(view.filters);
+        if (current.current.filters === filters && current.current.activeId === activeId) {
+          setActiveId(view.id);
+          if (operation !== "rename") onApply(view.filters);
+        }
         setNotice(operation === "rename" ? "Saved view renamed." : "Report view saved.");
       }
       setMode(null);
-    } catch {
-      setError("Could not update the saved view. Try again.");
     } finally {
       setBusy(false);
     }
   }
+
+  // The name field is locked while saving, so it takes focus once the refusal is in.
+  useEffect(() => {
+    if (error && !busy) nameInput.current?.focus();
+  }, [error, busy]);
 
   return <Card className="shadow-none"><CardContent className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
@@ -116,7 +120,7 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
     {changed && <p className="text-sm text-muted-foreground">Current filters differ from this saved view.</p>}
     {notice && <p className="text-sm" role="status">{notice}</p>}
     {error && !mode && <p className="text-sm text-destructive" role="alert">{error}</p>}
-    <Dialog open={Boolean(mode)} onOpenChange={open => { if (!open) { setMode(null); setError(""); } }}>
+    <Dialog busy={busy} open={Boolean(mode)} onOpenChange={open => { if (!open) { setMode(null); setError(""); } }}>
       <DialogContent onCloseAutoFocus={event => {
         event.preventDefault();
         const fallback = document.getElementById("saved-report-view");

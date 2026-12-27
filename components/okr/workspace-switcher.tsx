@@ -22,6 +22,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { useLast } from "@/components/motion/motion";
+import { apiRequest } from "@/lib/api-request";
 
 interface WorkspaceSwitcherProps {
   workspace: Workspace;
@@ -35,34 +37,31 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Switching reloads the page, so nothing else can be started until it answers.
+  const [switchingTo, setSwitchingTo] = useState<{ id: string; name: string } | null>(null);
+  const destination = useLast(switchingTo);
 
   const currentCompany = workspace.company;
   const workspaces = workspace.workspaces && workspace.workspaces.length > 0
     ? workspace.workspaces
     : [currentCompany];
 
-  async function switchWorkspace(companyId: string) {
-    if (companyId === currentCompany.id) return;
+  async function switchWorkspace(target: { id: string; name: string }) {
+    if (target.id === currentCompany.id) return;
     setBusy(true);
-    try {
-      const response = await fetch("/api/workspaces/switch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId }),
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error ?? "Failed to switch workspace.");
-      }
-      if (onWorkspaceSwitched) {
-        onWorkspaceSwitched();
-      } else {
-        window.location.reload();
-      }
-    } catch (caught) {
-      alert(caught instanceof Error ? caught.message : "Failed to switch workspace.");
-    } finally {
-      setBusy(false);
+    setError(null);
+    setSwitchingTo(target);
+    const { ok, status, data } = await apiRequest("/api/workspaces/switch", "POST", { companyId: target.id });
+    setBusy(false);
+    if (!ok) {
+      setError(status ? data.error ?? "Failed to switch workspace." : "The server did not answer. Reload the page to see which workspace is open.");
+      return;
+    }
+    if (onWorkspaceSwitched) {
+      setSwitchingTo(null);
+      onWorkspaceSwitched();
+    } else {
+      window.location.reload();
     }
   }
 
@@ -71,24 +70,15 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
     if (!newWorkspaceName.trim()) return;
     setBusy(true);
     setError(null);
-    try {
-      const response = await fetch("/api/workspaces", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newWorkspaceName.trim() }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error ?? "Could not create workspace.");
-      }
-      setCreateDialogOpen(false);
-      setNewWorkspaceName("");
-      window.location.reload();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not create workspace.");
-    } finally {
-      setBusy(false);
+    const { ok, data } = await apiRequest("/api/workspaces", "POST", { name: newWorkspaceName.trim() });
+    setBusy(false);
+    if (!ok) {
+      setError(data.error ?? "Could not create workspace.");
+      return;
     }
+    setCreateDialogOpen(false);
+    setNewWorkspaceName("");
+    window.location.reload();
   }
 
   return (
@@ -122,7 +112,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
             return (
               <DropdownMenuItem
                 key={ws.id}
-                onClick={() => switchWorkspace(ws.id)}
+                onClick={() => void switchWorkspace(ws)}
                 className="flex items-center justify-between cursor-pointer focus:bg-sidebar-accent focus:text-sidebar-foreground"
               >
                 <div className="min-w-0 pr-2">
@@ -137,7 +127,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
           <DropdownMenuSeparator className="bg-sidebar-border" />
 
           <DropdownMenuItem
-            onClick={() => setCreateDialogOpen(true)}
+            onClick={() => { setError(null); setCreateDialogOpen(true); }}
             className="cursor-pointer text-brand-teal focus:bg-brand-teal/10 focus:text-brand-teal font-medium"
           >
             <Plus className="mr-2 size-4" />
@@ -146,7 +136,16 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+      <Dialog busy={busy} open={Boolean(switchingTo)} onOpenChange={(open) => { if (!open) setSwitchingTo(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{error ? "Workspace not switched" : `Switching to ${destination?.name}…`}</DialogTitle>
+            <DialogDescription role={error ? "alert" : undefined}>{error ?? "This page reloads when it is ready."}</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog busy={busy} open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleCreateWorkspace}>
             <DialogHeader>
@@ -173,7 +172,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
               </Field>
 
               {error && (
-                <p className="text-xs text-destructive font-medium">{error}</p>
+                <p role="alert" className="text-xs text-destructive font-medium">{error}</p>
               )}
             </div>
 

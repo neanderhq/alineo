@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CheckInQueueItem } from "@/server/check-in-queue";
+import { apiRequest } from "@/lib/api-request";
 import { formatDate } from "@/lib/dates";
 
 export default function CheckInQueuePage() {
@@ -53,11 +54,11 @@ function CheckInQueue() {
       if (!controller.signal.aborted) setItems(data.items);
     }).catch(() => {
       if (controller.signal.aborted) return;
-      setItems([]);
+      if (!pageData.has(queueKey)) setItems([]);
       setError("Could not load the queue. Try again.");
     });
     return () => controller.abort();
-  }, [cycleId, canManage, revision, setItems]);
+  }, [cycleId, canManage, revision, setItems, pageData, queueKey]);
 
   async function act(action: "request" | "review") {
     if (!selected || !cycleId) return;
@@ -65,14 +66,10 @@ function CheckInQueue() {
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/check-in-queue", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cycleId, resultId: selected.id, action, checkInId: selected.checkInId }),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        setError(result.error ?? "Could not update this result.");
-        if ([403, 404, 409].includes(response.status)) {
+      const { ok, status, data } = await apiRequest("/api/check-in-queue", "POST", { cycleId, resultId: selected.id, action, checkInId: selected.checkInId });
+      if (!ok) {
+        setError(data.error ?? "Could not update this result.");
+        if ([403, 404, 409].includes(status)) {
           setSelected(null);
           setRevision(value => value + 1);
         }
@@ -83,10 +80,8 @@ function CheckInQueue() {
         setItems((items ?? []).map(item => item.id === selected.id ? { ...item, reviewed: true } : item));
         setMessage("Check-in reviewed.");
       } else {
-        setMessage(result.created ? "In-app request sent." : "You already requested a check-in today.");
+        setMessage(data.created ? "In-app request sent." : "You already requested a check-in today.");
       }
-    } catch {
-      setError("Could not update this result. Try again.");
     } finally {
       setBusy(false);
     }
@@ -125,7 +120,7 @@ function CheckInQueue() {
       </Card>)}
       </div>}
     </>}
-    <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
+    <Dialog busy={busy} open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
         event.preventDefault();
         (opener.current?.isConnected ? opener.current : picker.current)?.focus();

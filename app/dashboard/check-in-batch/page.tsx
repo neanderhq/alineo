@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MAX_BATCH_RESULTS, checkInConfidenceLabels, type BatchPreviewRow, type BatchRowIssue } from "@/lib/check-in-batch";
+import { apiRequest, savedMessage } from "@/lib/api-request";
 import { formatDate } from "@/lib/dates";
 import { DateField } from "@/components/okr/date-field";
 
@@ -106,30 +107,17 @@ function BatchCheckIns() {
     };
     setBusy(true);
     try {
-      const response = await fetch("/api/check-in-batches", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...submission, action: "preview" }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error ?? "Could not preview the batch.");
-        setIssues(data.rows ?? []);
-        if ([403, 404, 409].includes(response.status)) await refreshDraft();
+      const { ok, status, data } = await apiRequest("/api/check-in-batches", "POST", { ...submission, action: "preview" });
+      if (!ok) {
+        setError(status ? data.error ?? "Could not preview the batch." : "Could not preview the batch. Try again.");
+        setIssues(data.rows as BatchRowIssue[] ?? []);
+        if ([403, 404, 409].includes(status) && !await loadWorkspace()) setError("Could not refresh the results. Try previewing again to reconnect.");
         return;
       }
       setPaused(false);
-      setPreview({ submission, rows: data.rows, requestId: crypto.randomUUID() });
-    } catch {
-      setError("Could not preview the batch. Try again.");
+      setPreview({ submission, rows: data.rows as BatchPreviewRow[], requestId: crypto.randomUUID() });
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function refreshDraft() {
-    try {
-      await loadWorkspace();
-    } catch {
-      setError("Could not refresh the results. Try previewing again to reconnect.");
     }
   }
 
@@ -138,29 +126,24 @@ function BatchCheckIns() {
     setBusy(true);
     setRetryError("");
     try {
-      const response = await fetch("/api/check-in-batches", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...preview.submission, action: "commit", requestId: preview.requestId }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        if (response.status >= 500) {
+      const { ok, status, data } = await apiRequest("/api/check-in-batches", "POST", { ...preview.submission, action: "commit", requestId: preview.requestId });
+      if (!ok) {
+        if (!status || status >= 500) {
           setRetryError("Could not confirm the result. Retry this same submission.");
           return;
         }
         setError(data.error ?? "Could not confirm the batch. Preview the draft again.");
-        setIssues(data.rows ?? []);
+        setIssues(data.rows as BatchRowIssue[] ?? []);
         setPreview(null);
-        await refreshDraft();
+        if (!await loadWorkspace()) setError("Could not refresh the results. Try previewing again to reconnect.");
         return;
       }
+      const { count } = data.receipt as { count: number };
+      const saved = `Saved ${count} ${count === 1 ? "check-in" : "check-ins"}.`;
       setDraft({});
-      setStatus(`Saved ${data.receipt.count} ${data.receipt.count === 1 ? "check-in" : "check-ins"}.`);
+      setStatus(saved);
       setPreview(null);
-      await refreshDraft();
-    } catch {
-      setRetryError("Could not confirm the result. Retry this same submission.");
+      setStatus(savedMessage(saved, await loadWorkspace()));
     } finally {
       setBusy(false);
     }
@@ -275,7 +258,7 @@ function BatchCheckIns() {
       {error && <p role="alert" ref={feedback} tabIndex={-1} className="text-sm text-destructive">{error}</p>}
       {status && <p role="status" ref={feedback} tabIndex={-1} className="text-sm">{status}</p>}
     </form>}
-    <Dialog open={Boolean(preview) && !paused} onOpenChange={open => { if (!open) closePreview(); }}>
+    <Dialog busy={busy} open={Boolean(preview) && !paused} onOpenChange={open => { if (!open) closePreview(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto" showCloseButton={!busy}
         onCloseAutoFocus={event => {
           event.preventDefault();

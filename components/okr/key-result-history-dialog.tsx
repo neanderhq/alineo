@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { CheckInEntry, KeyResult } from "@/app/types";
 import { confidenceClasses, confidenceLabels } from "./check-in-modal";
 import { RowsLoading } from "./page-loading";
-import { apiRequest } from "./goal-utils";
+import { apiRequest } from "@/lib/api-request";
 import { formatDate, formatDateTime } from "@/lib/dates";
 
 export function KeyResultHistoryDialog({

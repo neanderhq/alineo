@@ -4,6 +4,7 @@ import { DateField } from "@/components/okr/date-field";
 import { useState } from "react";
 import { BellRing, CopyPlus, Plus } from "lucide-react";
 import { cycleTone } from "@/lib/status";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +20,7 @@ import { KeepWhileClosing } from "@/components/motion/motion";
 import { CarryForwardDialog } from "@/components/okr/carry-forward-dialog";
 import { CycleBanner } from "@/components/okr/cycle-banner";
 import { FormDialog } from "@/components/okr/form-dialog";
+import { useMounted } from "@/components/okr/use-mounted";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { cn } from "@/lib/utils";
 import type { CheckInCadence } from "@/app/types";
@@ -55,6 +57,7 @@ export default function CyclesPage() {
   const [endDate, setEndDate] = useState(today);
   const [requireApproval, setRequireApproval] = useState(false);
   const [checkInCadence, setCheckInCadence] = useState<CheckInCadence>("weekly");
+  const mounted = useMounted();
   const [form, setForm] = useState<"new" | "reflection" | "close" | "reopen" | null>(null);
   const [carryForwardOpen, setCarryForwardOpen] = useState(false);
   const [reflectionDraft, setReflectionDraft] = useState(selectedCycle?.finalReflection ?? "");
@@ -87,7 +90,7 @@ export default function CyclesPage() {
       { name: cycleName.trim() || undefined, ...dates, requireApproval, checkInCadence },
       "Cycle created as a draft.",
     );
-    if (created?.cycle?.id) {
+    if (created?.cycle?.id && mounted.current) {
       setSelectedCycleId(created.cycle.id);
       setCycleName("");
       setForm(null);
@@ -214,7 +217,7 @@ export default function CyclesPage() {
               <span className="w-full text-sm font-medium">Archive and backup</span>
               <Button variant="outline" size="sm" disabled={busy || !canManage || !selectedCycle} onClick={archiveCycle}>Archive cycle</Button>
               {workspace.cycles.some((cycle) => cycle.archivedAt) && (
-                <Button variant="outline" size="sm" disabled={busy || !isAdmin} onClick={() => setRestoreCycleId(selectedCycle?.id ?? null)}>Restore archived cycle</Button>
+                <Button variant="outline" size="sm" disabled={busy || !isAdmin} onClick={() => { setFeedback(null); setRestoreCycleId(selectedCycle?.id ?? null); }}>Restore archived cycle</Button>
               )}
               {isAdmin && <Button asChild variant="outline" size="sm"><a href="/api/exports/backup">Download backup</a></Button>}
             </div>
@@ -416,12 +419,13 @@ export default function CyclesPage() {
       <KeepWhileClosing value={carryForwardOpen || null}>
         {(_, open) => <CarryForwardDialog open={open} defaultSourceId={selectedCycle?.id ?? ""} onClose={() => setCarryForwardOpen(false)} />}
       </KeepWhileClosing>
-      <Dialog open={restoreCycleId !== null} onOpenChange={(open) => { if (!open) setRestoreCycleId(null); }}>
+      <Dialog busy={busy} open={restoreCycleId !== null} onOpenChange={(open) => { if (!open) setRestoreCycleId(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Restore archived cycle?</DialogTitle>
             <DialogDescription>Historical goals, key results, check-ins and comments are kept.</DialogDescription>
           </DialogHeader>
+          {formError && <Alert variant="destructive"><AlertDescription>{formError}</AlertDescription></Alert>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setRestoreCycleId(null)}>Cancel</Button>
             <Button disabled={busy} onClick={confirmCycleRestore}>Restore cycle</Button>

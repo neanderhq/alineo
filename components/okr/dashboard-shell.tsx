@@ -4,6 +4,7 @@ import React from "react";
 import Image from "next/image";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AppLoader } from "@/components/motion/motion";
+import { errorTitle } from "@/lib/api-request";
 import { AppShell } from "./app-shell";
 import { useWorkspace, WorkspaceProvider } from "./workspace-context";
 
@@ -32,7 +33,7 @@ function DashboardShellContent({ children }: { children: React.ReactNode }) {
   return (
     <AppShell workspace={workspace} onSignOut={logout} notice={feedback && (
         <Alert variant={feedback.tone === "error" ? "destructive" : "default"} className="mb-6">
-          <AlertTitle>{feedback.tone === "error" ? "Action blocked" : "Done"}</AlertTitle>
+          <AlertTitle>{feedback.tone === "error" ? errorTitle(feedback.message, "Action blocked") : "Done"}</AlertTitle>
           <AlertDescription>{feedback.message}</AlertDescription>
         </Alert>
       )}>

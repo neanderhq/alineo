@@ -1,3 +1,4 @@
+import type { ApiResult } from "@/lib/api-request";
 import { Building2, User, Users, type LucideIcon } from "lucide-react";
 import type { ApprovalStatus, GoalLevel, GoalStatus, Objective } from "@/app/types";
 import type { ProgressTone } from "./progress";
@@ -56,24 +57,6 @@ export function selfAndDescendantIds(objectives: Objective[], objectiveId: strin
     }
   }
   return excluded;
-}
-
-export interface ApiResult {
-  ok: boolean;
-  status: number;
-  data: Record<string, unknown> & { error?: string };
-}
-
-/** Plain fetch wrapper for dialogs that show their own inline errors instead of the page banner. */
-export async function apiRequest(url: string, method: string, body?: unknown): Promise<ApiResult> {
-  const response = await fetch(url, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (response.status === 401) window.location.href = "/?session=expired";
-  const data = await response.json().catch(() => ({}));
-  return { ok: response.ok, status: response.status, data };
 }
 
 /** Turns API failures into messages that say what happened and what to do next. */

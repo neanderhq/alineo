@@ -248,15 +248,6 @@ export function AppShell({
   const crumbs = trail(path, workspace.company.name);
   const items = navItems.filter((item) => canManage || !item.managersOnly);
 
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawerOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawerOpen]);
-
   function navigate(href: string) {
     setDrawerOpen(false);
     setDestination(href);

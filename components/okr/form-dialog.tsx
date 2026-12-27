@@ -20,7 +20,7 @@ export function FormDialog({ open, title, description, submitLabel, busy, canSub
 }) {
   const opener = useRef<HTMLElement | null>(null);
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
+    <Dialog busy={busy} open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto"
         onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}

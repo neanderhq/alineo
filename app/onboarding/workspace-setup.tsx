@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
+import { requestJson } from "@/lib/api-request";
 import { SignOutButton } from "../deactivated/sign-out-button";
 
 export function WorkspaceSetup() {
@@ -14,14 +15,8 @@ export function WorkspaceSetup() {
     setError("");
     setBusy(true);
     try {
-      const response = await fetch("/api/workspaces", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, first: true }),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => null);
-        throw new Error(result?.error ?? "Could not create your workspace. Try again.");
-      }
+      const { ok, data } = await requestJson("/api/workspaces", "POST", { name, first: true });
+      if (!ok) throw new Error(data.error ?? "Could not create your workspace. Try again.");
       window.location.assign("/dashboard");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not create your workspace. Try again.");
@@ -39,7 +34,7 @@ export function WorkspaceSetup() {
       <form data-auth-form="" onSubmit={create}>
         <div data-auth-field="">
           <label htmlFor="workspace-name">Workspace name</label>
-          <input id="workspace-name" value={name} onChange={event => setName(event.target.value)}
+          <input id="workspace-name" value={name} readOnly={busy} onChange={event => setName(event.target.value)}
             autoComplete="organization" minLength={2} maxLength={60} required autoFocus
             aria-invalid={Boolean(error)} aria-describedby={error ? "workspace-error" : undefined} />
         </div>

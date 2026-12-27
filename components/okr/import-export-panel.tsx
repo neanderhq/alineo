@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { apiRequest, savedMessage } from "@/lib/api-request";
 import { useWorkspace } from "./workspace-context";
 
 interface ImportResponse {
@@ -30,25 +31,20 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
     setErrors([]);
     setPreviewedCsv(null);
     try {
-      const response = await fetch("/api/imports/okrs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ csv, dryRun }),
-      });
-      const data: ImportResponse = await response.json();
+      const result = await apiRequest("/api/imports/okrs", "POST", { csv, dryRun });
+      const data = result.data as ImportResponse;
       setErrors(data.errors);
-      if (!response.ok) {
+      if (!result.status) {
+        setMessage(dryRun ? "The preview could not be loaded. Try again." : "The result could not be confirmed. Refresh your goals before importing again.");
+      } else if (!result.ok) {
         setMessage(data.error ?? (data.errors?.length ? "Review the CSV row errors." : "The CSV could not be imported."));
       } else if (dryRun) {
         setPreviewedCsv(data.plannedObjectives ? csv : null);
         setMessage(`Preview ready: ${data.plannedObjectives ?? 0} goals, ${data.plannedKeyResults ?? 0} key results.`);
       } else if (data.committed) {
         setCsv("");
-        setMessage("Goals imported.");
-        await loadWorkspace();
+        setMessage(savedMessage("Goals imported.", await loadWorkspace()));
       }
-    } catch {
-      setMessage(dryRun ? "The preview could not be loaded. Try again." : "The result could not be confirmed. Refresh your goals before importing again.");
     } finally {
       setBusy(false);
     }
