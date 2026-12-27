@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CheckInQueueItem } from "@/server/check-in-queue";
+import { formatDate } from "@/lib/dates";
 
 export default function CheckInQueuePage() {
   const { workspace } = useWorkspace();
@@ -134,7 +135,7 @@ function CheckInQueue() {
             <DialogTitle className="break-words">{reviewing.title}</DialogTitle>
             <DialogDescription className="break-words">{reviewing.goalTitle} · {reviewing.ownerName}</DialogDescription>
           </DialogHeader>
-          <p className="text-sm">{Number(reviewing.progress)}% complete · Last effective check-in {reviewing.lastEffectiveDate ?? "not yet posted"}</p>
+          <p className="text-sm">{Number(reviewing.progress)}% complete · Last effective check-in {reviewing.lastEffectiveDate ? formatDate(reviewing.lastEffectiveDate) : "not yet posted"}</p>
           <Button asChild variant="link" className="w-fit px-0"><Link href={`/dashboard/goals?goal=${reviewing.goalId}`}>Open goal</Link></Button>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {message && <p role="status" className="text-sm">{message}</p>}

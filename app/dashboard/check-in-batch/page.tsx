@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MAX_BATCH_RESULTS, checkInConfidenceLabels, type BatchPreviewRow, type BatchRowIssue } from "@/lib/check-in-batch";
+import { formatDate } from "@/lib/dates";
+import { DateField } from "@/components/okr/date-field";
 
 type Draft = { value: string; confidence: Confidence; version: number };
 type Submission = {
@@ -51,7 +53,7 @@ function BatchCheckIns() {
   const [status, setStatus] = useState("");
   const previewButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
-  const dateInput = useRef<HTMLInputElement>(null);
+  const dateInput = useRef<HTMLButtonElement>(null);
   const feedback = useRef<HTMLParagraphElement>(null);
   const groups = cycle?.objectives.filter(goal => goal.status === "active" && !goal.archivedAt)
     .map(goal => ({ id: goal.id, title: goal.title, results: goal.keyResults.filter(result => result.canCheckIn) }))
@@ -208,8 +210,8 @@ function BatchCheckIns() {
         </div>
         <div className="min-w-0 space-y-2">
           <Label htmlFor="batch-date">Effective date</Label>
-          <Input id="batch-date" ref={dateInput} type="date" min={cycle?.startDate} max={cycle?.endDate}
-            disabled={editingLocked || !cycle} value={effectiveDate} onChange={event => { setEffectiveDate(event.target.value); clearFeedback(); }} />
+          <DateField id="batch-date" ref={dateInput} label="Effective date" required min={cycle?.startDate} max={cycle?.endDate}
+            disabled={editingLocked || !cycle} value={effectiveDate} onChange={day => { setEffectiveDate(day); clearFeedback(); }} />
         </div>
       </div>
       {needsReview && <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
@@ -281,7 +283,7 @@ function BatchCheckIns() {
         }}>
         <DialogHeader>
           <DialogTitle>Preview batch check-ins</DialogTitle>
-          <DialogDescription>Check the values for {shownPreview?.submission.effectiveDate}. Confirm to post all {shownPreview?.rows.length} together.</DialogDescription>
+          <DialogDescription>Check the values for {shownPreview && formatDate(shownPreview.submission.effectiveDate)}. Confirm to post all {shownPreview?.rows.length} together.</DialogDescription>
         </DialogHeader>
         <ul className="divide-y rounded-md border px-3">
           {shownPreview?.rows.map(row => <li className="min-w-0 py-3 text-sm" key={row.id}>

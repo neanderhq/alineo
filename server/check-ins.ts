@@ -8,6 +8,7 @@ import { assertCycleAllowsCheckIn, lockCycleForMutation, recomputeKeyResultFromC
 import type { Transaction } from "./people";
 import type { RequestContext } from "./request-context";
 import { confidenceLevel, keyResultEditors, keyResults, krCheckIns, objectives, okrCycles } from "./schema";
+import { formatDate } from "../lib/dates";
 
 type Executor = ReturnType<typeof getDb> | Transaction;
 const NOT_FOUND = "Key result not found in this workspace.";
@@ -85,7 +86,7 @@ export async function prepareCheckIn(
   if (keyResult.version !== input.version) throw new InputError("Someone else updated this key result — refresh and try again.", 409);
   const effectiveDate = input.requestedDate ?? todayWithinCycle(cycle);
   if (effectiveDate < cycle.startDate || effectiveDate > cycle.endDate) {
-    throw new InputError(`Effective date must fall within the cycle (${cycle.startDate} to ${cycle.endDate}).`);
+    throw new InputError(`Effective date must fall within the cycle (${formatDate(cycle.startDate)} to ${formatDate(cycle.endDate)}).`);
   }
   if (input.correctsCheckInId) {
     const history = await executor.select({ id: krCheckIns.id, correctsCheckInId: krCheckIns.correctsCheckInId }).from(krCheckIns)

@@ -15,6 +15,7 @@ import { useWorkspace } from "@/components/okr/workspace-context";
 
 import { reportFilterDefaults, type ReportFilters } from "@/lib/report-filters";
 import { SavedReportViews } from "./saved-report-views";
+import { formatDate } from "@/lib/dates";
 
 interface ReportData {
   cycle: { id: string; name: string; finalReflection: string } | null;
@@ -163,11 +164,11 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="shadow-none"><CardHeader><CardTitle>Overdue goals</CardTitle></CardHeader><CardContent className="text-sm">
-          {data.overdueGoals.map((goal) => <p key={goal.id}>{goal.title} · {goal.dueDate} · {goal.ownerName ?? "No owner"}</p>)}
+          {data.overdueGoals.map((goal) => <p key={goal.id}>{goal.title} · {formatDate(goal.dueDate)} · {goal.ownerName ?? "No owner"}</p>)}
           {!data.overdueGoals.length && <p className="text-muted-foreground">None</p>}
         </CardContent></Card>
         <Card className="shadow-none"><CardHeader><CardTitle>Stale check-ins</CardTitle></CardHeader><CardContent className="text-sm">
-          {data.staleKeyResults.map((result) => <p key={result.id}>{result.objectiveTitle} · {result.title} · {result.lastEffectiveDate ?? result.lastCheckInAt ?? "never"}</p>)}
+          {data.staleKeyResults.map((result) => <p key={result.id}>{result.objectiveTitle} · {result.title} · {result.lastEffectiveDate || result.lastCheckInAt ? formatDate(result.lastEffectiveDate ?? result.lastCheckInAt) : "never"}</p>)}
           {!data.staleKeyResults.length && <p className="text-muted-foreground">None</p>}
         </CardContent></Card>
       </div>
@@ -175,7 +176,7 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
       <Card className="shadow-none"><CardHeader><CardTitle>Weekly check-in trend</CardTitle><CardDescription>Average progress and check-in volume.</CardDescription></CardHeader>
         <CardContent className="space-y-2 text-sm">
           {data.checkInTrend.map((week) => (
-            <div key={week.weekOf} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><Badge variant="secondary">{week.weekOf}</Badge>
+            <div key={week.weekOf} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><Badge variant="secondary">{formatDate(week.weekOf)}</Badge>
               <div className="h-2 rounded bg-muted" aria-hidden="true"><div className="h-full rounded bg-primary" style={{ width: `${week.averageProgress}%` }} /></div>
               <span>{week.averageProgress}% · {week.checkInCount} entries</span></div>
           ))}

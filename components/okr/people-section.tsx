@@ -31,6 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Role } from "@/app/types";
+import { formatDate } from "@/lib/dates";
 
 const NONE = "__none__";
 
@@ -454,7 +455,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                           </Badge>
                           {invitation.emailError && <p className="mt-1 text-xs text-destructive">{invitation.emailError}</p>}
                         </TableCell>
-                        <TableCell className="tabular-nums">{new Date(invitation.expiresAt).toLocaleDateString()}</TableCell>
+                        <TableCell className="tabular-nums">{formatDate(invitation.expiresAt)}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             {(invitation.status === "pending" || invitation.status === "expired") && (

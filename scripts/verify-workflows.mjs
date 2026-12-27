@@ -378,7 +378,8 @@ export async function captureGalleryWorkflows({ origin, admin, managerPage, memb
   const { previewButton, value } = await openBatchDraft(memberPage, origin, cycle, first, binary);
   await previewButton.waitFor();
   await memberPage.getByText('2 of 20 selected', { exact: true }).waitFor();
-  assert.equal(await memberPage.getByLabel('Effective date', { exact: true }).inputValue(), effectiveDate);
+  assert.equal(await memberPage.getByRole('button', { name: /^Effective date:/ }).innerText(),
+    date.toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' }));
   assert.equal(await value.inputValue(), '70');
   await capture(memberPage, 'batch-check-ins');
 }

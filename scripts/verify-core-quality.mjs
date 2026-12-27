@@ -88,7 +88,7 @@ async function verifyGoalConflict({ page, origin, admin, workspace, cycle }) {
   await page.goto(origin + '/dashboard/goals?goal=' + objective.id);
   const goalEditor = page.getByRole('dialog', { name: 'Edit goal' });
   const description = goalEditor.getByLabel('Description', { exact: true });
-  const due = goalEditor.getByLabel('Due date', { exact: true });
+  const due = goalEditor.getByRole('button', { name: /^Due date:/ });
   const draftDescription = 'The editor must retain this unsaved planning detail.';
   await description.fill(draftDescription);
   await goalEditor.getByRole('button', { name: /Privacy/ }).click();
@@ -114,7 +114,8 @@ async function verifyGoalConflict({ page, origin, admin, workspace, cycle }) {
   assert.equal((await conflict).status(), 409);
   await goalEditor.getByRole('alert').getByText('Someone else changed this goal. Your edits are still here. Review the updated fields and save again.').waitFor();
   assert.equal(await description.inputValue(), draftDescription);
-  assert.equal(await due.inputValue(), newDate);
+  const shown = new Date(newDate + 'T00:00:00Z').toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+  assert.equal(await due.innerText(), shown);
   const accessFor = (person) => goalEditor.getByRole('combobox', { name: 'Access level for ' + person.name, exact: true });
   assert.equal(await accessFor(editorUser).innerText(), 'Editor');
   assert.equal(await accessFor(viewerUser).innerText(), 'Viewer');

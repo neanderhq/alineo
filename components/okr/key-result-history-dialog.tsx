@@ -9,12 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { CheckInEntry, KeyResult } from "@/app/types";
 import { confidenceClasses, confidenceLabels } from "./check-in-modal";
 import { RowsLoading } from "./page-loading";
-import { apiRequest, formatDate } from "./goal-utils";
-
-function formatTimestamp(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
+import { apiRequest } from "./goal-utils";
+import { formatDate, formatDateTime } from "@/lib/dates";
 
 export function KeyResultHistoryDialog({
   open,
@@ -88,7 +84,7 @@ export function KeyResultHistoryDialog({
                         {showValue(entry.value)} <span className="font-normal text-muted-foreground">· {Number(Number(entry.progress).toFixed(2))}%</span>
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Effective {formatDate(entry.effectiveDate)} · {entry.authorName} · logged {formatTimestamp(entry.createdAt)}
+                        Effective {formatDate(entry.effectiveDate)} · {entry.authorName} · logged {formatDateTime(entry.createdAt)}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">

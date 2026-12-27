@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { CheckInEntry, Confidence, Cycle, KeyResult } from "@/app/types";
-import { apiRequest, formatDate } from "./goal-utils";
+import { apiRequest } from "./goal-utils";
+import { DateField } from "./date-field";
+import { formatDate } from "@/lib/dates";
 
 export const confidenceLabels: Record<Confidence, string> = {
   on_track: "On track",
@@ -139,15 +141,7 @@ export function CheckInModal({
             </Field>
             <Field>
               <FieldLabel htmlFor="check-in-effective-date">Effective date</FieldLabel>
-              <Input
-                id="check-in-effective-date"
-                type="date"
-                required
-                min={cycle.startDate}
-                max={cycle.endDate}
-                value={effectiveDate}
-                onChange={(event) => setEffectiveDate(event.target.value)}
-              />
+              <DateField id="check-in-effective-date" label="Effective date" required min={cycle.startDate} max={cycle.endDate} value={effectiveDate} onChange={setEffectiveDate} />
             </Field>
           </div>
           <FieldDescription>An earlier date is kept in history but won't replace a newer check-in's value.</FieldDescription>

@@ -9,13 +9,11 @@ import { RowsLoading } from "./page-loading";
 import type { GoalComment, PersonSummary } from "@/app/types";
 import { cn } from "@/lib/utils";
 import { initials } from "./goal-utils";
+import { formatDateTime } from "@/lib/dates";
 
 const MAX_BODY = 5000;
 const MENTION_TOKEN = /@\[([^\]\s]+)\]/g;
 
-function timestamp(value: string) {
-  return new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
 
 /** Renders stored `@[userId]` tokens as highlighted names. */
 function CommentBody({ body, names }: { body: string; names: Map<string, string> }) {
@@ -176,7 +174,7 @@ export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed
             <li key={comment.id} className="flex gap-3">
               <span className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(comment.authorName)} aria-hidden="true">{initials(comment.authorName)}</span>
               <div className="min-w-0 flex-1 rounded-lg border bg-muted/20 px-3 py-2">
-                <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">{comment.authorName}</span> · {timestamp(comment.createdAt)}</p>
+                <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">{comment.authorName}</span> · {formatDateTime(comment.createdAt)}</p>
                 <CommentBody body={comment.body} names={names} />
               </div>
             </li>

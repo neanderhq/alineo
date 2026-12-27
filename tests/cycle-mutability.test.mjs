@@ -199,6 +199,7 @@ async function assertMutationResponse(
   };
   modules.archive = await loadModule("server/archive.ts", modules);
   if (action === "check-ins") {
+    modules["../lib/dates"] = await loadModule("lib/dates.ts", {});
     modules["check-ins"] = await loadModule("server/check-ins.ts", modules);
   }
 

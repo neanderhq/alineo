@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Progress } from "@/components/okr/progress";
 import { compareCycleSummaries } from "@/server/okr-math";
 import type { CycleSummary, PeriodComparison } from "@/app/types";
+import { formatDate } from "@/lib/dates";
 
 function formatDelta(value: number | null, suffix = "") {
   if (value === null) return "—";
@@ -80,7 +81,7 @@ export function PeriodComparisonSection({
                     <SelectContent>
                       {summaries.map((summary) => (
                         <SelectItem key={summary.id} value={summary.id}>
-                          {summary.name} ({summary.startDate} – {summary.endDate})
+                          {summary.name} ({formatDate(summary.startDate)} – {formatDate(summary.endDate)})
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -93,7 +94,7 @@ export function PeriodComparisonSection({
                     <SelectContent>
                       {summaries.map((summary) => (
                         <SelectItem key={summary.id} value={summary.id}>
-                          {summary.name} ({summary.startDate} – {summary.endDate})
+                          {summary.name} ({formatDate(summary.startDate)} – {formatDate(summary.endDate)})
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -150,7 +151,7 @@ export function PeriodComparisonSection({
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="font-medium">{period.name}</p>
-                        <p className="text-xs text-muted-foreground">{period.startDate} → {period.endDate}</p>
+                        <p className="text-xs text-muted-foreground">{formatDate(period.startDate)} – {formatDate(period.endDate)}</p>
                       </div>
                       <Badge variant={cycleTone(period.status)} className="capitalize">{period.status}</Badge>
                     </div>
@@ -185,7 +186,7 @@ export function PeriodComparisonSection({
                   <TableRow key={summary.id}>
                     <TableCell>
                       <p className="font-medium">{summary.name}</p>
-                      <p className="text-xs tabular-nums text-muted-foreground">{summary.startDate} → {summary.endDate}</p>
+                      <p className="text-xs tabular-nums text-muted-foreground">{formatDate(summary.startDate)} – {formatDate(summary.endDate)}</p>
                     </TableCell>
                     <TableCell><Badge variant={cycleTone(summary.status)} className="capitalize">{summary.status}</Badge></TableCell>
                     <TableCell className="text-right tabular-nums">{summary.objectiveCount}</TableCell>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AuthFrame } from "@/components/auth/auth-frame";
 import { PasswordField } from "@/components/auth/password-field";
 import { SignOutButton } from "../deactivated/sign-out-button";
+import { formatDate } from "@/lib/dates";
 
 export interface InviteDetails {
   email: string;
@@ -99,7 +100,7 @@ export function InviteScreen({ token, details, signedInEmail }: {
       )}
     >
       <p data-auth-hint="">
-        Role: {details.role}{pending && <> · Expires {new Date(details.expiresAt).toLocaleDateString()}</>}
+        Role: {details.role}{pending && <> · Expires {formatDate(details.expiresAt)}</>}
       </p>
       {details.status === "accepted" && (
         <>

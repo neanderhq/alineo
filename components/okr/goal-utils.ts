@@ -33,12 +33,6 @@ export function initials(name: string) {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
 }
 
-export function formatDate(value: string | null) {
-  if (!value) return "—";
-  const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
-
 export function progressTone(progress: number): ProgressTone {
   if (progress >= 70) return "on_track";
   if (progress >= 40) return "at_risk";

@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { RowsLoading } from "./page-loading";
 import type { AppNotification } from "@/app/types";
+import { formatDate } from "@/lib/dates";
 
 const POLL_MS = 60_000;
 /** Fired when a notification links to a goal while the Goals page is already open. */
@@ -22,7 +23,7 @@ function timeAgo(value: string) {
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
-  return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return formatDate(value);
 }
 
 export function NotificationBell({ expanded, itemClass, onNavigate }: {

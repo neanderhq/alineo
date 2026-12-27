@@ -316,11 +316,11 @@ export default function CyclesPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="cycle-start">Start</FieldLabel>
-              <DateField id="cycle-start" label="Start date" value={startDate} onChange={setStartDate} disabled={busy} />
+              <DateField id="cycle-start" label="Start date" required value={startDate} onChange={setStartDate} disabled={busy} />
             </Field>
             <Field>
               <FieldLabel htmlFor="cycle-end">End</FieldLabel>
-              <DateField id="cycle-end" label="End date" value={endDate} onChange={setEndDate} disabled={busy} />
+              <DateField id="cycle-end" label="End date" required value={endDate} onChange={setEndDate} disabled={busy} />
             </Field>
           </div>
         )}
