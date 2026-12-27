@@ -5,18 +5,19 @@ import { cn } from "../../lib/utils"
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { Button } from "./button"
-import { BusyContext, BusyFields, keepOpenWhile } from "./busy-fields"
+import { BusyFields, GuardedDialog, useClosing, useGuardedDialog, type GuardedProps } from "./busy-fields"
 
-/** While `busy`, nothing closes the dialog and nothing in it can be edited. */
 function AlertDialog({
-  busy = false,
+  busy,
+  unsaved,
   onOpenChange,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Root> & { busy?: boolean }) {
+}: React.ComponentProps<typeof AlertDialogPrimitive.Root> & GuardedProps) {
+  const guarded = useGuardedDialog({ busy, unsaved, open: props.open, onOpenChange })
   return (
-    <BusyContext value={busy}>
-      <AlertDialogPrimitive.Root data-slot="alert-dialog" onOpenChange={keepOpenWhile(busy, onOpenChange)} {...props} />
-    </BusyContext>
+    <GuardedDialog value={guarded.state}>
+      <AlertDialogPrimitive.Root data-slot="alert-dialog" onOpenChange={guarded.onOpenChange} {...props} />
+    </GuardedDialog>
   )
 }
 
@@ -66,6 +67,7 @@ function AlertDialogContent({
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
+        inert={useClosing()}
         data-motion="dialog"
         data-size={size}
         className={cn(

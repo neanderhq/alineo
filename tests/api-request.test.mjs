@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { apiRequest, errorTitle, requestJson, savedMessage, UNCONFIRMED } from '../lib/api-request.ts';
+import { apiRequest, errorTitle, LONG_LIMIT_MS, requestJson, savedMessage, UNCONFIRMED } from '../lib/api-request.ts';
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -38,4 +38,16 @@ test('a refusal keeps its own message, and a failed refresh still says it was sa
   assert.deepEqual(await apiRequest('/api/teams', 'POST', {}), { ok: false, status: 409, data: { error: 'Team name is taken.' } });
   assert.equal(savedMessage('Team created.', true), 'Team created.');
   assert.match(savedMessage('Team created.', false), /^Team created\. We could not refresh/);
+});
+
+test('a long job gets minutes to answer, and still ends', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  globalThis.fetch = (_url, { signal }) => untilAborted(signal);
+  let settled = false;
+  const pending = apiRequest('/api/imports/employees', 'POST', {}, LONG_LIMIT_MS).finally(() => { settled = true; });
+  t.mock.timers.tick(5 * 60_000);
+  await new Promise(setImmediate);
+  assert.equal(settled, false);
+  t.mock.timers.tick(LONG_LIMIT_MS);
+  assert.equal((await pending).data.error, UNCONFIRMED);
 });

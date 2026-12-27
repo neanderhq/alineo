@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus, X } from "lucide-react";
 import { AddUsers, deliveryLabels } from "@/components/okr/add-users";
@@ -10,6 +10,7 @@ import { FormDialog } from "@/components/okr/form-dialog";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { UserTable } from "@/components/okr/user-table";
 import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { splitName } from "@/lib/people";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -24,7 +25,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -120,6 +121,9 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
 
   const [editing, setEditing] = useState<Member | null>(null);
   const edited = useLast(editing);
+  const [editCurrent, setEditCurrent] = useState<"loading" | "ready" | "failed">("loading");
+  const editTurn = useRef(0);
+  const closeEdit = () => { editTurn.current++; setEditing(null); };
   const [editRole, setEditRole] = useState<Role>("member");
   const [editManager, setEditManager] = useState("");
   const [editJobTitle, setEditJobTitle] = useState("");
@@ -146,17 +150,16 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
   const [inviteJobTitle, setInviteJobTitle] = useState("");
 
 
-  /** False when it could not refresh. The lists stay as they were, and the caller says so. */
+  /** Null when it could not refresh. The lists stay as they were, and the caller says so. */
   const load = useCallback(async () => {
     setLoading(true);
     const results = await Promise.all(["members", "teams", ...(isAdmin ? ["invitations"] : [])].map((name) => apiRequest(`/api/${name}`, "GET")));
     setLoading(false);
-    if (results.some((result) => result.status === 401)) return true;
-    if (results.some((result) => !result.ok)) return false;
+    if (results.some((result) => !result.ok)) return null;
     const next = Object.assign({ ...noPeople }, ...results.map((result) => result.data)) as People;
     pageData.set(peopleKey, next);
     setPeople(next);
-    return true;
+    return next;
   }, [isAdmin, pageData, peopleKey]);
 
   const reload = useCallback(async () => {
@@ -175,6 +178,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
       if (status === 401) return null;
       if (!ok) {
         setFeedback({ tone: "error", message: data.error ?? "Request failed." });
+        if (!status) void load();
         return null;
       }
       const invitation = data.invitation as Pick<Invitation, "emailError"> & { emailDeliveryStatus?: string } | undefined;
@@ -182,15 +186,27 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
       const message = delivery === "limited"
         ? invitation?.emailError ?? successMessage
         : `${successMessage}${delivery ? ` ${deliveryLabels[delivery] ?? deliveryLabels.unknown}.` : ""}`;
-      setFeedback({ tone: "success", message: savedMessage(message, await load()), link: data.inviteUrl as string | undefined });
+      setFeedback({ tone: "success", message: savedMessage(message, Boolean(await load())), link: data.inviteUrl as string | undefined });
       return data;
     } finally {
       setBusy(false);
     }
   }
 
-  function openEdit(member: Member) {
+  // Saving writes the whole team list, so the form waits for the current one instead of opening on an old copy.
+  async function openEdit(listed: Member) {
     setFeedback(null);
+    showEdit(listed);
+    setEditCurrent("loading");
+    const turn = ++editTurn.current;
+    const member = (await load())?.members.find((person) => person.id === listed.id);
+    if (turn !== editTurn.current) return;
+    if (!member) return setEditCurrent("failed");
+    showEdit(member);
+    setEditCurrent("ready");
+  }
+
+  function showEdit(member: Member) {
     setEditing(member);
     setEditFirstName(splitName(member.name).firstName);
     setEditLastName(splitName(member.name).lastName);
@@ -203,9 +219,8 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
     setEditJobTitle(member.jobTitle);
   }
 
-  async function saveEdit(confirmed = false) {
-    if (!editing) return;
-    if (!editActive && editing.isActive && !confirmed) { setEditConfirm(true); return; }
+  /** Only what this person changed, so nothing else is overwritten. */
+  function changedDetails(editing: Member) {
     const body: Record<string, unknown> = {};
     const name = [editFirstName.trim(), editLastName.trim()].filter(Boolean).join(" ");
     if (editing.nameEditable && name !== editing.name) body.name = name;
@@ -217,12 +232,19 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
     if (editRole !== editing.role) body.role = editRole;
     if ((editManager || null) !== editing.managerId) body.managerId = editManager || null;
     if (editJobTitle.trim() !== editing.jobTitle) body.jobTitle = editJobTitle;
+    return body;
+  }
+
+  async function saveEdit(confirmed = false) {
+    if (!editing) return;
+    if (!editActive && editing.isActive && !confirmed) { setEditConfirm(true); return; }
+    const body = changedDetails(editing);
     if (!Object.keys(body).length) {
-      setEditing(null);
+      closeEdit();
       return;
     }
     const saved = await send(`/api/members/${editing.id}`, "PATCH", body, `${editing.name} updated.`);
-    if (saved) { setEditing(null); setEditConfirm(false); }
+    if (saved) { closeEdit(); setEditConfirm(false); }
   }
 
   async function confirmDeactivate() {
@@ -274,10 +296,13 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
     }
   }
 
+  // Closing a form keeps what was typed. Leaving the page would lose it.
+  useLeaveGuard(busy, Boolean(teamName || teamDescription || teamLead || inviteEmail || inviteName || inviteTeam || inviteManager || inviteJobTitle) || inviteRole !== "member");
+
   const activeMembers = members.filter((member) => member.isActive);
   const lastAdmin = editing?.role === "admin" && editing.isActive && activeMembers.filter((member) => member.role === "admin").length <= 1;
 
-  if (adding && isAdmin) return <AddUsers onChanged={load} onFinish={() => { setAdding(false); setTab("members"); setFeedback(null); }} />;
+  if (adding && isAdmin) return <AddUsers onChanged={async () => Boolean(await load())} onFinish={() => { setAdding(false); setTab("members"); setFeedback(null); }} />;
 
   return (
     <section className="space-y-6" aria-labelledby="user-management-title">
@@ -544,11 +569,18 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
         </div>
       </FormDialog>
 
-      <Dialog busy={busy} open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-xl">
+      <Dialog busy={busy} unsaved={Boolean(editing) && editCurrent === "ready" && Object.keys(changedDetails(editing!)).length > 0} open={Boolean(editing)} onOpenChange={(open) => { if (!open) closeEdit(); }}>
+        {/* The fields are still locked when it opens, so Tab starts at the first one. */}
+        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-xl" onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}>
           <DialogHeader className="shrink-0 border-b p-6"><DialogTitle>Edit User</DialogTitle><DialogDescription>Update profile and workspace access. Email is read-only.</DialogDescription></DialogHeader>
           <div className="min-h-0 space-y-5 overflow-y-auto px-6 py-2">
             {feedback?.tone === "error" && <Alert variant="destructive"><AlertDescription>{feedback.message}</AlertDescription></Alert>}
+            <p role="status" className="sr-only">{editCurrent === "loading" && "Loading current details…"}</p>
+            {editCurrent === "failed" && <Alert variant="destructive"><AlertDescription>
+              <p>The current details could not be loaded, so nothing can be changed yet.</p>
+              <Button variant="outline" size="sm" onClick={() => { if (editing) void openEdit(editing); }}>Try again</Button>
+            </AlertDescription></Alert>}
+            <div inert={editCurrent !== "ready"} className="space-y-5 transition-opacity duration-150 inert:opacity-50 inert:delay-150">
             <Field><FieldLabel htmlFor="edit-email">Email</FieldLabel><Input id="edit-email" value={edited?.email ?? ""} readOnly /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field><FieldLabel htmlFor="edit-first-name">First name</FieldLabel><Input id="edit-first-name" maxLength={160} value={editFirstName} onChange={(event) => setEditFirstName(event.target.value)} readOnly={!edited?.nameEditable} disabled={busy} /></Field>
@@ -565,13 +597,14 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
             <fieldset className="space-y-3"><legend className="mb-3 text-sm font-medium">Teams</legend>{teams.map((team) => <label key={team.id} className="flex items-center gap-3 text-sm"><Checkbox checked={editTeams.includes(team.id)} disabled={busy} onCheckedChange={(checked) => setEditTeams((current) => checked === true ? [...current, team.id] : current.filter((id) => id !== team.id))} />{team.name}</label>)}{!teams.length && <p className="text-sm text-muted-foreground">No teams available.</p>}<p className="text-xs text-muted-foreground">Removing a user from a team also clears their team lead assignment there. Inactive users cannot be added to teams.</p></fieldset>
             {!editActive && edited?.isActive && <div className="space-y-4 rounded-md border p-4"><p className="text-sm">Deactivation preserves history. You will confirm before saving.</p><Field><FieldLabel htmlFor="edit-reassign">Reassign objectives and key results</FieldLabel><MemberSelect id="edit-reassign" value={reassignTo} onChange={setReassignTo} members={members} placeholder="Keep current ownership" noneLabel="Keep current ownership" exclude={edited.userId} /></Field><Field><FieldLabel htmlFor="edit-reason">Reason (optional)</FieldLabel><Input id="edit-reason" maxLength={500} value={deactivateReason} onChange={(event) => setDeactivateReason(event.target.value)} /></Field>{edited.directReportCount > 0 && <p className="text-sm text-muted-foreground">Update the manager for their {edited.directReportCount} direct reports separately.</p>}</div>}
             <div className="rounded-md bg-muted/50 p-4 text-sm text-muted-foreground"><p className="font-medium text-foreground">Not available in this workspace</p><p className="mt-1">Mobile number, locale, hire and termination dates, location, department and Insights are not supported. They are not collected or saved here.</p></div>
+            </div>
           </div>
-          <DialogFooter className="shrink-0 border-t bg-card p-6"><Button variant="outline" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button><Button onClick={() => void saveEdit()} disabled={busy || (Boolean(edited?.nameEditable) && (!editFirstName.trim() || `${editFirstName.trim()} ${editLastName.trim()}`.trim().length > 160))}>{busy ? "Saving…" : "Save changes"}</Button></DialogFooter>
+          <DialogFooter className="shrink-0 border-t bg-card p-6"><DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose><Button onClick={() => void saveEdit()} disabled={busy || editCurrent !== "ready" || (Boolean(edited?.nameEditable) && (!editFirstName.trim() || `${editFirstName.trim()} ${editLastName.trim()}`.trim().length > 160))}>{busy ? "Saving…" : "Save changes"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <AlertDialog busy={busy} open={editConfirm} onOpenChange={setEditConfirm}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Deactivate {edited?.name} and save changes?</AlertDialogTitle><AlertDialogDescription>This removes workspace access and preserves history. {reassignTo ? "Their objectives and key results will be reassigned." : "Their current goal ownership will be kept."}</AlertDialogDescription></AlertDialogHeader>{feedback?.tone === "error" && <p role="alert" className="text-sm text-destructive">{feedback.message}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Go back</AlertDialogCancel><Button variant="destructive" disabled={busy} onClick={() => void saveEdit(true)}>Deactivate and save</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
 
-      <Dialog busy={busy} open={Boolean(deactivating)} onOpenChange={(open) => { if (!open) setDeactivating(null); }}>
+      <Dialog busy={busy} unsaved={Boolean(reassignTo || deactivateReason.trim())} open={Boolean(deactivating)} onOpenChange={(open) => { if (!open) setDeactivating(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Deactivate {leaving?.name}?</DialogTitle>
@@ -596,7 +629,7 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeactivating(null)} disabled={busy}>Cancel</Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button variant="destructive" onClick={confirmDeactivate} disabled={busy}>Deactivate</Button>
           </DialogFooter>
         </DialogContent>

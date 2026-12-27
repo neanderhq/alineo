@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AppLoader } from "@/components/motion/motion";
 import { errorTitle } from "@/lib/api-request";
+import { LeaveQuestion } from "./leave-question";
 import { AppShell } from "./app-shell";
 import { useWorkspace, WorkspaceProvider } from "./workspace-context";
 
@@ -46,6 +47,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <WorkspaceProvider>
       <DashboardShellContent>{children}</DashboardShellContent>
+      <LeaveQuestion />
     </WorkspaceProvider>
   );
 }

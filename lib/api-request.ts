@@ -1,5 +1,9 @@
+import { releaseGuards } from "./leave-guard.ts";
+
 /** Long enough for a slow connection. After this the person gets their form back. */
 const ANSWER_LIMIT_MS = 20_000;
+/** For imports and anything else that sends many emails, one after another. */
+export const LONG_LIMIT_MS = 15 * 60_000;
 
 /** The server may have saved it, so this never says "not saved". */
 export const UNCONFIRMED = "We could not confirm this was saved because the server did not answer. What you entered is still here. Check whether it went through before trying again.";
@@ -12,9 +16,9 @@ export interface ApiResult {
 }
 
 /** Sends a request and always settles: a dropped connection or a missing answer comes back as status 0. */
-export async function requestJson(url: string, method: string, body?: unknown): Promise<ApiResult> {
+export async function requestJson(url: string, method: string, body?: unknown, limit = ANSWER_LIMIT_MS): Promise<ApiResult> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ANSWER_LIMIT_MS);
+  const timer = setTimeout(() => controller.abort(), limit);
   try {
     const response = await fetch(url, {
       method,
@@ -36,9 +40,12 @@ export async function requestJson(url: string, method: string, body?: unknown): 
 }
 
 /** For signed-in pages: an ended session goes to sign-in, and an unanswered save says it is unconfirmed. */
-export async function apiRequest(url: string, method: string, body?: unknown): Promise<ApiResult> {
-  const result = await requestJson(url, method, body);
-  if (result.status === 401) window.location.href = "/?session=expired";
+export async function apiRequest(url: string, method: string, body?: unknown, limit?: number): Promise<ApiResult> {
+  const result = await requestJson(url, method, body, limit);
+  if (result.status === 401) {
+    releaseGuards();
+    window.location.href = "/?session=expired";
+  }
   return result.status === 0 && method !== "GET" ? { ...result, data: { error: UNCONFIRMED } } : result;
 }
 

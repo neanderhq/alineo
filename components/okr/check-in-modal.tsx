@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -55,7 +55,7 @@ export function CheckInModal({
   returnFocus?: HTMLElement | null;
   /** Reload data and announce success; the dialog closes afterwards. */
   onSaved: (message: string) => Promise<void> | void;
-  /** Reload data after a 409 so the next attempt uses the latest version. */
+  /** Reload data after a 409 or no answer, so the next attempt uses the latest version. */
   onConflict: () => Promise<unknown>;
 }) {
   const binary = keyResult.metricType === "binary";
@@ -66,9 +66,12 @@ export function CheckInModal({
   const [blockers, setBlockers] = useState(correcting?.blockers ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const entries = JSON.stringify([value, effectiveDate, confidence, note, blockers]);
+  const [started] = useState(entries);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (!open || saving) return;
     setError(null);
     const numeric = Number(value);
     if (value.trim() === "" || !Number.isFinite(numeric)) return setError("Enter the new value as a number.");
@@ -90,6 +93,7 @@ export function CheckInModal({
           await onConflict();
         } else {
           setError(result.data.error ?? "The check-in could not be saved.");
+          if (!result.status) void onConflict();
         }
         return;
       }
@@ -104,7 +108,7 @@ export function CheckInModal({
   }
 
   return (
-    <Dialog busy={saving} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} unsaved={entries !== started} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           if (!returnFocus?.isConnected) return;
@@ -176,7 +180,7 @@ export function CheckInModal({
             </Alert>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={saving}>{saving ? "Saving…" : correcting ? "Save correction" : "Save check-in"}</Button>
           </DialogFooter>
         </form>

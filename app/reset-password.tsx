@@ -34,7 +34,9 @@ export function ResetPasswordScreen({
     setBusy(true);
     setError(null);
     try {
-      const { ok, data } = await requestJson("/api/auth/reset-password", "POST", { newPassword: password, token: resetCode });
+      const { ok, status, data } = await requestJson("/api/auth/reset-password", "POST", { newPassword: password, token: resetCode });
+      // The code works once, so trying it again could fail after the password has already changed.
+      if (!status) throw new Error("The server did not answer, so your password may already have changed. Go back to sign in and try the new password first.");
       if (!ok) throw new Error(String(data.message ?? data.error ?? "The reset link is invalid or expired."));
       window.location.href = "/?reset=success";
     } catch (caught) {

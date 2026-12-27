@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest } from "@/lib/api-request";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import type { ReportFilters, SavedReportView } from "@/lib/report-filters";
 
 export function SavedReportViews({ filters, onApply, periodAvailable }: {
@@ -26,6 +27,7 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
   // A slow answer must not put back filters or a view the person has moved on from.
   const current = useRef({ filters, activeId });
   useEffect(() => { current.current = { filters, activeId }; });
+  useLeaveGuard(busy, false);
   const opener = useRef<HTMLButtonElement | null>(null);
   const nameInput = useRef<HTMLInputElement | null>(null);
   const active = views.find(view => view.id === activeId);
@@ -120,7 +122,7 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
     {changed && <p className="text-sm text-muted-foreground">Current filters differ from this saved view.</p>}
     {notice && <p className="text-sm" role="status">{notice}</p>}
     {error && !mode && <p className="text-sm text-destructive" role="alert">{error}</p>}
-    <Dialog busy={busy} open={Boolean(mode)} onOpenChange={open => { if (!open) { setMode(null); setError(""); } }}>
+    <Dialog busy={busy} unsaved={mode !== "delete" && name !== (mode === "rename" ? active?.name ?? "" : "")} open={Boolean(mode)} onOpenChange={open => { if (!open) { setMode(null); setError(""); } }}>
       <DialogContent onCloseAutoFocus={event => {
         event.preventDefault();
         const fallback = document.getElementById("saved-report-view");

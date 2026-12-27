@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -56,6 +56,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
 
   async function carryForward(event: React.FormEvent) {
     event.preventDefault();
+    if (!open || saving) return;
     setError(null);
     if (!targetId) return setError("Choose a draft or open cycle to carry goals into.");
     if (!selected.size) return setError("Select at least one goal to carry forward.");
@@ -67,6 +68,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
         baselineMode,
       });
       if (!result.ok) {
+        if (!result.status) void loadWorkspace();
         setError(result.data.error ?? "Goals could not be carried forward.");
         return;
       }
@@ -82,7 +84,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
   }
 
   return (
-    <Dialog busy={saving} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving} unsaved={Boolean(targetId || selected.size) || baselineMode !== "keep"} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Carry forward goals</DialogTitle>
@@ -173,7 +175,7 @@ export function CarryForwardDialog({ open, defaultSourceId, onClose }: { open: b
             </Alert>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={saving || !targetId || !selected.size}>
               {saving ? "Carrying forward…" : selected.size ? `Carry forward ${selected.size} goal${selected.size === 1 ? "" : "s"}` : "Carry forward"}
             </Button>

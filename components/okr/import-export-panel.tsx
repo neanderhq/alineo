@@ -5,7 +5,8 @@ import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
-import { apiRequest, savedMessage } from "@/lib/api-request";
+import { apiRequest, LONG_LIMIT_MS, savedMessage } from "@/lib/api-request";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useWorkspace } from "./workspace-context";
 
 interface ImportResponse {
@@ -24,6 +25,7 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
   const [errors, setErrors] = useState<ImportResponse["errors"]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  useLeaveGuard(busy, Boolean(csv.trim()));
 
   async function submit(dryRun: boolean) {
     setBusy(true);
@@ -31,11 +33,12 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
     setErrors([]);
     setPreviewedCsv(null);
     try {
-      const result = await apiRequest("/api/imports/okrs", "POST", { csv, dryRun });
+      const result = await apiRequest("/api/imports/okrs", "POST", { csv, dryRun }, LONG_LIMIT_MS);
       const data = result.data as ImportResponse;
       setErrors(data.errors);
       if (!result.status) {
-        setMessage(dryRun ? "The preview could not be loaded. Try again." : "The result could not be confirmed. Refresh your goals before importing again.");
+        setMessage(dryRun ? "The preview could not be loaded. Try again." : "The result could not be confirmed. Check your goals before importing again.");
+        if (!dryRun) void loadWorkspace();
       } else if (!result.ok) {
         setMessage(data.error ?? (data.errors?.length ? "Review the CSV row errors." : "The CSV could not be imported."));
       } else if (dryRun) {
@@ -85,8 +88,8 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
           </>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline"><a href={`/api/exports/okrs${query}`}>Export OKRs</a></Button>
-          <Button asChild variant="outline"><a href={`/api/exports/check-ins${query}`}>Export check-ins</a></Button>
+          <Button asChild variant="outline"><a download href={`/api/exports/okrs${query}`}>Export OKRs</a></Button>
+          <Button asChild variant="outline"><a download href={`/api/exports/check-ins${query}`}>Export check-ins</a></Button>
         </div>
       </div>
       </div></div>

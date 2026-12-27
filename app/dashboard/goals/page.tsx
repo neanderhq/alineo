@@ -31,7 +31,7 @@ import { goalTone } from "@/lib/status";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -662,7 +662,7 @@ export default function GoalsPage() {
         }}
       </KeepWhileClosing>
 
-      <Dialog busy={busy} open={reviewTarget !== null} onOpenChange={(open) => { if (!open) setReviewTarget(null); }}>
+      <Dialog busy={busy} unsaved={Boolean(reviewNote.trim())} open={reviewTarget !== null} onOpenChange={(open) => { if (!open) setReviewTarget(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Request changes</DialogTitle>
@@ -674,7 +674,7 @@ export default function GoalsPage() {
           </Field>
           {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setReviewTarget(null)}>Cancel</Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button disabled={busy || !reviewNote.trim()} onClick={confirmRequestChanges}>Send request</Button>
           </DialogFooter>
         </DialogContent>
@@ -690,7 +690,7 @@ export default function GoalsPage() {
           </DialogHeader>
           {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setArchiveTarget(null)}>Cancel</Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button variant="destructive" disabled={busy} onClick={confirmArchive}>Archive goal</Button>
           </DialogFooter>
         </DialogContent>
@@ -732,7 +732,7 @@ export default function GoalsPage() {
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRestoreListOpen(false)}>Close</Button>
+            <DialogClose asChild><Button variant="outline">Close</Button></DialogClose>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -746,7 +746,7 @@ export default function GoalsPage() {
           </DialogHeader>
           {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRestoreTarget(null)}>Cancel</Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button disabled={busy} onClick={confirmRestore}>Restore goal</Button>
           </DialogFooter>
         </DialogContent>

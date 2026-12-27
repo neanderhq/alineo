@@ -284,7 +284,7 @@
 
 /* Phone touch areas: real 44px controls, plus a 44px hit area around small ones. */
 @media (max-width: 767px) {
-  :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="checkbox"], [data-slot="radio-group-item"], [data-slot="tabs-trigger"], [data-slot="switch"], [data-slot="dropdown-menu-trigger"], .touch-target):not(.absolute, .fixed, .sticky) {
+  :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="checkbox"], [data-slot="radio-group-item"], [data-slot="tabs-trigger"], [data-slot="switch"], [data-slot="dropdown-menu-trigger"], [data-slot="dialog-close"], .touch-target):not(.absolute, .fixed, .sticky) {
     position: relative;
   }
 

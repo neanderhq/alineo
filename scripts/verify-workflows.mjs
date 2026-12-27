@@ -425,6 +425,9 @@ async function verifyBrowser({ browser, origin, manager, member, cycle, first, b
       if (phone) await phoneFits(page);
       await capture(page, prefix + 'saved-view');
       await page.keyboard.press('Escape');
+      const discard = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+      await waitFocused(discard.getByRole('button', { name: 'Keep editing' }), page, 'The discard question starts on Keep editing');
+      await discard.getByRole('button', { name: 'Discard changes' }).press('Enter');
       await saveDialog.waitFor({ state: 'hidden' });
       await waitFocused(save, page, 'Report Escape restores the save trigger');
       await save.press('Enter');

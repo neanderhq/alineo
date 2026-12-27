@@ -32,7 +32,7 @@ function CommentBody({ body, names }: { body: string; names: Map<string, string>
  * Discussion on a goal. Typing `@` suggests only people who can already see the goal (the server
  * enforces the same rule), and the chosen names are sent as `@[id]` tokens so emails stay private.
  */
-export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed, posting, onPosting }: { posting: boolean; onPosting: (posting: boolean) => void; objectiveId: string; cycleClosed?: boolean; closed?: boolean }) {
+export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed, posting, onPosting, onUnsent }: { posting: boolean; onPosting: (posting: boolean) => void; /** True while a typed comment is not posted. */ onUnsent: (unsent: boolean) => void; objectiveId: string; cycleClosed?: boolean; closed?: boolean }) {
   const [comments, setComments] = useState<GoalComment[]>([]);
   const [mentionable, setMentionable] = useState<PersonSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +63,9 @@ export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed
   useEffect(() => {
     void load();
   }, [load]);
+
+  const unsent = Boolean(text.trim());
+  useEffect(() => { onUnsent(unsent); }, [unsent, onUnsent]);
 
   const names = useMemo(() => {
     const map = new Map(mentionable.map((person) => [person.id, person.name]));

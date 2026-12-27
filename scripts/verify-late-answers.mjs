@@ -6,27 +6,32 @@ const REFUSAL = 'Made-up refusal from the test';
 
 async function holdSaves(page, path) {
   const waiting = [];
-  let arrived;
+  let arrived, sent = 0;
   const matches = url => new RegExp(path).test(url.pathname);
   const handler = route => {
     if (route.request().method() === 'GET') return route.fallback();
     waiting.push(route);
+    sent++;
     arrived?.();
   };
   await page.route(matches, handler);
   return {
+    sent: () => sent,
+    body: () => waiting.at(-1).request().postDataJSON(),
     async request() {
       if (waiting.length) return;
       await new Promise((resolve, reject) => { arrived = resolve; setTimeout(() => reject(new Error('No save was sent')), 5000); });
     },
     async answer(status, body) { await waiting.pop().fulfill(json(status, body)).catch(() => undefined); },
-    async stop() { for (const route of waiting.splice(0)) await route.abort().catch(() => undefined); await page.unroute(matches, handler); },
+    async drop() { for (const route of waiting.splice(0)) await route.abort().catch(() => undefined); },
+    async stop() { await this.drop(); await page.unroute(matches, handler); },
   };
 }
 
 /**
  * While a save runs, its form cannot be closed or edited. A refusal, or no answer at all, keeps the text and says so
- * inside the form. When only the refresh after a save fails, the page says it was saved.
+ * inside the form. When only the refresh after a save fails, the page says it was saved. Pressing Save again while
+ * the form closes sends nothing, and no way out drops typed text without asking.
  */
 export async function verifyLateAnswers({ page, origin, log = () => undefined, only, pagesOnly }) {
   const problems = [];
@@ -38,6 +43,25 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     await settle();
   };
   const button = name => page.getByRole('button', { name, exact: true });
+  const LONG_WAIT = 16 * 60_000;
+  /** Moves by the sidebar, so Back stays inside the app. */
+  const openSidebar = async () => {
+    if (await button('Open navigation menu').filter({ visible: true }).count()) { await button('Open navigation menu').click(); await settle(); }
+  };
+  const press = async name => {
+    await openSidebar();
+    await page.getByRole('navigation', { name: /^(Primary|Mobile) navigation$/ }).filter({ visible: true }).getByRole('link', { name, exact: true }).click();
+  };
+  const visit = async name => {
+    await press(name);
+    await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+    await settle();
+  };
+  // The browser's own Back button. It never finishes when the page holds it.
+  const goBack = async () => { await page.goBack({ timeout: 1000 }).catch(() => undefined); await settle(); };
+  const question = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+  const startsOnKeep = () => question.getByRole('button', { name: 'Keep editing' }).evaluate(node => node === document.activeElement);
+  const answerQuestion = async name => { await question.getByRole('button', { name, exact: true }).click(); await settle(); };
   const typeIn = (label, value) => async form => { await form.getByLabel(label, { exact: true }).fill(value); return form.getByLabel(label, { exact: true }); };
   const menu = (trigger, item) => async () => { await page.locator(trigger).first().click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
 
@@ -45,6 +69,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
   await page.clock.install();
   page.setDefaultTimeout(5000);
   let refresh = 'ok';
+  let changeWorkspace = () => undefined;
   const workspace = url => url.pathname === '/api/workspace';
   const queue = url => url.pathname === '/api/check-in-queue';
   async function routeWorkspace() {
@@ -60,6 +85,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       data.archivedObjectives = cycle.archivedObjectives = [{ ...goal, id: '00000000-0000-4000-8000-00000000a001', title: 'Archived for the test', archivedAt: '2026-01-01T00:00:00Z', keyResults: [] }];
       data.cycles = [cycle, ...data.cycles.filter(item => item !== cycle),
         { ...cycle, id: '00000000-0000-4000-8000-00000000a002', name: 'Archived cycle for the test', objectives: [], archivedAt: '2026-01-01T00:00:00Z' }];
+      changeWorkspace(data, goal);
       return route.fulfill({ response, json: data });
     });
     await page.route(queue, route => route.request().method() !== 'GET' ? route.fallback() : route.fulfill(json(200, { items: [{
@@ -76,9 +102,9 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
   };
   const word = 'Typed ' + Math.random().toString(36).slice(2, 8);
   const forms = [
-    { name: 'New cycle', path: '/cycles', open: () => button('New cycle').click(), type: typeIn('Name', word), save: 'Create draft cycle', url: '^/api/cycles$', body: { cycle: { id: 'new' } } },
-    { name: 'Final reflection', path: '/cycles', open: () => page.getByRole('button', { name: /^(Write|Edit) reflection$/ }).click(), type: typeIn('Final reflection', word), save: 'Save reflection', url: '^/api/cycles/[^/]+$', body: {} },
-    { name: 'Close cycle', path: '/cycles', open: () => button('Close cycle').click(), type: form => form.getByRole('textbox').first(), save: 'Close cycle', url: '/close$', body: {} },
+    { name: 'New cycle', path: '/cycles', open: () => button('New cycle').click(), type: typeIn('Name', word), save: 'Create draft cycle', keepsDraft: true, url: '^/api/cycles$', body: { cycle: { id: 'new' } } },
+    { name: 'Final reflection', path: '/cycles', open: () => page.getByRole('button', { name: /^(Write|Edit) reflection$/ }).click(), type: typeIn('Final reflection', word), save: 'Save reflection', keepsDraft: true, url: '^/api/cycles/[^/]+$', body: {} },
+    { name: 'Close cycle', path: '/cycles', open: () => button('Close cycle').click(), type: form => form.getByRole('textbox').first(), save: 'Close cycle', keepsDraft: true, url: '/close$', body: {} },
     { name: 'Restore cycle', path: '/cycles', open: () => button('Restore archived cycle').click(), save: 'Restore cycle', url: '^/api/cycles/[^/]+/restore$', body: {} },
     { name: 'Carry forward', path: '/cycles', open: () => button('Carry forward goals').click(), save: /^Carry forward \d/, url: '/carry-forward$', body: { carried: 1, keyResults: 1 },
       type: async form => {
@@ -96,15 +122,29 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     { name: 'Request changes', path: '/goals', open: menu('[id^=goal-actions-]', 'Request changes'), type: typeIn('What needs to change', word), save: 'Send request', url: '/approval$', body: {} },
     { name: 'Archive goal', path: '/goals', open: menu('[id^=goal-actions-]', 'Archive'), save: 'Archive goal', url: '^/api/objectives/[^/]+$', body: {} },
     { name: 'Restore goal', path: '/goals', open: async () => { await page.getByRole('button', { name: /^Restore/ }).first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click(); await settle(); }, save: 'Restore goal', url: '^/api/objectives/[^/]+/restore$', body: {} },
-    { name: 'Create team', path: '/team', open: async () => { await page.getByRole('tab', { name: 'Teams' }).click(); await settle(); await button('Create team').click(); }, type: typeIn('Team name', word), save: 'Create team', url: '^/api/teams$', body: { team: {} } },
-    { name: 'Create invitation', path: '/team?tab=invitations', open: () => button('Create invitation').click(), type: typeIn('Email', 'late.answer@example.test'), save: 'Create invitation', url: '^/api/invitations$', body: { invitation: { id: 'x' } } },
-    { name: 'Edit user', path: '/team', open: async () => { await page.getByRole('button', { name: /^More actions for member/ }).click(); await page.getByRole('menuitem', { name: 'Edit', exact: true }).click(); }, type: typeIn('Job title', word), save: 'Save changes', url: '^/api/members/', body: { member: {} } },
+    { name: 'Create team', path: '/team', open: async () => { await page.getByRole('tab', { name: 'Teams' }).click(); await settle(); await button('Create team').click(); }, type: typeIn('Team name', word), save: 'Create team', keepsDraft: true, url: '^/api/teams$', body: { team: {} } },
+    { name: 'Create invitation', path: '/team?tab=invitations', open: () => button('Create invitation').click(), type: typeIn('Email', 'late.answer@example.test'), save: 'Create invitation', keepsDraft: true, url: '^/api/invitations$', body: { invitation: { id: 'x' } } },
+    { name: 'Edit user', path: '/team', open: async () => { await page.getByRole('button', { name: /^More actions for member/ }).click(); await page.getByRole('menuitem', { name: 'Edit', exact: true }).click(); await page.locator('[role=dialog] [inert]').waitFor({ state: 'detached' }); }, type: typeIn('Job title', word), save: 'Save changes', url: '^/api/members/', body: { member: {} } },
     { name: 'Deactivate user', path: '/team', open: async () => { await page.getByRole('button', { name: /^More actions for member/ }).click(); await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click(); }, type: typeIn('Reason (optional)', word), save: 'Deactivate', url: '^/api/members/', body: { member: {} } },
     { name: 'Archive team', path: '/team', open: async () => { await page.getByRole('tab', { name: 'Teams' }).click(); await settle(); await button('Archive').first().click(); }, save: 'Archive team', url: '^/api/teams/', body: {} },
     { name: 'Save report view', path: '/reports', open: () => button('Save as new view').click(), type: typeIn('View name', word), save: 'Save view', url: '^/api/report-views$', noRefresh: true },
     { name: 'Review check-in', path: '/check-in-queue', open: () => page.getByRole('button', { name: 'Review Queue result' }).click(), save: 'Mark reviewed', url: '^/api/check-in-queue$', noRefresh: true },
-    { name: 'New workspace', path: '', open: async () => { await page.getByRole('button', { name: /switch or create workspace/ }).filter({ visible: true }).click(); await page.getByRole('menuitem', { name: /Create New Workspace/ }).click(); }, type: typeIn('Workspace / Company Name', word), save: 'Create Workspace', url: '^/api/workspaces$', noRefresh: true },
+    { name: 'New workspace', path: '', open: async () => { await openSidebar(); await page.getByRole('button', { name: /switch or create workspace/ }).filter({ visible: true }).click(); await page.getByRole('menuitem', { name: /Create New Workspace/ }).click(); }, type: typeIn('Workspace / Company Name', word), save: 'Create Workspace', url: '^/api/workspaces$', noRefresh: true },
   ];
+
+  /** Clicks where Save was and presses Enter until the closing animation ends. The page below is shielded. */
+  async function pressUntilClosed(dialogs, spot) {
+    await page.evaluate(() => {
+      window.shield = event => { if (!(event.target instanceof Element && event.target.closest('[role=dialog], [role=alertdialog]'))) { event.preventDefault(); event.stopImmediatePropagation(); } };
+      for (const type of ['pointerdown', 'click', 'keydown']) window.addEventListener(type, window.shield, true);
+    });
+    for (let press = 0; press < 40 && await dialogs.count(); press++) {
+      await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(15);
+    }
+    await page.evaluate(() => { for (const type of ['pointerdown', 'click', 'keydown']) window.removeEventListener(type, window.shield, true); });
+  }
 
   for (const form of pagesOnly ? [] : forms.filter(form => !only || only.includes(form.name))) {
     refresh = 'ok';
@@ -118,6 +158,16 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       const field = await start();
       const typed = await field?.inputValue();
       const kept = async () => !field || await field.count() === 1 && await field.inputValue() === typed && await field.isEnabled();
+
+      if (form.type && !form.keepsDraft) {
+        await page.keyboard.press('Escape');
+        await settle();
+        const asked = await question.count() === 1;
+        check(`${form.name}: Escape asks before text is lost, starting on Keep editing`, asked && await startsOnKeep());
+        if (asked) await answerQuestion('Keep editing');
+        else await start();
+        check(`${form.name}: Keep editing keeps the text`, asked && await dialogs.count() === 1 && await kept());
+      }
 
       await save.click();
       await held.request();
@@ -161,9 +211,14 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
         const people = url => /^\/api\/(members|teams|invitations)$/.test(url.pathname);
         const failPeople = route => route.request().method() !== 'GET' ? route.fallback() : failure === 'refused' ? route.fulfill(json(503, {})) : route.abort();
         await page.route(people, failPeople);
+        const spot = await save.boundingBox();
+        const before = held.sent();
         await save.click();
         await held.request();
         await held.answer(200, form.body);
+        await pressUntilClosed(dialogs, spot);
+        check(`${form.name}: pressing again while it closes saves once`, held.sent() === before + 1, `${held.sent() - before} saves`);
+        await held.drop();
         await page.waitForTimeout(900);
         const said = page.getByText(/could not refresh/i).filter({ visible: true });
         check(`${form.name}: a ${failure} refresh still says it was saved`, await said.count() > 0 && await dialogs.count() === 0);
@@ -183,7 +238,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     const visible = locator => locator.filter({ visible: true });
     const noAnswer = visible(page.getByText(/did not answer|could(n't| not) (be )?confirm|unconfirmed|could not be loaded|could not preview/i));
     /** One save on a page, held: locked, then no answer keeps the text, then a good save whose refresh fails. */
-    async function pageForm({ name, url, field, save, success, saved, before = async () => undefined, refreshFails }) {
+    async function pageForm({ name, url, field, save, success, saved, before = async () => undefined, refreshFails, wait = 60_000 }) {
       const held = await holdSaves(page, url);
       try {
         await before();
@@ -192,7 +247,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
         await held.request();
         await page.waitForTimeout(80);
         check(`${name}: cannot be edited while it saves`, await field().isDisabled() || !await field().isEditable());
-        await page.clock.fastForward(60_000);
+        await page.clock.fastForward(wait);
         await settle();
         check(`${name}: no answer ends with a plain message and keeps the text`, await noAnswer.count() > 0 && await field().inputValue() === typed && await field().isEditable());
         if (!success) return;
@@ -214,6 +269,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     async function step(name, run) {
       try { await run(); } catch (error) { check(`${name}: finished`, false, error.message.split('\n').slice(0, 3).join(' ')); }
       refresh = 'ok';
+      changeWorkspace = () => undefined;
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await routeWorkspace();
     }
@@ -241,7 +297,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     });
 
     await pageForm({
-      name: 'Goal import', url: '^/api/imports/okrs$', field: () => page.getByLabel('OKR CSV'), save: () => button('Preview import'),
+      name: 'Goal import', wait: LONG_WAIT, url: '^/api/imports/okrs$', field: () => page.getByLabel('OKR CSV'), save: () => button('Preview import'),
       before: async () => { await go('/goals'); await button('Import and export CSV').click(); await page.getByLabel('OKR CSV').fill(word); },
       success: { plannedObjectives: 2, plannedKeyResults: 3 }, saved: 'Preview ready: 2 goals, 3 key results.',
     });
@@ -287,7 +343,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
 
     const csv = () => page.getByLabel('Or paste CSV');
     await pageForm({
-      name: 'User import preview', url: '^/api/imports/employees$', field: csv, save: () => button('Preview changes'),
+      name: 'User import preview', wait: LONG_WAIT, url: '^/api/imports/employees$', field: csv, save: () => button('Preview changes'),
       before: async () => { await go('/team'); await button('Add users').click(); await page.getByRole('radio', { name: 'Import from CSV' }).click(); await csv().fill(word); },
     });
     await step('Add users', async () => {
@@ -307,9 +363,9 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       const signedOut = await page.context().browser().newContext();
       const guest = await signedOut.newPage();
       await guest.clock.install();
-      for (const { name, path, url, fields, save } of [
+      for (const { name, path, url, fields, save, message = /did not answer/ } of [
         { name: 'Sign in', path: '/', url: '^/api/auth/sign-in/email$', fields: { 'Email address': 'late@example.test', Password: 'made-up-value' }, save: 'Sign in' },
-        { name: 'Reset password', path: '/reset-password?token=made-up', url: '^/api/auth/reset-password$', fields: { 'New password': 'made-up-value', 'Confirm new password': 'made-up-value' }, save: 'Update password' },
+        { name: 'Reset password', path: '/reset-password?token=made-up', url: '^/api/auth/reset-password$', fields: { 'New password': 'made-up-value', 'Confirm new password': 'made-up-value' }, save: 'Update password', message: /may already have changed.*try the new password/ },
       ]) {
         await guest.goto(origin + path);
         const first = guest.getByLabel(Object.keys(fields)[0], { exact: true });
@@ -320,7 +376,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
         check(`${name}: cannot be edited while it runs`, !await first.isEditable());
         await guest.clock.fastForward(60_000);
         await guest.waitForTimeout(450);
-        check(`${name}: no answer ends with a plain message and keeps the text`, await guest.getByText(/did not answer/).count() === 1 && await first.isEditable() && await first.inputValue() === Object.values(fields)[0]);
+        check(`${name}: no answer ends with a plain message and keeps the text`, await guest.getByText(message).count() === 1 && await first.isEditable() && await first.inputValue() === Object.values(fields)[0]);
         await held.stop();
       }
       await signedOut.close();
@@ -355,33 +411,274 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       await go('');
       await page.evaluate(() => { window.sameDocument = true; });
       await page.locator('main a[href^="#"]').first().click();
-      await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Goals', exact: true }).or(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Goals', exact: true })).click();
+      await press('Goals');
       await page.waitForURL('**/dashboard/goals');
       for (let step = 0; step < 2; step++) { await page.goBack(); await page.waitForTimeout(700); }
       check('In-page links: Back does not reload the app', await page.evaluate(() => window.sameDocument === true) && page.url().endsWith('/dashboard'));
     });
 
     await step('Back while saving', async () => {
-      // Browser Back can still leave a page while it saves. Its answer must not move the next one.
-      await go('');
-      await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Cycles', exact: true }).or(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Cycles', exact: true })).click();
-      await page.getByRole('heading', { name: 'Cycles', exact: true, level: 1 }).waitFor();
-      const carrying = await holdSaves(page, '/carry-forward$');
-      const carry = forms.find(form => form.name === 'Carry forward');
-      await carry.open();
+      // Back waits like every other way out, so the answer is always seen. The browser cannot be stopped twice
+      // in a row, so on the second press the address changes first and has to be put back.
+      await go('/team');
+      await visit('Goals');
+      const edit = forms.find(form => form.name === 'Edit goal');
+      await edit.open();
       await settle();
-      await carry.type(page.getByRole('dialog'));
-      await page.getByRole('dialog').getByRole('button', { name: carry.save }).click();
-      await carrying.request();
-      await page.goBack();
-      await page.waitForURL('**/dashboard');
+      const dialog = page.getByRole('dialog');
+      const field = await edit.type(dialog);
+      const saving = await holdSaves(page, edit.url);
+      await dialog.getByRole('button', { name: edit.save }).click();
+      await saving.request();
+      for (const turn of ['first', 'second']) {
+        if (turn === 'second') await page.evaluate(() => Object.defineProperty(NavigateEvent.prototype, 'cancelable', { get: () => false }));
+        await goBack();
+        check(`Back while saving: the ${turn} press stays on the page`, page.url().endsWith('/dashboard/goals') && await dialog.count() === 1 && await question.count() === 0);
+      }
+      await saving.answer(400, { error: REFUSAL });
       await settle();
-      const picker = visible(page.getByRole('combobox', { name: 'Cycle', exact: true }));
-      const selected = await picker.innerText();
-      await carrying.answer(200, carry.body);
+      check('Back while saving: the refusal is seen', await dialog.getByText(REFUSAL).count() === 1 && await field.inputValue() === word);
+      await goBack();
+      check('Back with unsaved text: asks', await question.count() === 1 && page.url().endsWith('/dashboard/goals'));
+      await answerQuestion('Discard changes');
+      await page.waitForURL('**/dashboard/team');
+      check('Back with unsaved text: Discard changes goes back', await dialog.count() === 0);
+      await saving.stop();
+    });
+
+    await step('Every way out', async () => {
+      await go('/team');
+      await visit('Goals');
+      for (const name of ['Create goal', 'Add key result', 'Check-in']) {
+        const form = forms.find(form => form.name === name);
+        const dialog = page.getByRole('dialog');
+        await form.open();
+        await settle();
+        await page.keyboard.press('Escape');
+        await settle();
+        check(`${name}: closes at once when nothing was typed`, await question.count() === 0 && await dialog.count() === 0);
+        await form.open();
+        await settle();
+        const field = await form.type(dialog);
+        const typed = await field.inputValue();
+        for (const [way, leave] of Object.entries({
+          Cancel: () => dialog.getByRole('button', { name: 'Cancel', exact: true }).click(),
+          'the X': () => dialog.getByRole('button', { name: 'Close', exact: true }).click(),
+          'an outside click': () => page.mouse.click(4, 4),
+          Back: goBack,
+        })) {
+          // A form as wide as a phone has no outside.
+          if (way === 'an outside click' && await dialog.evaluate(node => node.contains(document.elementFromPoint(4, 4)))) continue;
+          await leave();
+          await settle();
+          const asked = await question.count() === 1;
+          check(`${name}: ${way} asks, starting on Keep editing`, asked && await startsOnKeep());
+          if (!asked) throw new Error(`${way} left ${name}`);
+          await page.keyboard.press('Enter');
+          await settle();
+          check(`${name}: ${way}, then Keep editing, changes nothing`, await question.count() === 0 && await field.inputValue() === typed && page.url().endsWith('/dashboard/goals'));
+        }
+        await page.keyboard.press('Escape');
+        await settle();
+        await answerQuestion('Discard changes');
+        check(`${name}: Discard changes closes it`, await dialog.count() === 0 && await question.count() === 0);
+      }
+    });
+
+    await step('Leaving batch check-ins', async () => {
+      await go('/team');
+      await visit('Goals');
+      await page.getByRole('link', { name: /batch/i }).first().click();
+      await page.waitForURL('**/check-in-batch');
+      await settle();
+      await page.getByRole('checkbox', { name: /^Include/ }).first().click();
+      for (const [way, leave] of Object.entries({
+        Back: goBack,
+        'the sidebar': () => press('Team'),
+        'its own link': () => page.locator('main a[href="/dashboard/goals"]').first().click(),
+      })) {
+        await leave();
+        await settle();
+        check(`Batch check-ins: ${way} asks`, await question.count() === 1 && page.url().endsWith('/check-in-batch'));
+        await answerQuestion('Keep editing');
+        if (await page.getByRole('dialog').count()) { await page.keyboard.press('Escape'); await settle(); }
+        check(`Batch check-ins: ${way}, then Keep editing, keeps the entries`, await page.getByRole('checkbox', { name: /^Include/ }).first().isChecked());
+      }
+      await page.locator('main a[href="/dashboard/goals"]').first().click();
+      await settle();
+      await answerQuestion('Discard changes');
+      await page.waitForURL('**/dashboard/goals');
+      await visit('Team');
+      check('Batch check-ins: after leaving, nothing asks again', await question.count() === 0);
+    });
+
+    await step('Long jobs', async () => {
+      // An import sends its emails one by one, so a minute without an answer is normal.
+      const updating = { row: 2, email: 'made.up@example.test', action: 'update', changes: ['role'] };
+      const result = { dryRun: true, updated: 1, invited: 0, created: 0, errors: [], rows: [updating] };
+      await go('/team');
+      await button('Add users').click();
+      await page.getByRole('radio', { name: 'Import from CSV' }).click();
+      await csv().fill(word);
+      let held = await holdSaves(page, '^/api/imports/employees$');
+      const start = async () => {
+        await button('Preview changes').click();
+        await held.request();
+        await held.answer(200, result);
+        await button('Review and import').click();
+        await page.getByRole('alertdialog').getByRole('button').last().click();
+        await held.request();
+      };
+      await start();
+      await page.clock.fastForward(5 * 60_000);
+      await settle();
+      check('User import: still waits after five minutes', await noAnswer.count() === 0 && await visible(page.getByText(/keep this page open/)).count() === 1);
+      const reads = [];
+      page.on('request', request => { if (request.method() === 'GET') reads.push(new URL(request.url()).pathname); });
+      await page.clock.fastForward(LONG_WAIT);
+      await settle();
+      check('User import: no answer in the end refreshes the lists', await noAnswer.count() === 1 && reads.includes('/api/members') && reads.includes('/api/invitations'));
+      await start();
+      await page.clock.fastForward(5 * 60_000);
+      await held.answer(200, { ...result, dryRun: false, deliveries: [{ email: updating.email, status: 'unknown', error: 'Made-up delivery result' }] });
+      await settle();
+      check('User import: a slow answer still shows the result for each person', await page.getByText(/Made-up delivery result/).count() === 1);
+      await held.stop();
+
+      await go('/cycles');
+      held = await holdSaves(page, '^/api/reminders/sweep$');
+      const run = page.getByRole('button', { name: /reminders now/i });
+      await run.click();
+      await held.request();
+      await page.clock.fastForward(5 * 60_000);
+      await settle();
+      check('Reminders: still wait after five minutes', await noAnswer.count() === 0 && await run.isDisabled());
+      reads.length = 0;
+      await page.clock.fastForward(LONG_WAIT);
+      await settle();
+      check('Reminders: no answer in the end refreshes the page', await noAnswer.count() > 0 && reads.includes('/api/workspace'));
+      await held.stop();
+
+      await go('/goals');
+      await button('Import and export CSV').click();
+      await page.getByLabel('OKR CSV').fill(word);
+      held = await holdSaves(page, '^/api/imports/okrs$');
+      await button('Preview import').click();
+      await held.request();
+      await held.answer(200, { plannedObjectives: 1, plannedKeyResults: 1 });
+      await button('Import goals').click();
+      await held.request();
+      await page.clock.fastForward(5 * 60_000);
+      await settle();
+      check('Goal import: still waits after five minutes', await noAnswer.count() === 0);
+      reads.length = 0;
+      await page.clock.fastForward(LONG_WAIT);
+      await settle();
+      check('Goal import: no answer in the end refreshes the goals', await noAnswer.count() > 0 && reads.includes('/api/workspace'));
+      await held.stop();
+    });
+
+    await step('Reflections', async () => {
+      const cyclePicker = page.getByRole('combobox', { name: 'Cycle', exact: true });
+      const unsaved = page.getByText(/not saved yet/);
+      const edit = page.getByRole('button', { name: /^(Write|Edit) reflection$/ });
+      const field = page.getByRole('dialog').getByLabel('Final reflection', { exact: true });
+      changeWorkspace = data => { const [open] = data.cycles; data.cycles.splice(1, 0, { ...open, id: '00000000-0000-4000-8000-00000000a006', name: 'Second cycle for the test', objectives: [], finalReflection: '' }); };
+      const choose = async name => { await cyclePicker.click(); await page.getByRole('option', { name }).first().click(); await settle(); };
+      await go('/cycles');
+      const first = (await cyclePicker.innerText()).trim();
+      await edit.click();
+      await field.fill(word);
+      await page.keyboard.press('Escape');
+      await settle();
+      check('Reflections: closing says the draft is kept', await unsaved.count() === 1);
+      await choose(/Second cycle for the test/);
+      check('Reflections: another cycle has no draft', await unsaved.count() === 0);
+      await choose(first);
+      check('Reflections: the draft is still there after changing cycle', await unsaved.count() === 1);
+      await edit.click();
+      check('Reflections: its text is still there after changing cycle', await field.inputValue() === word);
+      const saving = await holdSaves(page, '^/api/cycles/[^/]+$');
+      await page.getByRole('dialog').getByRole('button', { name: 'Save reflection' }).click();
+      await saving.request();
+      refresh = 'offline';
+      await saving.answer(200, { cycle: {} });
       await page.waitForTimeout(700);
-      check('Back while saving: the late answer does not move the next page', page.url().endsWith('/dashboard') && await picker.innerText() === selected);
-      await carrying.stop();
+      check('Reflections: a saved text is not called unsaved when only the refresh failed', await unsaved.count() === 0 && await page.getByText(word, { exact: true }).count() === 1);
+      await saving.stop();
+    });
+
+    await step('Report figures', async () => {
+      await go('/reports');
+      const answers = [];
+      const reports = url => url.pathname === '/api/reports';
+      await page.route(reports, route => { answers.push(route); });
+      const updating = page.getByText('Updating the figures for your new filters…');
+      check('Report figures: no sign when they are current', await updating.count() === 0);
+      await page.getByLabel('Search report goals').fill('goal');
+      await settle();
+      check('Report figures: old figures show that they are updating', await updating.count() === 1 && await updating.evaluate(node => getComputedStyle(node).opacity === '1') && await page.locator('main [aria-busy=true]').evaluate(node => getComputedStyle(node).opacity === '0.5'));
+      await page.unroute(reports);
+      for (const route of answers) await route.continue().catch(() => undefined);
+      await updating.waitFor({ state: 'hidden' });
+    });
+
+    await step('Edit user', async () => {
+      await go('/team');
+      const members = url => url.pathname === '/api/members';
+      let answer = 'hold', waiting;
+      await page.route(members, async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        if (answer === 'fail') return route.abort();
+        if (answer === 'hold') await new Promise(resolve => { waiting = resolve; });
+        const response = await route.fetch();
+        const data = await response.json();
+        for (const member of data.members) member.jobTitle = 'Changed elsewhere';
+        return route.fulfill({ response, json: data });
+      });
+      await page.getByRole('button', { name: /^More actions for member/ }).click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      await settle();
+      const editor = page.getByRole('dialog', { name: 'Edit User' });
+      const job = page.locator('#edit-job-title');
+      const locked = editor.locator('[inert]');
+      check('Edit user: waits for current details', await locked.count() === 1 && await editor.getByRole('button', { name: 'Save changes' }).isDisabled());
+      answer = 'fail';
+      waiting?.();
+      await settle();
+      check('Edit user: opens with the newer details', await locked.count() === 0 && await job.inputValue() === 'Changed elsewhere');
+      await page.keyboard.press('Escape');
+      await settle();
+      check('Edit user: closes at once when nothing was typed', await editor.count() === 0);
+      await page.getByRole('button', { name: /^More actions for member/ }).click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      await settle();
+      check('Edit user: says when the current details could not be loaded', await editor.getByText(/could not be loaded/).count() > 0 && await locked.count() === 1);
+      answer = 'send';
+      await editor.getByRole('button', { name: 'Try again' }).click();
+      await locked.waitFor({ state: 'detached' });
+      check('Edit user: Try again opens the form', await job.inputValue() === 'Changed elsewhere');
+    });
+
+    await step('Key result conflict', async () => {
+      await go('/goals');
+      await goalRow();
+      await menu('[id^=key-result-actions-]', 'Edit key result')();
+      const dialog = page.getByRole('dialog', { name: 'Edit key result' });
+      await dialog.getByLabel('Title').fill(word);
+      const held = await holdSaves(page, '^/api/key-results/[^/]+$');
+      const save = dialog.getByRole('button', { name: 'Save key result' });
+      await save.click();
+      await held.request();
+      const { version } = held.body();
+      changeWorkspace = (data, goal) => Object.assign(goal.keyResults[0], { version: version + 5, target: '4321', title: 'Renamed elsewhere' });
+      await held.answer(409, { error: REFUSAL });
+      await dialog.getByText(/Your edits are still here\. Review/).waitFor();
+      check('Key result conflict: keeps the typed title and shows the newer target', await dialog.getByLabel('Title').inputValue() === word && await dialog.getByLabel('Target').inputValue() === '4321');
+      await save.click();
+      await held.request();
+      check('Key result conflict: saving again sends only this person’s change', JSON.stringify(held.body()) === JSON.stringify({ version: version + 5, title: word }), JSON.stringify(held.body()));
+      await held.stop();
     });
 
     await step('Check-in queue', async () => {
@@ -420,9 +717,8 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       await inviting.stop();
     });
 
-    await step('Phone menu', async () => {
-      // A confirmation on top of a form locks both.
     await step('Edit and deactivate', async () => {
+      // A confirmation on top of a form locks both.
       await go('/team');
       await forms.find(form => form.name === 'Edit user').open();
       const editor = page.getByRole('dialog', { name: 'Edit User' });
@@ -444,7 +740,8 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       check('Edit and deactivate: a refusal keeps the text', await editor.getByText(REFUSAL).count() === 1 && await editor.getByLabel('Reason (optional)').inputValue() === word);
     });
 
-    // Escape closes the phone menu, but not a form that is saving inside it.
+    await step('Phone menu', async () => {
+      // Escape closes the phone menu, but not a form that is saving inside it.
       const size = page.viewportSize();
       await page.setViewportSize({ width: 390, height: 844 });
       await go('');
@@ -453,6 +750,12 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       await page.keyboard.press('Escape');
       await settle();
       check('Phone menu: Escape closes it', await page.getByRole('dialog').count() === 0);
+      await go('/goals');
+      await button('Create goal').click();
+      await settle();
+      const title = page.getByRole('dialog').getByLabel('Title', { exact: true });
+      check('Phone form: the area around Cancel does not cover the fields', await title.evaluate(node => { const box = node.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node; }));
+      await go('');
       await button('Open navigation menu').click();
       await settle();
       await forms.at(-1).open();
@@ -473,6 +776,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       const other = async route => { const response = await route.fetch(); const data = await response.json(); return route.fulfill({ response, json: { ...data, workspaces: [data.company, { ...data.company, id: 'other', name: 'Other workspace' }] } }); };
       await page.route(workspace, other);
       await go('');
+      await openSidebar();
       await page.getByRole('button', { name: /switch or create workspace/ }).filter({ visible: true }).click();
       const switching = await holdSaves(page, '^/api/workspaces/switch$');
       await page.getByRole('menuitem', { name: /Other workspace/ }).click();

@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,10 +22,15 @@ import { CycleBanner } from "@/components/okr/cycle-banner";
 import { FormDialog } from "@/components/okr/form-dialog";
 import { useMounted } from "@/components/okr/use-mounted";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { LONG_LIMIT_MS } from "@/lib/api-request";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
 import type { CheckInCadence } from "@/app/types";
 
 const today = new Date().toISOString().slice(0, 10);
+const thisYear = String(new Date().getFullYear());
+const thisQuarter = String(Math.floor(new Date().getMonth() / 3) + 1);
+const CLOSING_NOTE = "Cycle review completed";
 
 const QUARTERS = [
   { value: "1", label: "Q1 (Jan – Mar)" },
@@ -51,8 +56,8 @@ export default function CyclesPage() {
 
   const [cycleName, setCycleName] = useState("");
   const [dateMode, setDateMode] = useState<"preset" | "custom">("preset");
-  const [presetYear, setPresetYear] = useState(String(new Date().getFullYear()));
-  const [presetQuarter, setPresetQuarter] = useState(String(Math.floor(new Date().getMonth() / 3) + 1));
+  const [presetYear, setPresetYear] = useState(thisYear);
+  const [presetQuarter, setPresetQuarter] = useState(thisQuarter);
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
   const [requireApproval, setRequireApproval] = useState(false);
@@ -60,20 +65,35 @@ export default function CyclesPage() {
   const mounted = useMounted();
   const [form, setForm] = useState<"new" | "reflection" | "close" | "reopen" | null>(null);
   const [carryForwardOpen, setCarryForwardOpen] = useState(false);
-  const [reflectionDraft, setReflectionDraft] = useState(selectedCycle?.finalReflection ?? "");
-  const [openReason, setOpenReason] = useState("Cycle review completed");
+  const [openReason, setOpenReason] = useState(CLOSING_NOTE);
   const [reopenReason, setReopenReason] = useState("");
   const [restoreCycleId, setRestoreCycleId] = useState<string | null>(null);
 
-  // A refresh brings in the saved text, unless this person has started writing their own.
-  const savedReflection = selectedCycle?.finalReflection ?? "";
-  const [reflectionBase, setReflectionBase] = useState({ cycleId: selectedCycle?.id, text: savedReflection });
-  const reflectionChanged = reflectionBase.cycleId === selectedCycle?.id && reflectionBase.text !== savedReflection
-    && reflectionDraft !== reflectionBase.text && reflectionDraft.trim() !== savedReflection;
-  if (!reflectionChanged && (reflectionBase.cycleId !== selectedCycle?.id || reflectionBase.text !== savedReflection)) {
-    setReflectionBase({ cycleId: selectedCycle?.id, text: savedReflection });
-    setReflectionDraft(savedReflection);
+  // What was saved last shows even when the refresh after it failed.
+  const [lastSaved, setLastSaved] = useState<{ cycleId: string; version: number; text: string } | null>(null);
+  const savedReflection = lastSaved && lastSaved.cycleId === selectedCycle?.id && lastSaved.version >= selectedCycle.version
+    ? lastSaved.text : selectedCycle?.finalReflection ?? "";
+  // Each cycle keeps its own draft. Without one, a refresh brings in the saved text.
+  const [drafts, setDrafts] = useState<Record<string, { text: string; base: string }>>({});
+  const draft = selectedCycle && drafts[selectedCycle.id];
+  const reflectionDraft = draft?.text ?? savedReflection;
+  const reflectionChanged = draft && draft.base !== savedReflection && draft.text.trim() !== savedReflection;
+
+  function setReflectionDraft(text: string) {
+    if (!selectedCycle) return;
+    const { [selectedCycle.id]: current, ...others } = drafts;
+    setDrafts(text === savedReflection ? others : { ...others, [selectedCycle.id]: { text, base: current?.base ?? savedReflection } });
   }
+
+  function keepSavedReflection(cycle: { id: string; version: number }) {
+    setLastSaved({ cycleId: cycle.id, version: cycle.version + 1, text: reflectionDraft.trim() });
+    setDrafts(({ [cycle.id]: _saved, ...others }) => others);
+  }
+
+  const newCycleChanged = Boolean(cycleName.trim()) || form === "new" && (requireApproval || checkInCadence !== "weekly"
+    || (dateMode === "custom" ? startDate !== today || endDate !== today : presetYear !== thisYear || presetQuarter !== thisQuarter));
+  // Closing a form keeps what was typed. Leaving the page would lose it.
+  useLeaveGuard(false, newCycleChanged || Object.keys(drafts).length > 0 || openReason !== CLOSING_NOTE || Boolean(reopenReason.trim()));
 
   function openForm(next: "new" | "reflection" | "close" | "reopen") {
     setFeedback(null);
@@ -110,7 +130,10 @@ export default function CyclesPage() {
       { finalReflection: reflectionDraft, version: selectedCycle.version },
       "Final reflection saved.",
     );
-    if (saved) setForm(null);
+    if (saved) {
+      keepSavedReflection(selectedCycle);
+      setForm(null);
+    }
   }
 
   async function closeCycle() {
@@ -121,7 +144,11 @@ export default function CyclesPage() {
       { reason: openReason, finalReflection: reflectionDraft, version: selectedCycle.version },
       "Cycle closed.",
     );
-    if (closed) setForm(null);
+    if (closed) {
+      keepSavedReflection(selectedCycle);
+      setOpenReason(CLOSING_NOTE);
+      setForm(null);
+    }
   }
 
   async function reopenCycle() {
@@ -150,7 +177,10 @@ export default function CyclesPage() {
   }
 
   async function runReminders() {
-    const result = await send("/api/reminders/sweep", "POST", undefined, "Reminders checked.");
+    const result = await send("/api/reminders/sweep", "POST", undefined, "Reminders checked.", {
+      limit: LONG_LIMIT_MS,
+      unconfirmed: "We could not confirm the reminders were sent because the server did not answer. You can run them again: nobody gets the same reminder twice.",
+    });
     if (!result) return;
     setLastSweep(result);
     setFeedback({
@@ -427,7 +457,7 @@ export default function CyclesPage() {
           </DialogHeader>
           {formError && <Alert variant="destructive"><AlertDescription>{formError}</AlertDescription></Alert>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRestoreCycleId(null)}>Cancel</Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button disabled={busy} onClick={confirmCycleRestore}>Restore cycle</Button>
           </DialogFooter>
         </DialogContent>

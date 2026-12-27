@@ -84,7 +84,7 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
     loadError?.query === query ? loadError.message : null;
   // A new filter keeps the last report in place until its own arrives.
   const data = !error && loaded ? loaded.report : null;
-  const refreshing = loaded?.query !== query;
+  const refreshing = Boolean(data) && loaded?.query !== query;
   const activeFilters = (["view", "status", "confidence", "overdueOnly", "staleOnly", "includeArchived"] as const).filter((key) => filters[key] !== reportFilterDefaults[key]).length;
 
   return (
@@ -92,7 +92,10 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl">Reports</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Progress, confidence and check-in trends, calculated only from goals you can see.</p>
+          <div className="mt-1 grid text-sm text-muted-foreground *:transition-opacity *:duration-150 *:[grid-area:1/1]">
+            <p className={refreshing ? "opacity-0 delay-150" : undefined}>Progress, confidence and check-in trends, calculated only from goals you can see.</p>
+            <p role="status" className={refreshing ? "delay-150" : "opacity-0"}>{refreshing && "Updating the figures for your new filters…"}</p>
+          </div>
         </div>
         {data && <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline"><a href={`/api/exports/okrs?${query}`}>Export OKRs</a></Button>
@@ -147,7 +150,7 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!data && !error && <CardsLoading label="Loading report" />}
-      {data && <div data-content-enter={waited ? "" : undefined} aria-busy={refreshing} className="space-y-6">
+      {data && <div data-content-enter={waited ? "" : undefined} aria-busy={refreshing} className="space-y-6 transition-opacity duration-150 aria-busy:opacity-50 aria-busy:delay-150">
       {(["company", "team", "owner", "cycle"] as const).map((kind) => (
         <Card key={kind} className="min-w-0 shadow-none">
           <CardHeader><CardTitle className="first-letter:uppercase">{kind} rollups</CardTitle></CardHeader>

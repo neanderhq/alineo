@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MAX_BATCH_RESULTS, checkInConfidenceLabels, type BatchPreviewRow, type BatchRowIssue } from "@/lib/check-in-batch";
 import { apiRequest, savedMessage } from "@/lib/api-request";
 import { formatDate } from "@/lib/dates";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { DateField } from "@/components/okr/date-field";
 
 type Draft = { value: string; confidence: Confidence; version: number };
@@ -61,6 +62,7 @@ function BatchCheckIns() {
     .filter(goal => goal.results.length) ?? [];
   const currentResults = new Map(groups.flatMap(goal => goal.results.map(result => [result.id, result] as const)));
   const selectedIds = Object.keys(draft);
+  useLeaveGuard(busy, selectedIds.length > 0);
   const unavailable = selectedIds.filter(id => !currentResults.has(id));
 
   function clearFeedback() {

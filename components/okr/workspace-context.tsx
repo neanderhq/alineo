@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { Cycle, Workspace } from "@/app/types";
 import { apiRequest, requestJson, savedMessage } from "@/lib/api-request";
+import { releaseGuards, tryToLeave } from "@/lib/leave-guard";
 
 export type Feedback = { tone: "success" | "error"; message: string } | null;
 
@@ -22,9 +23,9 @@ interface WorkspaceContextType {
   teamCount: number | null;
   /** False when it could not refresh. The page keeps what it has, and the caller says so. */
   loadWorkspace: () => Promise<boolean>;
-  send: (url: string, method: string, body?: unknown, successMessage?: string) => Promise<any>;
+  send: (url: string, method: string, body?: unknown, successMessage?: string, slow?: { limit: number; unconfirmed: string }) => Promise<any>;
   exportCycle: () => void;
-  logout: () => Promise<void>;
+  logout: () => void;
   canManage: boolean;
   isAdmin: boolean;
 }
@@ -52,6 +53,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const { ok, status, data } = await apiRequest("/api/workspace", "GET");
     if (status === 401) return true;
     if (status === 403) {
+      releaseGuards();
       window.location.href = "/deactivated";
       return true;
     }
@@ -94,16 +96,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId) ?? cycles[0];
   const selectedOpenCycle = selectedCycle?.status === "open" ? selectedCycle : undefined;
 
-  async function send(url: string, method: string, body?: unknown, successMessage = "Saved.") {
+  async function send(url: string, method: string, body?: unknown, successMessage = "Saved.", slow?: { limit: number; unconfirmed: string }) {
     setBusy(true);
     setFeedback(null);
     try {
-      const { ok, status, data } = await apiRequest(url, method, body);
+      const { ok, status, data } = await apiRequest(url, method, body, slow?.limit);
       if (status === 401) return null;
       if (!ok) {
         const message = data.error ?? "Request failed.";
-        setFeedback({ tone: "error", message: status ? `${status}: ${message}` : message });
+        setFeedback({ tone: "error", message: status ? `${status}: ${message}` : slow?.unconfirmed ?? message });
         if (status === 409) await loadWorkspace();
+        // It may have gone through, so the page behind the form shows what is really saved.
+        else if (!status) void loadWorkspace();
         return null;
       }
       setFeedback({ tone: "success", message: savedMessage(successMessage, await loadWorkspace()) });
@@ -156,7 +160,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         loadWorkspace,
         send,
         exportCycle,
-        logout,
+        logout: () => tryToLeave(() => void logout()),
         canManage,
         isAdmin,
       }}

@@ -62,9 +62,6 @@ export function selfAndDescendantIds(objectives: Objective[], objectiveId: strin
 /** Turns API failures into messages that say what happened and what to do next. */
 export function describeSaveError(result: ApiResult, noun: "goal" | "key result") {
   const serverMessage = result.data.error ?? "The request failed.";
-  if (result.status === 409) {
-    return `Someone else changed this ${noun} while you were editing. The latest version has been loaded — check the values below and save again.`;
-  }
   if (result.status === 403 && /closed/i.test(serverMessage)) {
     return `This cycle is closed, so its ${noun}s can't be changed. An admin can reopen the cycle from the Cycles page.`;
   }

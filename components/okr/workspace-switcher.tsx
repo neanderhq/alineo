@@ -6,6 +6,7 @@ import type { Workspace } from "@/app/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -24,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { useLast } from "@/components/motion/motion";
 import { apiRequest } from "@/lib/api-request";
+import { releaseGuards, tryToLeave } from "@/lib/leave-guard";
 
 interface WorkspaceSwitcherProps {
   workspace: Workspace;
@@ -61,13 +63,14 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
       setSwitchingTo(null);
       onWorkspaceSwitched();
     } else {
+      releaseGuards();
       window.location.reload();
     }
   }
 
   async function handleCreateWorkspace(event: React.FormEvent) {
     event.preventDefault();
-    if (!newWorkspaceName.trim()) return;
+    if (busy || !newWorkspaceName.trim()) return;
     setBusy(true);
     setError(null);
     const { ok, data } = await apiRequest("/api/workspaces", "POST", { name: newWorkspaceName.trim() });
@@ -78,6 +81,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
     }
     setCreateDialogOpen(false);
     setNewWorkspaceName("");
+    releaseGuards();
     window.location.reload();
   }
 
@@ -112,7 +116,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
             return (
               <DropdownMenuItem
                 key={ws.id}
-                onClick={() => void switchWorkspace(ws)}
+                onClick={() => tryToLeave(() => void switchWorkspace(ws))}
                 className="flex items-center justify-between cursor-pointer focus:bg-sidebar-accent focus:text-sidebar-foreground"
               >
                 <div className="min-w-0 pr-2">
@@ -145,7 +149,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
         </DialogContent>
       </Dialog>
 
-      <Dialog busy={busy} open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+      <Dialog busy={busy} unsaved={Boolean(newWorkspaceName.trim())} open={createDialogOpen} onOpenChange={(open) => { setCreateDialogOpen(open); setNewWorkspaceName(""); }}>
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleCreateWorkspace}>
             <DialogHeader>
@@ -177,14 +181,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
             </div>
 
             <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateDialogOpen(false)}
-                disabled={busy}
-              >
-                Cancel
-              </Button>
+              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
               <Button
                 type="submit"
                 disabled={busy || !newWorkspaceName.trim()}

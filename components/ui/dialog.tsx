@@ -6,18 +6,19 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "./button"
-import { BusyContext, BusyFields, keepOpenWhile } from "./busy-fields"
+import { BusyFields, GuardedDialog, useClosing, useGuardedDialog, type GuardedProps } from "./busy-fields"
 
-/** While `busy`, nothing closes the dialog and nothing in it can be edited. */
 function Dialog({
-  busy = false,
+  busy,
+  unsaved,
   onOpenChange,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root> & { busy?: boolean }) {
+}: React.ComponentProps<typeof DialogPrimitive.Root> & GuardedProps) {
+  const guarded = useGuardedDialog({ busy, unsaved, open: props.open, onOpenChange })
   return (
-    <BusyContext value={busy}>
-      <DialogPrimitive.Root data-slot="dialog" onOpenChange={keepOpenWhile(busy, onOpenChange)} {...props} />
-    </BusyContext>
+    <GuardedDialog value={guarded.state}>
+      <DialogPrimitive.Root data-slot="dialog" onOpenChange={guarded.onOpenChange} {...props} />
+    </GuardedDialog>
   )
 }
 
@@ -69,6 +70,7 @@ function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        inert={useClosing()}
         data-motion="dialog"
         className={cn(
           "fixed inset-0 z-50 m-auto grid h-fit w-full max-w-[calc(100%-2rem)] gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none sm:max-w-lg",

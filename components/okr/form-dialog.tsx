@@ -3,7 +3,7 @@
 import { useRef, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /** One short form in a dialog. The page owns the values, so closing it never loses what was typed. */
 export function FormDialog({ open, title, description, submitLabel, busy, canSubmit = true, error, onSubmit, onClose, children }: {
@@ -37,11 +37,11 @@ export function FormDialog({ open, title, description, submitLabel, busy, canSub
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (!busy && canSubmit) onSubmit(); }}>
+        <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (open && !busy && canSubmit) onSubmit(); }}>
           {children}
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={busy || !canSubmit}>{busy ? "Saving…" : submitLabel}</Button>
           </DialogFooter>
         </form>

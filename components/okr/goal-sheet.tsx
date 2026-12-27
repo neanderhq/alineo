@@ -8,7 +8,7 @@ import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -180,6 +180,7 @@ export function GoalSheet({
   const teamTrigger = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [commentUnsent, setCommentUnsent] = useState(false);
   const [reloadAfterConflict, setReloadAfterConflict] = useState(false);
   const [newAccessUserId, setNewAccessUserId] = useState("");
   const [newAccessPermission, setNewAccessPermission] = useState<Permission>("viewer");
@@ -281,8 +282,14 @@ export function GoalSheet({
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (!open || saving) return;
     setError(null);
     setInvalidField(null);
+    if (commentUnsent) {
+      setOpenSections((previous) => ({ ...previous, comments: true }));
+      setError("Post or clear your comment first. Saving closes this goal.");
+      return;
+    }
     if (!draft.title.trim()) {
       setInvalidField("title");
       titleInput.current?.focus();
@@ -314,6 +321,7 @@ export function GoalSheet({
           await loadWorkspace();
         } else {
           setError(describeSaveError(result, "goal"));
+          if (!result.status) void loadWorkspace();
         }
         return;
       }
@@ -328,7 +336,7 @@ export function GoalSheet({
   const visibilityLabel = visibilityOptions.find((option) => option.value === draft.visibility)?.label;
 
   return (
-    <Dialog busy={saving || posting} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog busy={saving || posting} unsaved={Boolean(Object.keys(edits).length || newAccessUserId) || commentUnsent} open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         onOpenAutoFocus={(event) => {
           if (!titleInput.current || titleInput.current.disabled) return;
@@ -583,7 +591,7 @@ export function GoalSheet({
                 open={openSections.comments}
                 onToggle={() => { setCommentsOpened(true); setOpenSections((previous) => ({ ...previous, comments: !previous.comments })); }}
               >
-                {commentsOpened && <GoalComments posting={posting} onPosting={setPosting} objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
+                {commentsOpened && <GoalComments posting={posting} onPosting={setPosting} onUnsent={setCommentUnsent} objectiveId={objective.id} cycleClosed={cycleClosed} closed={cycleClosed} />}
               </Section>
             )}
           </div>
@@ -596,7 +604,7 @@ export function GoalSheet({
               </Alert>
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
               <Button type="submit" disabled={saving || !canEditContent}>
                 {saving ? "Saving…" : isCreate ? "Create goal" : "Save goal"}
               </Button>
