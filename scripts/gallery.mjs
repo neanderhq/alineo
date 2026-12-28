@@ -158,7 +158,8 @@ async function main() {
     appExited = once(app, 'close');
     appExited.catch(cancel);
     await waitForApp(app, origin, signal);
-    browser = await chromium.launch();
+    // Repainting only a part of the page can shift the edge of a corner by one shade between runs.
+    browser = await chromium.launch({ args: ['--disable-partial-raster'] });
     const cover = await newGalleryPage(browser, origin);
     await signInToDemoHome(cover, origin, password);
     await cover.getByText('Overall progress', { exact: true }).waitFor();
