@@ -9,7 +9,8 @@
 [data-slide-ready] :is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [data-active="true"]) { background: none !important; box-shadow: none !important; }
 
 /* No box of its own, so the page keeps the shell's layout and its scrolling region. */
-[data-page-enter] { display: contents; }
+/* No weight, so a wrapper that has its own layout keeps it in any loading order. */
+:where([data-page-enter]) { display: contents; }
 
 @keyframes ui-rise { from { opacity: 0; transform: translateY(12px); } }
 /* Shorter than the 16px phone margin, so a slide never widens the page. */
