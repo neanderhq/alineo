@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { PageHeading } from "@/components/shell/app-shell";
 import { formatDateTime } from "@/lib/dates";
 
 export default function ActivityPage() {
@@ -14,16 +15,11 @@ export default function ActivityPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl">Activity</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Every cycle change, status change and access change in this workspace.</p>
-        </div>
-      </header>
+      <PageHeading title="Activity" description="Every cycle change, status change and access change in this workspace." />
 
-      <Card className="overflow-hidden py-0 shadow-none">
+      <Card className="overflow-hidden py-0">
         <CardContent className="p-0">
-          <div role="region" aria-label="Workspace activity log" tabIndex={0} className="table-scroll overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <div role="region" aria-label="Workspace activity log" tabIndex={0} data-table-scroll="" className="table-scroll overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <Table>
             <TableHeader>
               <TableRow>

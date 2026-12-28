@@ -4,14 +4,15 @@ import { ListChecks } from "lucide-react";
 import { EmptyState } from "@/components/okr/empty-state";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLast } from "@/components/motion/motion";
+import { useLast } from "@/components/motion/closing";
 import { CardsLoading } from "@/components/okr/page-loading";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PageHeading, PanelHeading } from "@/components/shell/app-shell";
 import type { CheckInQueueItem } from "@/server/check-in-queue";
 import { apiRequest } from "@/lib/api-request";
 import { formatDate } from "@/lib/dates";
@@ -89,10 +90,7 @@ function CheckInQueue() {
 
   const groups = Map.groupBy(items ?? [], item => item.ownerId);
   return <div className="space-y-6">
-    <header>
-      <h1 className="text-2xl">Check-in queue</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Review key results that need attention from your direct reports.</p>
-    </header>
+    <PageHeading title="Check-in queue" description="Review key results that need attention from your direct reports." />
     {!canManage ? <EmptyState icon={ListChecks} title="Managers and admins only" description="This queue is available to managers and admins." /> : !cycleId ? <EmptyState icon={ListChecks} title="No open cycle" description="Open a cycle to review check-ins." /> : <>
       <Select value={cycleId} onValueChange={value => { setSelectedCycle(value); setError(""); setMessage(""); }}>
         <SelectTrigger ref={picker} aria-label="Queue cycle" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
@@ -101,10 +99,10 @@ function CheckInQueue() {
       {error && !selected && <div role="alert" className="text-sm text-destructive">{error} <Button variant="outline" size="sm" onClick={() => { setError(""); setRevision(value => value + 1); }}>Refresh queue</Button></div>}
       {!items ? <CardsLoading label="Loading queue" count={2} /> : <div data-content-enter={waited ? "" : undefined} className="space-y-6">
       {!items.length && !error && <EmptyState icon={ListChecks} title="You're all caught up" description="No direct reports’ results need attention in this cycle." />}
-      {[...groups].map(([ownerId, rows]) => <Card key={ownerId} className="shadow-none">
-        <CardHeader><CardTitle>{rows[0].ownerName}</CardTitle></CardHeader>
-        <CardContent><ul className="divide-y">
-          {rows.map(item => <li key={item.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
+      {[...groups].map(([ownerId, rows]) => <Card key={ownerId}>
+        <PanelHeading title={rows[0].ownerName} />
+        <ul data-panel-list="">
+          {rows.map(item => <li key={item.id} className="min-w-0 flex-wrap justify-between">
             <div className="min-w-0 flex-1 basis-52 space-y-2">
               <p className="break-words font-semibold">{item.title}</p>
               <p className="break-words text-sm text-muted-foreground">{item.goalTitle} · {Number(item.progress)}%</p>
@@ -116,7 +114,7 @@ function CheckInQueue() {
             </div>
             <Button variant="outline" aria-label={`Review ${item.title}`} onClick={event => { opener.current = event.currentTarget; setSelected(item); setError(""); setMessage(""); }}>Review</Button>
           </li>)}
-        </ul></CardContent>
+        </ul>
       </Card>)}
       </div>}
     </>}

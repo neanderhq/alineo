@@ -6,11 +6,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AppLoader } from "@/components/motion/motion";
 import { errorTitle } from "@/lib/api-request";
 import { LeaveQuestion } from "./leave-question";
-import { AppShell } from "./app-shell";
 import { useWorkspace, WorkspaceProvider } from "./workspace-context";
+import { WorkspaceShell } from "./workspace-shell";
 
 function DashboardShellContent({ children }: { children: React.ReactNode }) {
-  const { workspace, feedback, logout, loading } = useWorkspace();
+  const { workspace, feedback, logout, signingOut, loading } = useWorkspace();
 
   if (!workspace && loading) {
     return <AppLoader mark={<Image src="/product-mark.svg" alt="" width={32} height={32} priority />} label="Loading your workspace" />;
@@ -32,14 +32,14 @@ function DashboardShellContent({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AppShell workspace={workspace} onSignOut={logout} notice={feedback && (
+    <WorkspaceShell workspace={workspace} onSignOut={logout} signingOut={signingOut} notice={feedback && (
         <Alert variant={feedback.tone === "error" ? "destructive" : "default"} className="mb-6">
           <AlertTitle>{feedback.tone === "error" ? errorTitle(feedback.message, "Action blocked") : "Done"}</AlertTitle>
           <AlertDescription>{feedback.message}</AlertDescription>
         </Alert>
       )}>
       {children}
-    </AppShell>
+    </WorkspaceShell>
   );
 }
 

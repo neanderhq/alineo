@@ -62,10 +62,10 @@ async function screenshot(page, name, origin) {
   assert.equal(new URL(page.url()).origin, origin);
   assert.match(new URL(page.url()).pathname, /^\/dashboard(?:\/|$)/);
   if (name === 'saved-report-view' || name === 'batch-check-ins') {
-    await page.locator('button[aria-label="Notifications, 1 unread"]').waitFor();
+    await page.getByRole('button', { name: 'Notifications 1', exact: true }).waitFor();
   }
   const fontsLoaded = await page.evaluate(async () => {
-    const fonts = await Promise.all([400, 500, 600, 700].map(weight => document.fonts.load(weight + ' 16px Inter', 'Alineo')));
+    const fonts = await Promise.all([400, 500, 600].map(weight => document.fonts.load(weight + ' 16px Inter', 'Alineo')));
     await document.fonts.ready;
     return fonts.every(faces => faces.length > 0 && faces.every(face => face.status === 'loaded'));
   });

@@ -64,15 +64,15 @@ export function PeriodComparisonSection({
   const sequentialByTarget = new Map(comparisons.map((item) => [item.targetCycleId, item]));
 
   return (
-    <Card className="border-border py-0 shadow-none">
-      <CardContent className="space-y-6 p-0">
+    <Card className="overflow-hidden py-0">
+      <CardContent className="p-0">
         {summaries.length < 2 ? (
-          <p className="border-b px-4 py-3 text-sm text-muted-foreground">
+          <p className="px-6 py-3 text-sm text-muted-foreground">
             Create at least two cycles to compare periods side by side.
           </p>
         ) : (
           activeComparison && baseSummary && targetSummary && (
-            <div className="space-y-4 px-4 pt-4">
+            <div className="space-y-4 p-6">
               <div className="grid gap-3 md:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="compare-base">Baseline period</FieldLabel>
@@ -166,8 +166,8 @@ export function PeriodComparisonSection({
           )
         )}
 
-        <div role="region" aria-label="Period comparison" tabIndex={0} className="table-scroll overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-          <Table className="min-w-[720px] border-border sm:min-w-0">
+        <div role="region" aria-label="Period comparison" tabIndex={0} data-table-scroll="" className="table-scroll overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <Table className="min-w-[720px] sm:min-w-0">
             <TableHeader>
               <TableRow>
                 <TableHead>Period</TableHead>

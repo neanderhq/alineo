@@ -46,11 +46,11 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
   const LONG_WAIT = 16 * 60_000;
   /** Moves by the sidebar, so Back stays inside the app. */
   const openSidebar = async () => {
-    if (await button('Open navigation menu').filter({ visible: true }).count()) { await button('Open navigation menu').click(); await settle(); }
+    if (await button('Open menu').filter({ visible: true }).count()) { await button('Open menu').click(); await settle(); }
   };
   const press = async name => {
     await openSidebar();
-    await page.getByRole('navigation', { name: /^(Primary|Mobile) navigation$/ }).filter({ visible: true }).getByRole('link', { name, exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main navigation' }).filter({ visible: true }).getByRole('link', { name, exact: true }).click();
   };
   const visit = async name => {
     await press(name);
@@ -129,7 +129,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     { name: 'Archive team', path: '/team', open: async () => { await page.getByRole('tab', { name: 'Teams' }).click(); await settle(); await button('Archive').first().click(); }, save: 'Archive team', url: '^/api/teams/', body: {} },
     { name: 'Save report view', path: '/reports', open: () => button('Save as new view').click(), type: typeIn('View name', word), save: 'Save view', url: '^/api/report-views$', noRefresh: true },
     { name: 'Review check-in', path: '/check-in-queue', open: () => page.getByRole('button', { name: 'Review Queue result' }).click(), save: 'Mark reviewed', url: '^/api/check-in-queue$', noRefresh: true },
-    { name: 'New workspace', path: '', open: async () => { await openSidebar(); await page.getByRole('button', { name: /switch or create workspace/ }).filter({ visible: true }).click(); await page.getByRole('menuitem', { name: /Create New Workspace/ }).click(); }, type: typeIn('Workspace / Company Name', word), save: 'Create Workspace', url: '^/api/workspaces$', noRefresh: true },
+    { name: 'New workspace', path: '', open: async () => { await openSidebar(); await page.getByRole('button', { name: /^Switch workspace/ }).filter({ visible: true }).click(); await page.getByRole('menuitem', { name: /Create New Workspace/ }).click(); }, type: typeIn('Workspace / Company Name', word), save: 'Create Workspace', url: '^/api/workspaces$', noRefresh: true },
   ];
 
   /** Clicks where Save was and presses Enter until the closing animation ends. The page below is shielded. */
@@ -277,7 +277,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     const theirs = dialog => dialog.getByLabel('The other person’s version');
     const heldNotice = page.getByText(/This page stays open until it finishes/);
     const headingFocused = () => page.evaluate(() => document.activeElement === document.querySelector('main h1'));
-    const openSwitcher = async () => { await openSidebar(); await page.getByRole('button', { name: /switch or create workspace/ }).filter({ visible: true }).click(); await settle(); };
+    const openSwitcher = async () => { await openSidebar(); await page.getByRole('button', { name: /^Switch workspace/ }).filter({ visible: true }).click(); await settle(); };
     const createWorkspace = () => page.getByRole('menuitem', { name: /Create New Workspace/ }).click();
     const batchBox = () => page.getByRole('checkbox', { name: /^Include/ }).first();
     /** A page with unsaved entries and its sidebar in reach, one Back away from Goals. */
@@ -536,7 +536,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
     });
 
     await step('Exits that fail', async () => {
-      const signOut = async () => { await page.getByRole('button', { name: /^Account menu for/ }).click(); await page.getByRole('menuitem', { name: 'Sign out' }).click(); await settle(); };
+      const signOut = async () => { await openSidebar(); await button('Sign out').filter({ visible: true }).click(); await settle(); };
       await page.route(workspace, async route => { const response = await route.fetch(); const data = await response.json(); return route.fulfill({ response, json: { ...data, workspaces: [data.company, { ...data.company, id: 'other', name: 'Other workspace' }] } }); });
       await startBatch();
       const leaving = await holdSaves(page, '^/api/auth/sign-out$');
@@ -1042,7 +1042,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       const size = page.viewportSize();
       await page.setViewportSize({ width: 390, height: 844 });
       await go('');
-      await button('Open navigation menu').click();
+      await button('Open menu').click();
       await settle();
       await page.keyboard.press('Escape');
       await settle();
@@ -1053,7 +1053,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       const title = page.getByRole('dialog').getByLabel('Title', { exact: true });
       check('Phone form: the area around Cancel does not cover the fields', await title.evaluate(node => { const box = node.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node; }));
       await go('');
-      await button('Open navigation menu').click();
+      await button('Open menu').click();
       await settle();
       await forms.at(-1).open();
       const naming = page.getByLabel('Workspace / Company Name');
@@ -1074,7 +1074,7 @@ export async function verifyLateAnswers({ page, origin, log = () => undefined, o
       await page.route(workspace, other);
       await go('');
       await openSidebar();
-      await page.getByRole('button', { name: /switch or create workspace/ }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: /^Switch workspace/ }).filter({ visible: true }).click();
       const switching = await holdSaves(page, '^/api/workspaces/switch$');
       await page.getByRole('menuitem', { name: /Other workspace/ }).click();
       await switching.request();

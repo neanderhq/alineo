@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus, X } from "lucide-react";
 import { AddUsers, deliveryLabels } from "@/components/okr/add-users";
-import { PanelEnter, useLast } from "@/components/motion/motion";
+import { useLast } from "@/components/motion/closing";
+import { PanelEnter } from "@/components/motion/motion";
 import { CardsLoading } from "@/components/okr/page-loading";
 import { FormDialog } from "@/components/okr/form-dialog";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { PanelHeading } from "@/components/shell/app-shell";
 import { UserTable } from "@/components/okr/user-table";
 import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -88,7 +90,7 @@ function MemberSelect({ id, value, onChange, members, placeholder, noneLabel, ex
   exclude?: string;
 }) {
   return (
-    <Select value={value || NONE} onValueChange={(next) => onChange(next === NONE ? "" : next)}>
+    <Select value={value || (noneLabel ? NONE : "")} onValueChange={(next) => onChange(next === NONE ? "" : next)}>
       <SelectTrigger id={id} className="w-full"><SelectValue placeholder={placeholder} /></SelectTrigger>
       <SelectContent>
         {noneLabel && <SelectItem value={NONE}>{noneLabel}</SelectItem>}
@@ -306,8 +308,8 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
 
   return (
     <section className="space-y-6" aria-labelledby="user-management-title">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div><h1 id="user-management-title" className="text-2xl">Team</h1><p className="mt-1 text-sm text-muted-foreground">Manage your workspace’s people and access.</p></div>
+      <header data-page-heading="">
+        <div><h1 id="user-management-title">Team</h1><p>Manage your workspace’s people and access.</p></div>
         {isAdmin && <Button onClick={() => setAdding(true)}><Plus />Add users</Button>}
       </header>
       <div className="space-y-4">
@@ -341,27 +343,26 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
           {tab === "members" && <div className="min-w-0 pt-4">
             <UserTable members={members} teams={teams} currentUserId={currentUserId} isAdmin={isAdmin} busy={busy} loading={loading && !people} onEdit={openEdit} onDeactivate={(member) => { setFeedback(null); setReassignTo(""); setDeactivateReason(""); setDeactivating(member); }} />
           </div>}
-          {tab === "permissions" && <div className="space-y-5 bg-card p-6 sm:p-8">
-            <h2>Workspace permissions</h2>
-            <p className="text-sm text-muted-foreground">These are the application’s enforced rules, not editable security settings. Your role is {role}.</p>
+          {tab === "permissions" && <div className="pt-4"><div data-panel="" className="overflow-hidden">
+            <PanelHeading title="Workspace permissions" description={`These are the application’s enforced rules, not editable security settings. Your role is ${role}.`} />
             <Table><TableHeader><TableRow><TableHead>Capability</TableHead><TableHead>Admin</TableHead><TableHead>Manager</TableHead><TableHead>Member</TableHead></TableRow></TableHeader><TableBody>
               <TableRow><TableCell>View people and manage teams</TableCell><TableCell>Yes</TableCell><TableCell>Yes</TableCell><TableCell>No</TableCell></TableRow>
               <TableRow><TableCell>Invite users and import CSV</TableCell><TableCell>Yes</TableCell><TableCell>No</TableCell><TableCell>No</TableCell></TableRow>
               <TableRow><TableCell>Edit users, roles and access status</TableCell><TableCell>Yes</TableCell><TableCell>No</TableCell><TableCell>No</TableCell></TableRow>
               <TableRow><TableCell>Create objectives and manage cycles</TableCell><TableCell>Yes</TableCell><TableCell>Yes</TableCell><TableCell>No</TableCell></TableRow>
             </TableBody></Table>
-            <p className="text-sm text-muted-foreground">Deactivated users cannot access the workspace. Admins cannot deactivate themselves or remove the last active admin. History is preserved.</p>
-          </div>}
-          {tab === "roles" && <div className="space-y-5 bg-card p-6 sm:p-8">
-            <h2>Built-in roles</h2><p className="text-sm text-muted-foreground">Roles are fixed by the application. There is no custom role editor.</p>
-            <dl className="grid gap-6 md:grid-cols-3">
-              <div><dt className="font-semibold">Admin</dt><dd className="mt-2 text-sm text-muted-foreground">Manages invitations, CSV imports, users and access, as well as teams, objectives and cycles.</dd></div>
-              <div><dt className="font-semibold">Manager</dt><dd className="mt-2 text-sm text-muted-foreground">Views the directory and manages teams, objectives and cycles. Cannot change user access or send invitations.</dd></div>
-              <div><dt className="font-semibold">Member</dt><dd className="mt-2 text-sm text-muted-foreground">Participates in the OKR workspace. Does not have access to User Management or team administration.</dd></div>
+            <p className="border-t px-6 py-3 text-sm text-muted-foreground">Deactivated users cannot access the workspace. Admins cannot deactivate themselves or remove the last active admin. History is preserved.</p>
+          </div></div>}
+          {tab === "roles" && <div className="pt-4"><div data-panel="">
+            <PanelHeading title="Built-in roles" description="Roles are fixed by the application. There is no custom role editor." />
+            <dl className="grid gap-6 border-t p-6 text-sm md:grid-cols-3">
+              <div><dt className="font-semibold">Admin</dt><dd className="mt-1 text-muted-foreground">Manages invitations, CSV imports, users and access, as well as teams, objectives and cycles.</dd></div>
+              <div><dt className="font-semibold">Manager</dt><dd className="mt-1 text-muted-foreground">Views the directory and manages teams, objectives and cycles. Cannot change user access or send invitations.</dd></div>
+              <div><dt className="font-semibold">Member</dt><dd className="mt-1 text-muted-foreground">Participates in the OKR workspace. Does not have access to User Management or team administration.</dd></div>
             </dl>
-          </div>}
+          </div></div>}
 
-          {tab === "teams" && <div className="space-y-4 pt-2">
+          {tab === "teams" && <div className="space-y-4 pt-4">
             <div className="flex justify-end"><Button variant="outline" disabled={busy} onClick={() => openCreate("team")}><Plus />Create team</Button></div>
 
             <div className="grid gap-4 lg:grid-cols-2">
@@ -369,17 +370,13 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                 const memberIds = new Set(team.members.map((member) => member.userId));
                 const candidates = activeMembers.filter((member) => !memberIds.has(member.userId));
                 return (
-                  <div key={team.id} className="space-y-3 rounded-lg border p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold">{team.name}</p>
-                        {team.description && <p className="text-sm text-muted-foreground">{team.description}</p>}
-                      </div>
+                  <div key={team.id} data-panel="">
+                    <PanelHeading title={team.name} description={team.description}>
                       <Button size="sm" variant="ghost" onClick={() => { setFeedback(null); setArchivingTeam(team); }} disabled={busy}>Archive</Button>
-                    </div>
-                    <ul className="space-y-1">
+                    </PanelHeading>
+                    <ul data-panel-list="">
                       {team.members.map((member) => (
-                        <li key={member.userId} className="flex items-center justify-between gap-2 text-sm">
+                        <li key={member.userId} className="justify-between">
                           <span>
                             {member.name}
                             {member.isLead && <Badge className="ml-2" variant="secondary">Lead</Badge>}
@@ -396,11 +393,11 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
                           </span>
                         </li>
                       ))}
-                      {!team.members.length && <li className="text-sm text-muted-foreground">No members yet.</li>}
+                      {!team.members.length && <li className="text-muted-foreground">No members yet.</li>}
                     </ul>
                     {candidates.length > 0 && (
-                      <div className="flex gap-2">
-                        <div className="flex-1">
+                      <div className="flex gap-2 border-t px-6 py-3">
+                        <div className="min-w-0 flex-1">
                           <MemberSelect
                             id={`team-add-${team.id}`}
                             value={teamAdds[team.id] ?? ""}
@@ -430,10 +427,10 @@ export function PeopleSection({ role, currentUserId }: { role: Role; currentUser
           </div>}
 
           {isAdmin && tab === "invitations" && (
-            <div className="space-y-4 pt-2">
+            <div className="space-y-4 pt-4">
               <div className="flex justify-end"><Button variant="outline" disabled={busy} onClick={() => openCreate("invitation")}><Plus />Create invitation</Button></div>
 
-              <div className="overflow-x-auto">
+              <div data-panel="" className="overflow-hidden">
                 <Table>
                   <TableHeader>
                     <TableRow>

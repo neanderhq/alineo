@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import type { Confidence, Cycle, KeyResult } from "@/app/types";
-import { useLast } from "@/components/motion/motion";
+import { useLast } from "@/components/motion/closing";
 import { useWorkspace } from "@/components/okr/workspace-context";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ import { apiRequest, savedMessage } from "@/lib/api-request";
 import { formatDate } from "@/lib/dates";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { DateField } from "@/components/okr/date-field";
+import { PageHeading, PanelHeading } from "@/components/shell/app-shell";
 
 type Draft = { value: string; confidence: Confidence; version: number };
 type Submission = {
@@ -173,11 +174,9 @@ function BatchCheckIns() {
   const canPreview = Boolean(cycle && selectedIds.length && !needsReview && !editingLocked);
 
   return <div className="space-y-6">
-    <header className="space-y-1">
-      <Button asChild variant="link" className="h-auto p-0"><Link href="/dashboard/goals">Back to goals</Link></Button>
-      <h1 className="text-2xl">Batch check-ins</h1>
-      <p className="text-sm text-muted-foreground">Update up to {MAX_BATCH_RESULTS} key results in one open cycle.</p>
-    </header>
+    <PageHeading title="Batch check-ins" description={`Update up to ${MAX_BATCH_RESULTS} key results in one open cycle.`}>
+      <Button asChild variant="outline"><Link href="/dashboard/goals">Back to goals</Link></Button>
+    </PageHeading>
     {paused && preview && <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
       <p>Confirmation is pending. Retry the same submission to check whether it was saved.</p>
       <Button type="button" variant="outline" ref={resumeButton} onClick={() => setPaused(false)}>Resume confirmation</Button>
@@ -205,10 +204,9 @@ function BatchCheckIns() {
         <Button type="button" variant="outline" disabled={editingLocked} onClick={acceptCurrentVersions}>Use current versions</Button>
       </div>}
       {cycle && !groups.length && <p>No results you can check in on are available in this cycle.</p>}
-      {groups.map(goal => <Card key={goal.id} className="shadow-none">
-        <CardContent>
-          <h2 className="break-words text-base font-semibold">{goal.title}</h2>
-          <ul className="mt-2 divide-y">
+      {groups.map(goal => <Card key={goal.id}>
+          <PanelHeading title={<span className="break-words">{goal.title}</span>} />
+          <ul data-panel-list="">
             {goal.results.map(result => {
               const row = draft[result.id];
               const issue = issues.find(item => item.id === result.id);
@@ -216,7 +214,7 @@ function BatchCheckIns() {
               const valueId = `batch-value-${result.id}`;
               const confidenceId = `batch-confidence-${result.id}`;
               const issueId = `batch-issue-${result.id}`;
-              return <li key={result.id} className="grid gap-3 py-3 sm:grid-cols-2 sm:last:pb-0">
+              return <li key={result.id}><div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-start gap-2">
                     <Checkbox id={checkId} className="mt-0.5" checked={Boolean(row)} disabled={editingLocked || (!row && selectedIds.length >= MAX_BATCH_RESULTS)}
@@ -247,10 +245,9 @@ function BatchCheckIns() {
                   </div>
                   {issue && <p id={issueId} role="alert" className="text-sm text-destructive sm:col-span-2">{issue.message}</p>}
                 </div>}
-              </li>;
+              </div></li>;
             })}
           </ul>
-        </CardContent>
       </Card>)}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" ref={previewButton} disabled={!canPreview}>{busy && !preview ? "Working…" : "Preview batch"}</Button>

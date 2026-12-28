@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Bookmark } from "lucide-react";
-import { useLast } from "@/components/motion/motion";
+import { useLast } from "@/components/motion/closing";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -94,10 +94,10 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
     if (error && !busy) nameInput.current?.focus();
   }, [error, busy]);
 
-  return <Card className="shadow-none"><CardContent className="space-y-3">
-    <div className="flex flex-wrap items-center gap-2">
+  return <Card className="gap-0 py-0">
+    <div data-control-row="">
+      <Label htmlFor="saved-report-view">Saved report views</Label>
       <div className="w-full min-w-0 sm:w-64">
-        <Label className="mb-2" htmlFor="saved-report-view">Saved report views</Label>
         <Select value={activeId} onValueChange={id => {
           setActiveId(id); setError(""); setNotice("");
           const view = views.find(item => item.id === id);
@@ -110,7 +110,7 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
           </SelectContent>
         </Select>
       </div>
-      <div className="flex flex-wrap gap-2 self-end">
+      <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={!periodAvailable || busy} onClick={event => open("save", event.currentTarget)}><Bookmark /> Save as new view</Button>
         {active && <>
           <Button variant="outline" disabled={busy} onClick={event => open("rename", event.currentTarget)}>Rename view</Button>
@@ -119,9 +119,9 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
         </>}
       </div>
     </div>
-    {changed && <p className="text-sm text-muted-foreground">Current filters differ from this saved view.</p>}
-    {notice && <p className="text-sm" role="status">{notice}</p>}
-    {error && !mode && <p className="text-sm text-destructive" role="alert">{error}</p>}
+    {changed && <p className="px-6 pb-3 text-sm text-muted-foreground">Current filters differ from this saved view.</p>}
+    {notice && <p className="px-6 pb-3 text-sm" role="status">{notice}</p>}
+    {error && !mode && <p className="px-6 pb-3 text-sm text-destructive" role="alert">{error}</p>}
     <Dialog busy={busy} unsaved={mode !== "delete" && name !== (mode === "rename" ? active?.name ?? "" : "")} open={Boolean(mode)} onOpenChange={open => { if (!open) { setMode(null); setError(""); } }}>
       <DialogContent onCloseAutoFocus={event => {
         event.preventDefault();
@@ -151,5 +151,5 @@ export function SavedReportViews({ filters, onApply, periodAvailable }: {
         </form>
       </DialogContent>
     </Dialog>
-  </CardContent></Card>;
+  </Card>;
 }

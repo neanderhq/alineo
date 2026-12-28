@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, Check, ChevronDown, Loader2, Plus } from "lucide-react";
+import { Check, Loader2, Plus } from "lucide-react";
 import type { Workspace } from "@/app/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,27 +14,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { useLast } from "@/components/motion/motion";
+import { useLast } from "@/components/motion/closing";
 import { apiRequest } from "@/lib/api-request";
 import { askBefore, releaseGuards } from "@/lib/leave-guard";
+import { returnFocusTo } from "./return-focus";
 
-interface WorkspaceSwitcherProps {
-  workspace: Workspace;
-  expanded: boolean;
-  onWorkspaceSwitched?: () => void;
-  className?: string;
+/** The menu item that opened the dialog is gone, so focus goes to the workspace card in view. */
+function focusCard(event: Event) {
+  event.preventDefault();
+  returnFocusTo([...document.querySelectorAll<HTMLElement>("[data-side-workspace]")].findLast((card) => card.offsetWidth) ?? null);
 }
 
-export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, className }: WorkspaceSwitcherProps) {
+/** The menu for the workspace card, and the dialogs it opens. They stay outside the menu, which closes first. */
+export function useWorkspaceSwitcher(workspace: Workspace) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -58,13 +57,8 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
       setError(status ? data.error ?? "Failed to switch workspace." : "The server did not answer. Reload the page to see which workspace is open.");
       return;
     }
-    if (onWorkspaceSwitched) {
-      setSwitchingTo(null);
-      onWorkspaceSwitched();
-    } else {
-      releaseGuards();
-      window.location.reload();
-    }
+    releaseGuards();
+    window.location.reload();
   }
 
   async function handleCreateWorkspace(event: React.FormEvent) {
@@ -84,63 +78,33 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
     window.location.reload();
   }
 
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            data-ui="destination"
-            className={className}
-            aria-label={`${currentCompany.name}, switch or create workspace`}
-            title={expanded ? "Switch or create workspace" : `${currentCompany.name}: switch or create workspace`}
-          >
-            <Building2 aria-hidden="true" />
-            {expanded && (
-              <>
-                <span data-nav-label="" className="min-w-0 flex-1 truncate">{currentCompany.name}</span>
-                <ChevronDown aria-hidden="true" className="mr-1 size-4 shrink-0 text-sidebar-muted" />
-              </>
-            )}
-          </button>
-        </DropdownMenuTrigger>
-
-        <DropdownMenuContent side={expanded ? "top" : "right"} align={expanded ? "start" : "end"} sideOffset={8} className="w-60 bg-sidebar text-sidebar-foreground border-sidebar-border">
-          <DropdownMenuLabel className="text-xs text-sidebar-muted font-normal">
-            Your Workspaces
-          </DropdownMenuLabel>
-
-          {workspaces.map((ws) => {
-            const isCurrent = ws.id === currentCompany.id;
-            return (
-              <DropdownMenuItem
-                key={ws.id}
-                onClick={() => { if (!isCurrent) askBefore(() => void switchWorkspace(ws)); }}
-                className="flex items-center justify-between cursor-pointer focus:bg-sidebar-accent focus:text-sidebar-foreground"
-              >
-                <div className="min-w-0 pr-2">
-                  <p className="truncate font-medium text-sm">{ws.name}</p>
-                  <p className="text-xs text-sidebar-muted capitalize">{ws.role}</p>
-                </div>
-                {isCurrent && <Check className="size-4 text-brand-teal shrink-0" />}
-              </DropdownMenuItem>
-            );
-          })}
-
-          <DropdownMenuSeparator className="bg-sidebar-border" />
-
-          <DropdownMenuItem
-            onClick={() => askBefore(() => { setError(null); setCreateDialogOpen(true); })}
-            className="cursor-pointer text-brand-teal focus:bg-brand-teal/10 focus:text-brand-teal font-medium"
-          >
-            <Plus className="mr-2 size-4" />
-            Create New Workspace
+  const menu = (
+    <DropdownMenuContent align="start" sideOffset={8} className="w-60">
+      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Your Workspaces</DropdownMenuLabel>
+      {workspaces.map((ws) => {
+        const isCurrent = ws.id === currentCompany.id;
+        return (
+          <DropdownMenuItem key={ws.id} onClick={() => { if (!isCurrent) askBefore(() => void switchWorkspace(ws)); }} className="justify-between">
+            <div className="min-w-0 pr-2">
+              <p className="truncate text-sm font-medium">{ws.name}</p>
+              <p className="text-xs capitalize text-muted-foreground">{ws.role}</p>
+            </div>
+            {isCurrent && <Check aria-hidden="true" className="text-primary" />}
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+        );
+      })}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => askBefore(() => { setError(null); setCreateDialogOpen(true); })}>
+        <Plus aria-hidden="true" />
+        Create New Workspace
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
 
+  const dialogs = (
+    <>
       <Dialog busy={busy} open={Boolean(switchingTo)} onOpenChange={(open) => { if (!open) setSwitchingTo(null); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={focusCard}>
           <DialogHeader>
             <DialogTitle>{error ? "Workspace not switched" : `Switching to ${destination?.name}…`}</DialogTitle>
             <DialogDescription role={error ? "alert" : undefined}>{error ?? "This page reloads when it is ready."}</DialogDescription>
@@ -149,7 +113,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
       </Dialog>
 
       <Dialog busy={busy} unsaved={Boolean(newWorkspaceName.trim())} open={createDialogOpen} onOpenChange={(open) => { setCreateDialogOpen(open); setNewWorkspaceName(""); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={focusCard}>
           <form onSubmit={handleCreateWorkspace}>
             <DialogHeader>
               <DialogTitle>Create New Workspace</DialogTitle>
@@ -181,11 +145,7 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
 
             <DialogFooter>
               <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-              <Button
-                type="submit"
-                disabled={busy || !newWorkspaceName.trim()}
-                className="bg-brand-teal text-white hover:bg-brand-teal/90"
-              >
+              <Button type="submit" disabled={busy || !newWorkspaceName.trim()}>
                 {busy ? (
                   <>
                     <Loader2 data-loader="spin" className="mr-2 size-4" />
@@ -201,4 +161,6 @@ export function WorkspaceSwitcher({ workspace, expanded, onWorkspaceSwitched, cl
       </Dialog>
     </>
   );
+
+  return { menu, dialogs };
 }
