@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { contextOr401, errorResponse, isResponse, readJson } from "@/server/api-utils";
+import { contextOr401, errorResponse, isResponse } from "@/server/api-utils";
 import { getDb } from "@/server/db";
 import { deliverNotificationEmails, notifyNewOwners, type OwnerAssignmentNotice } from "@/server/notifications";
 import { validateOkrCsv } from "@/server/okr-import";
@@ -10,11 +10,40 @@ import { keyResults, objectives } from "@/server/schema";
 
 export const dynamic = "force-dynamic";
 
+const MAX_REQUEST_BYTES = 1_000_000;
+
+async function readImportBody(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_REQUEST_BYTES) {
+        void reader.cancel().catch(() => {});
+        return errorResponse("The OKR import request exceeds 1 MB. Split the CSV into smaller files.", 413);
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode()) as Record<string, unknown> | null;
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function POST(request: Request) {
   const context = await contextOr401(request);
   if (isResponse(context)) return context;
   if (context.role !== "admin") return errorResponse("Only admins can import OKRs.", 403);
-  const body = await readJson(request);
+  const body = await readImportBody(request);
+  if (isResponse(body)) return body;
   const csv = typeof body?.csv === "string" ? body.csv : "";
   const actorId = context.session.user.id;
   const actorName = context.session.user.name || "Someone";
@@ -22,6 +51,7 @@ export async function POST(request: Request) {
   if (!csv.trim()) return NextResponse.json({ error: "Provide CSV text to import." }, { status: 400 });
 
   const validation = await validateOkrCsv(context.companyId, csv);
+  if ("limitError" in validation) return errorResponse(validation.limitError, 413);
   if (validation.errors.length || dryRun) {
     return NextResponse.json({
       dryRun,
