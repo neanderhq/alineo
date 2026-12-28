@@ -6,6 +6,7 @@ import "@/components/motion/motion.css";
 import "@/components/okr/shell.css";
 import "@/components/shell/standard.css";
 import type { ReactNode } from "react";
+import { themeKey, themeScript } from "@/components/shell/theme";
 
 export const metadata = {
   title: "Neander Goals & OKRs · Strategic OKR Platform",
@@ -13,13 +14,14 @@ export const metadata = {
   description: "Connect strategic vision with everyday execution across your organization.",
 };
 
-const themeInitScript = `(function(){try{var stored=localStorage.getItem("okr-theme");var prefersDark=window.matchMedia("(prefers-color-scheme: dark)").matches;if(stored==="dark"||(!stored&&prefersDark))document.documentElement.classList.add("dark");}catch(e){}})();`;
+// The choice this app saved before it used the shared key. It moves over once.
+const carryOver = `try{var old=localStorage.getItem("okr-theme");if(old){if(!localStorage.getItem("${themeKey}"))localStorage.setItem("${themeKey}",old);localStorage.removeItem("okr-theme")}}catch(e){}`;
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: `${carryOver};${themeScript}` }} />
       </head>
       <body>{children}</body>
     </html>

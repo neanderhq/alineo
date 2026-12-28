@@ -5,8 +5,9 @@
 // Styles live in standard.css and the gliding highlight in motion.tsx.
 import { useEffect, useState, useSyncExternalStore, type ComponentType, type ElementType, type MouseEvent, type ReactElement, type ReactNode } from "react"
 import { Avatar, Dialog, DropdownMenu, Tooltip } from "radix-ui"
-import { Building2, ChevronsUpDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, X } from "lucide-react"
+import { Building2, ChevronsUpDown, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, X } from "lucide-react"
 import { SlideMark } from "@/components/motion/motion"
+import { themeKey } from "./theme"
 
 type Icon = ComponentType<{ "aria-hidden"?: boolean | "true" }>
 export type Destination = { href: string; label: string; icon: Icon; count?: number }
@@ -18,7 +19,9 @@ export type ShellProps = {
   groups: { caption: string; items: Destination[] }[]
   /** Settings and other set-up pages. They stay at the bottom under "Manage". */
   manage?: Destination[]
-  account?: { name: string; role: string; image?: string; signOut: () => void; signingOut?: boolean; menu?: ReactNode }
+  /** The signed-in person: name and role in the row, email address and theme in its menu, the same in every app.
+   *  Leave `name` out when the app stores only an email address. */
+  account?: { name?: string; role: string; email: string; image?: string; signOut: () => void; signingOut?: boolean }
   /** The destination to highlight. Pass the clicked address while a page is loading, so the highlight answers at once. */
   current: string
   crumbs: { label: string; href?: string }[]
@@ -47,12 +50,43 @@ const railStore = {
   },
 }
 
+const isDark = () => document.documentElement.classList.contains("dark")
+// The class on <html> is the truth. theme.ts sets it before the first paint and from other tabs.
+const onTheme = (listener: () => void) => {
+  const watch = new MutationObserver(listener)
+  watch.observe(document.documentElement, { attributeFilter: ["class"] })
+  return () => watch.disconnect()
+}
+
+/** Light or dark, remembered on this device. AppShell shows it in the user menu, the only place for it. */
+export function ThemeItem() {
+  const dark = useSyncExternalStore(onTheme, isDark, () => false)
+  const change = (event: Event) => {
+    event.preventDefault() // The menu stays open, so the result is seen and can be undone.
+    const next = !isDark()
+    const apply = () => { document.documentElement.classList.toggle("dark", next) }
+    try { localStorage.setItem(themeKey, next ? "dark" : "light") } catch { /* Keep it for this visit. */ }
+    // The whole page fades together where the browser can do it.
+    if (typeof document.startViewTransition !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) apply()
+    else document.startViewTransition(apply)
+  }
+  return (
+    <DropdownMenu.Item data-ui="theme-switch" onSelect={change}>
+      {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}<span>{dark ? "Light theme" : "Dark theme"}</span>
+    </DropdownMenu.Item>
+  )
+}
+
 type Follow = (event: MouseEvent, href: string) => void
 /** Calls `run` only when the click changes this page. A new tab or window leaves it as it is. */
 const follow = (href: string, run?: Follow) => (event: MouseEvent) => {
   if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) run?.(event, href)
 }
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()
+const words = (text: string, split: RegExp) => text.split(split).filter(Boolean)
+const initials = (name: string) => { const [a = "", b] = words(name, /\s+/); return (b ? a[0] + b[0] : a.slice(0, 2)).toUpperCase() }
+// Without a stored name, the part before the @ stands in: "nora.reed@example.test" reads "Nora Reed".
+const personName = ({ name, email }: { name?: string; email: string }) =>
+  name?.trim() || words(email.split("@")[0], /[._-]+/).map(word => word[0].toUpperCase() + word.slice(1)).join(" ") || email
 
 function Hint({ label, show = true, children }: { label: string; show?: boolean; children: ReactElement }) {
   return (
@@ -74,6 +108,7 @@ function Count({ value }: { value: number }) {
 
 function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: ShellProps & { rail?: boolean; drawer?: boolean; toggle?: () => void; close?: () => void }) {
   const { brand, workspace, groups, manage = [], account, current, onNavigate } = shell
+  const person = account ? personName(account) : ""
   const Link = shell.link ?? "a"
   const go: Follow = (event, href) => { close?.(); onNavigate?.(event, href) }
   const list = (items: Destination[]) => items.map(({ href, label, icon: Glyph, count }) => (
@@ -89,7 +124,6 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
     <span data-tile="" aria-hidden="true"><Building2 /></span><strong>{workspace.name}</strong>
     {workspace.menu && <ChevronsUpDown aria-hidden="true" />}
   </>
-  const identity = account && <><span data-account-name="" title={account.name}>{account.name}</span><span data-account-role="">{account.role}</span></>
   return (
     <aside id={drawer ? undefined : "app-sidebar"} aria-label={drawer ? "Workspace menu" : "Workspace sidebar"} data-app-sidebar="" data-ui="sidebar" data-rail={rail} data-slide-track="">
       <SlideMark className="" />
@@ -125,10 +159,22 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
         {manage.length > 0 && <nav aria-label="Manage"><p data-side-caption="" aria-hidden={rail || undefined}>Manage</p><div data-nav-group="">{list(manage)}</div></nav>}
         {account && (
           <div data-side-account="" data-ui="account">
-            <Avatar.Root data-ui="avatar" aria-hidden="true">{account.image && <Avatar.Image src={account.image} alt="" />}<Avatar.Fallback>{initials(account.name)}</Avatar.Fallback></Avatar.Root>
-            {account.menu
-              ? <WithMenu menu={account.menu}><button type="button" data-identity="" inert={rail} aria-label={`Account menu for ${account.name}`}>{identity}</button></WithMenu>
-              : <div data-identity="" aria-hidden={rail || undefined}>{identity}</div>}
+            <DropdownMenu.Root modal={false}>
+              <DropdownMenu.Trigger asChild>
+                <button type="button" data-side-person="" data-ui="user-menu" inert={rail}>
+                  <Avatar.Root data-ui="avatar" aria-hidden="true">{account.image && <Avatar.Image src={account.image} alt="" />}<Avatar.Fallback>{initials(person)}</Avatar.Fallback></Avatar.Root>
+                  <span data-identity=""><span className="sr-only">User menu for </span><span data-account-name="" title={person}>{person}</span><span data-account-role="">{account.role}</span></span>
+                  <ChevronsUpDown aria-hidden="true" />
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content data-side-menu="" data-motion="popup" side="top" align="start" sideOffset={8} collisionPadding={8}>
+                  <DropdownMenu.Label data-account-email="" title={account.email}>{account.email}</DropdownMenu.Label>
+                  <DropdownMenu.Separator />
+                  <ThemeItem />
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
             <Hint label="Sign out" show={!drawer}>
               <button type="button" data-side-icon="" aria-label="Sign out" disabled={account.signingOut} onClick={() => { close?.(); account.signOut() }}><LogOut aria-hidden="true" /></button>
             </Hint>
