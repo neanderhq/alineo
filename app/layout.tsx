@@ -1,10 +1,10 @@
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
-import "@fontsource/inter/700.css";
 import "./globals.css";
 import "@/components/motion/motion.css";
 import "@/components/okr/shell.css";
+import "@/components/shell/standard.css";
 import type { ReactNode } from "react";
 
 export const metadata = {

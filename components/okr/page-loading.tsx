@@ -3,9 +3,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 function Rows({ count }: { count: number }) {
   return (
-    <div className="divide-y rounded-xl border bg-card">
+    <div data-panel="" className="divide-y">
       {Array.from({ length: count }, (_, row) => (
-        <div key={row} className="flex h-14 items-center gap-4 px-4">
+        <div key={row} className="flex h-14 items-center gap-4 px-6">
           <Skeleton className="size-8 shrink-0 rounded-full" />
           <Skeleton className="h-4 w-2/5" />
           <Skeleton className="ml-auto h-4 w-1/5" />
@@ -19,7 +19,7 @@ function Cards({ count }: { count: number }) {
   return (
     <div className="space-y-6">
       {Array.from({ length: count }, (_, card) => (
-        <div key={card} className="space-y-6 rounded-xl border bg-card p-6">
+        <div key={card} data-panel="" className="space-y-6 p-6">
           <Skeleton className="h-4 w-32" />
           <div className="space-y-4">
             <Skeleton className="h-4 w-full" />

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { PanelHeading } from "@/components/shell/app-shell";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Search, SlidersHorizontal } from "lucide-react";
@@ -89,15 +90,15 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <header data-page-heading="">
         <div>
-          <h1 className="text-2xl">Reports</h1>
-          <div className="mt-1 grid text-sm text-muted-foreground *:transition-opacity *:duration-150 *:[grid-area:1/1]">
+          <h1>Reports</h1>
+          <div className="grid *:transition-opacity *:duration-150 *:[grid-area:1/1]">
             <p className={refreshing ? "opacity-0 delay-150" : undefined}>Progress, confidence and check-in trends, calculated only from goals you can see.</p>
             <p role="status" className={refreshing ? "delay-150" : "opacity-0"}>{refreshing && "Updating the figures for your new filters…"}</p>
           </div>
         </div>
-        {data && <div className="flex flex-wrap gap-2">
+        {data && <div data-heading-actions="">
           <Button asChild variant="outline"><a href={`/api/exports/okrs?${query}`}>Export OKRs</a></Button>
           <Button asChild variant="outline"><a href={`/api/exports/check-ins?${query}`}>Export check-ins</a></Button>
         </div>}
@@ -152,32 +153,33 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
       {!data && !error && <CardsLoading label="Loading report" />}
       {data && <div data-content-enter={waited ? "" : undefined} aria-busy={refreshing} className="space-y-6 transition-opacity duration-150 aria-busy:opacity-50 aria-busy:delay-150">
       {(["company", "team", "owner", "cycle"] as const).map((kind) => (
-        <Card key={kind} className="min-w-0 shadow-none">
-          <CardHeader><CardTitle className="first-letter:uppercase">{kind} rollups</CardTitle></CardHeader>
-          <CardContent><div role="region" aria-label={`${kind} rollups`} tabIndex={0} className="table-scroll overflow-x-auto rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"><Table><TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Goals</TableHead><TableHead>Key results</TableHead><TableHead>Average progress</TableHead></TableRow></TableHeader>
+        <Card key={kind} className="min-w-0">
+          <PanelHeading title={`${kind[0].toUpperCase()}${kind.slice(1)} rollups`} />
+          <div role="region" aria-label={`${kind} rollups`} tabIndex={0} data-table-scroll="" className="table-scroll overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"><Table className="min-w-[560px] table-fixed"><TableHeader><TableRow><TableHead className="w-2/5">Name</TableHead><TableHead className="text-right">Goals</TableHead><TableHead className="text-right">Key results</TableHead><TableHead className="text-right">Average progress</TableHead></TableRow></TableHeader>
             <TableBody>{data.rollups[kind].map((row) => (
-              <TableRow key={`${kind}-${row.id}`}><TableCell>{row.name}</TableCell><TableCell>{row.goalCount}</TableCell><TableCell>{row.keyResultCount}</TableCell><TableCell>{row.averageProgress === null ? "—" : `${row.averageProgress}%`}</TableCell></TableRow>
-            ))}</TableBody></Table></div></CardContent>
+              <TableRow key={`${kind}-${row.id}`}><TableCell className="truncate" title={row.name}>{row.name}</TableCell><TableCell className="text-right tabular-nums">{row.goalCount}</TableCell><TableCell className="text-right tabular-nums">{row.keyResultCount}</TableCell><TableCell className="text-right tabular-nums">{row.averageProgress === null ? "—" : `${row.averageProgress}%`}</TableCell></TableRow>
+            ))}
+            {!data.rollups[kind].length && <TableRow><TableCell colSpan={4} className="text-muted-foreground">None in view.</TableCell></TableRow>}</TableBody></Table></div>
         </Card>
       ))}
 
-      <Card className="shadow-none"><CardHeader><CardTitle>Confidence</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">
+      <Card><PanelHeading title="Confidence" /><CardContent className="flex flex-wrap gap-2 pb-6">
         {data.confidenceDistribution.map((row) => <Badge key={row.confidence} variant="secondary">{row.confidence.replace("_", " ")}: {row.count}</Badge>)}
       </CardContent></Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="shadow-none"><CardHeader><CardTitle>Overdue goals</CardTitle></CardHeader><CardContent className="text-sm">
-          {data.overdueGoals.map((goal) => <p key={goal.id}>{goal.title} · {formatDate(goal.dueDate)} · {goal.ownerName ?? "No owner"}</p>)}
-          {!data.overdueGoals.length && <p className="text-muted-foreground">None</p>}
-        </CardContent></Card>
-        <Card className="shadow-none"><CardHeader><CardTitle>Stale check-ins</CardTitle></CardHeader><CardContent className="text-sm">
-          {data.staleKeyResults.map((result) => <p key={result.id}>{result.objectiveTitle} · {result.title} · {result.lastEffectiveDate || result.lastCheckInAt ? formatDate(result.lastEffectiveDate ?? result.lastCheckInAt) : "never"}</p>)}
-          {!data.staleKeyResults.length && <p className="text-muted-foreground">None</p>}
-        </CardContent></Card>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card><PanelHeading title="Overdue goals" /><ul data-panel-list="">
+          {data.overdueGoals.map((goal) => <li key={goal.id}>{goal.title} · {formatDate(goal.dueDate)} · {goal.ownerName ?? "No owner"}</li>)}
+          {!data.overdueGoals.length && <li className="text-muted-foreground">None</li>}
+        </ul></Card>
+        <Card><PanelHeading title="Stale check-ins" /><ul data-panel-list="">
+          {data.staleKeyResults.map((result) => <li key={result.id}>{result.objectiveTitle} · {result.title} · {result.lastEffectiveDate || result.lastCheckInAt ? formatDate(result.lastEffectiveDate ?? result.lastCheckInAt) : "never"}</li>)}
+          {!data.staleKeyResults.length && <li className="text-muted-foreground">None</li>}
+        </ul></Card>
       </div>
 
-      <Card className="shadow-none"><CardHeader><CardTitle>Weekly check-in trend</CardTitle><CardDescription>Average progress and check-in volume.</CardDescription></CardHeader>
-        <CardContent className="space-y-2 text-sm">
+      <Card><PanelHeading title="Weekly check-in trend" description="Average progress and check-in volume." />
+        <CardContent className="space-y-2 pb-6 text-sm">
           {data.checkInTrend.map((week) => (
             <div key={week.weekOf} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><Badge variant="secondary">{formatDate(week.weekOf)}</Badge>
               <div className="h-2 rounded bg-muted" aria-hidden="true"><div className="h-full rounded bg-primary" style={{ width: `${week.averageProgress}%` }} /></div>
@@ -187,17 +189,19 @@ function WorkspaceReports({ company, cycles }: { company: string; cycles: NonNul
         </CardContent>
       </Card>
 
-      <Card className="shadow-none"><CardHeader><CardTitle>Cycle history and comparisons</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
-        {data.cycleHistory.map((cycle) => (
-          <div key={cycle.id}><p className="[overflow-wrap:anywhere]"><strong>{cycle.name}</strong> · {cycle.objectiveCount} goals · {cycle.averageProgress === null ? "—" : `${cycle.averageProgress}%`}</p>
-          {cycle.finalReflection && <p className="text-muted-foreground">{cycle.finalReflection}</p>}</div>
-        ))}
-        <div className="flex flex-wrap gap-2">
+      <Card><PanelHeading title="Cycle history and comparisons" />
+        <ul data-panel-list="">
+          {data.cycleHistory.map((cycle) => (
+            <li key={cycle.id}><div className="min-w-0"><p className="[overflow-wrap:anywhere]"><strong>{cycle.name}</strong> · {cycle.objectiveCount} goals · {cycle.averageProgress === null ? "—" : `${cycle.averageProgress}%`}</p>
+            {cycle.finalReflection && <p className="text-muted-foreground">{cycle.finalReflection}</p>}</div></li>
+          ))}
+        </ul>
+        {data.periodComparisons.length > 0 && <div className="flex flex-wrap gap-2 border-t px-6 py-4">
           {data.periodComparisons.map((comparison) => <Badge key={`${comparison.baseCycleName}-${comparison.targetCycleName}`} variant="outline" className="max-w-full min-w-0 whitespace-normal [overflow-wrap:anywhere]">
             {comparison.baseCycleName} → {comparison.targetCycleName}: {comparison.progressDelta === null ? "n/a" : comparison.progressDelta}%
           </Badge>)}
-        </div>
-      </CardContent></Card>
+        </div>}
+      </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.totalGoals} goals</p>

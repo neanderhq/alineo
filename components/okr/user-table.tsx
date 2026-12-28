@@ -42,8 +42,8 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
   }
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground">
-      <div className="flex flex-wrap items-center gap-3 p-4">
+    <div data-panel="" className="min-w-0 overflow-hidden text-card-foreground">
+      <div className="flex flex-wrap items-center gap-3 px-6 py-4">
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search users by name, email or ID" placeholder="Search users" className="pl-9" value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} />
@@ -52,7 +52,7 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
         <Button variant="outline" disabled={!filtered.length} aria-label={loading ? undefined : selected.length ? `Export selected, ${selected.length}` : `Export filtered, ${filtered.length}`} onClick={() => downloadCsv(selected.length ? "selected-users.csv" : "filtered-users.csv", usersCsv(selected.length ? selected : filtered))}><Download /><span className="inline-flex items-center">{selected.length ? "Export selected" : "Export filtered"}{!loading && <CountBadge value={selected.length || filtered.length} />}</span></Button>
       </div>
       <div id="user-filters" data-disclosure={filtersOpen ? "open" : "closed"} inert={!filtersOpen}><div>
-        <div className="grid gap-4 border-y bg-background p-5 sm:grid-cols-3 sm:p-6">
+        <div className="grid gap-4 border-y p-6 sm:grid-cols-3">
           {([
             ["role", "Role", [["all", "All roles"], ["admin", "Admin"], ["manager", "Manager"], ["member", "Member"]]],
             ["status", "Status", [["all", "All statuses"], ["active", "Active"], ["inactive", "Inactive"]]],
@@ -68,29 +68,29 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
         </div>
       </div></div>
       {loading ? <div className="border-t p-4"><RowsLoading label="Loading users" /></div> : <div data-content-enter={waited ? "" : undefined}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-sm text-muted-foreground" role="status">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-6 py-2.5 text-sm text-muted-foreground" role="status">
         <span>{`${filtered.length} ${filtered.length === 1 ? "user" : "users"} · ${selected.length} selected`}</span>
         {selection.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelection([])}>Clear selection</Button>}
         <span className="text-xs">Export includes {selected.length ? "selected users only" : "all filtered users"}. Changing filters clears selection.</span>
       </div>
       <Table>
         <TableHeader><TableRow>
-          <TableHead className="w-14 pl-6 [&:has([role=checkbox])]:pr-4"><Checkbox aria-label="Select all filtered users" disabled={!filtered.length} checked={selected.length > 0 && selected.length === filtered.length ? true : selected.length ? "indeterminate" : false} onCheckedChange={(checked) => setSelection(checked === true ? filtered.map((member) => member.id) : [])} /></TableHead>
+          <TableHead className="w-14"><Checkbox aria-label="Select all filtered users" disabled={!filtered.length} checked={selected.length > 0 && selected.length === filtered.length ? true : selected.length ? "indeterminate" : false} onCheckedChange={(checked) => setSelection(checked === true ? filtered.map((member) => member.id) : [])} /></TableHead>
           {([["firstName", "Name"], ["role", "Role"], ["status", "Status"]] as const).map(([key, label]) => (
             <TableHead key={key} aria-sort={sort === key ? descending ? "descending" : "ascending" : "none"}>
-              <Button variant="ghost" className="-ml-3 justify-between gap-6" onClick={() => { setSort(key); setDescending(sort === key ? !descending : false); }}>{label}{sort === key ? descending ? <ArrowDown /> : <ArrowUp /> : <ArrowUpDown className="text-muted-foreground" />}</Button>
+              <Button variant="ghost" className="-ml-3 justify-between gap-6 text-xs" onClick={() => { setSort(key); setDescending(sort === key ? !descending : false); }}>{label}{sort === key ? descending ? <ArrowDown /> : <ArrowUp /> : <ArrowUpDown className="text-muted-foreground" />}</Button>
             </TableHead>
           ))}
-          {isAdmin && <TableHead className="text-right pr-6"><span className="sr-only">Actions</span></TableHead>}
+          {isAdmin && <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>}
         </TableRow></TableHeader>
         <TableBody>
           {filtered.map((member) => (
             <TableRow key={member.id} data-state={selection.includes(member.id) ? "selected" : undefined}>
-              <TableCell className="pl-6"><Checkbox aria-label={`Select ${member.email}`} checked={selection.includes(member.id)} onCheckedChange={(checked) => setSelection((current) => checked === true ? [...current, member.id] : current.filter((id) => id !== member.id))} /></TableCell>
-              <TableCell><div className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(member.name || member.email)}>{initials(member.name || member.email)}</span><span className="min-w-0"><span className="block truncate font-medium">{member.name || splitName(member.name).firstName || member.email}{member.userId === currentUserId && <span className="font-normal text-muted-foreground"> (you)</span>}</span><span className="block max-w-64 truncate text-xs text-muted-foreground" title={member.userId}>{member.email}</span></span></div></TableCell>
+              <TableCell><Checkbox aria-label={`Select ${member.email}`} checked={selection.includes(member.id)} onCheckedChange={(checked) => setSelection((current) => checked === true ? [...current, member.id] : current.filter((id) => id !== member.id))} /></TableCell>
+              <TableCell><div className="flex min-w-0 items-center gap-3"><span data-ui="avatar" aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(member.name || member.email)}>{initials(member.name || member.email)}</span><span className="min-w-0"><span className="block truncate font-medium">{member.name || splitName(member.name).firstName || member.email}{member.userId === currentUserId && <span className="font-normal text-muted-foreground"> (you)</span>}</span><span className="block max-w-64 truncate text-xs text-muted-foreground" title={member.userId}>{member.email}</span></span></div></TableCell>
               <TableCell className="capitalize">{member.role}</TableCell>
               <TableCell><Badge variant={member.isActive ? "success" : "outline"}>{member.isActive ? "Active" : "Inactive"}</Badge></TableCell>
-              {isAdmin && <TableCell className="pr-6 text-right">
+              {isAdmin && <TableCell className="text-right">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" disabled={busy} aria-label={`More actions for ${member.email}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                   <DropdownMenuContent align="end">

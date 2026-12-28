@@ -52,10 +52,12 @@ import { formatDate } from "@/lib/dates";
 import { levelIcons, levelLabels, progressTone, statusLabels } from "@/components/okr/goal-utils";
 import { KeyResultDialog } from "@/components/okr/key-result-dialog";
 import { KeyResultHistoryDialog } from "@/components/okr/key-result-history-dialog";
-import { KeepWhileClosing, PanelEnter, SlideMark, useLast } from "@/components/motion/motion";
-import { OPEN_GOAL_EVENT } from "@/components/okr/notification-bell";
+import { KeepWhileClosing, useLast } from "@/components/motion/closing";
+import { PanelEnter, SlideMark } from "@/components/motion/motion";
+import { OPEN_GOAL_EVENT } from "@/components/okr/notifications";
 import { Progress } from "@/components/okr/progress";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { PageHeading } from "@/components/shell/app-shell";
 import type { CheckInEntry, GoalStatus, KeyResult, Objective } from "@/app/types";
 import { cn } from "@/lib/utils";
 
@@ -344,8 +346,8 @@ export default function GoalsPage() {
     return (
       <TableRow key={`kr-${keyResult.id}`} data-content-enter={justExpanded === objective.id ? "" : undefined} className="bg-muted/20">
         <TableCell className="whitespace-normal">
-          <div className={cn("flex items-start gap-2", rowIndent)} style={{ "--row-indent": `${depth * 1.5 + 1.75}rem` } as CSSProperties}>
-            <Target aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div className={cn("flex items-center gap-1 md:gap-2", rowIndent)} style={{ "--row-indent": `${depth * 1.5 + 3.5}rem` } as CSSProperties}>
+            <span data-row-icon="" aria-hidden="true"><Target /></span>
             <div className="min-w-0">
               <p className="text-sm [overflow-wrap:anywhere]">{keyResult.title}</p>
               <p className="text-xs text-muted-foreground tabular-nums">
@@ -355,11 +357,11 @@ export default function GoalsPage() {
           </div>
         </TableCell>
         <TableCell className="hidden md:table-cell">{keyResult.owner ? <PersonCell name={keyResult.owner.name} detail={keyResult.owner.jobTitle} /> : <span className="text-muted-foreground">—</span>}</TableCell>
-        <TableCell><ProgressCell value={progress} label={`${keyResult.title} progress`} /></TableCell>
+        <TableCell className="max-md:px-2!"><ProgressCell value={progress} label={`${keyResult.title} progress`} /></TableCell>
         <TableCell className="hidden md:table-cell"><span className="text-xs text-muted-foreground">Key result</span></TableCell>
         <TableCell className="hidden tabular-nums md:table-cell">{formatDate(keyResult.dueDate)}</TableCell>
         <TableCell className="hidden tabular-nums md:table-cell">{formatDate(keyResult.updatedAt)}</TableCell>
-        <TableCell className="text-right">
+        <TableCell className="text-right max-md:pl-0!">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button id={`key-result-actions-${keyResult.id}`} variant="ghost" size="icon-sm" aria-label={`Actions for key result ${keyResult.title}`}><MoreHorizontal /></Button>
@@ -402,12 +404,12 @@ export default function GoalsPage() {
       <Fragment key={objective.id}>
         <TableRow data-content-enter={depth > 0 && justExpanded === objective.parentObjectiveId ? "" : undefined}>
           <TableCell className="whitespace-normal">
-            <div className={cn("flex items-start gap-2", rowIndent)} style={{ "--row-indent": `${depth * 1.5}rem` } as CSSProperties}>
+            <div className={cn("flex items-center gap-1 md:gap-2", rowIndent)} style={{ "--row-indent": `${depth * 1.5}rem` } as CSSProperties}>
               {expandable ? (
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="mt-0.5"
+                  className="max-md:-ml-3"
                   aria-expanded={isExpanded}
                   aria-label={`${isExpanded ? "Hide" : "Show"} key results${view === "tree" ? " and aligned goals" : ""} for ${objective.title}`}
                   onClick={() => toggleExpanded(objective.id)}
@@ -417,7 +419,7 @@ export default function GoalsPage() {
               ) : (
                 <span className="size-6 shrink-0" aria-hidden="true" />
               )}
-              <LevelIcon aria-hidden="true" className="mt-1 size-4 shrink-0 text-brand-teal" />
+              <span data-row-icon="" aria-hidden="true"><LevelIcon /></span>
               <div className="min-w-0">
                 <button
                   type="button"
@@ -442,7 +444,7 @@ export default function GoalsPage() {
           <TableCell className="hidden md:table-cell">
             {objective.owner ? <PersonCell name={objective.owner.name} detail={objective.owner.jobTitle} /> : <span className="text-muted-foreground">Unassigned</span>}
           </TableCell>
-          <TableCell><ProgressCell value={progress} label={`${objective.title} progress`} /></TableCell>
+          <TableCell className="max-md:px-2!"><ProgressCell value={progress} label={`${objective.title} progress`} /></TableCell>
           <TableCell className="hidden md:table-cell">
             <div className="flex flex-wrap gap-1">
               <Badge variant={goalTone(objective.status)}>{statusLabels[objective.status]}</Badge>
@@ -452,7 +454,7 @@ export default function GoalsPage() {
           </TableCell>
           <TableCell className="hidden tabular-nums md:table-cell">{formatDate(objective.dueDate)}</TableCell>
           <TableCell className="hidden tabular-nums md:table-cell">{formatDate(objective.updatedAt)}</TableCell>
-          <TableCell className="text-right">{goalActions(objective)}</TableCell>
+          <TableCell className="text-right max-md:pl-0!">{goalActions(objective)}</TableCell>
         </TableRow>
         {isExpanded && objective.keyResults.map((keyResult) => renderKeyResultRow(objective, keyResult, depth))}
         {isExpanded && children.map((child) => renderGoalRows(child, depth + 1, nextSeen))}
@@ -467,11 +469,7 @@ export default function GoalsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl">Goals</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Goals and key results for the selected cycle, aligned from company down to individuals.</p>
-        </div>
+      <PageHeading title="Goals" description="Goals and key results for the selected cycle, aligned from company down to individuals.">
         <div className="flex shrink-0 flex-wrap items-center gap-2" role="group" aria-label="Goal actions and view">
           <Button asChild variant="outline"><Link href="/dashboard/check-in-batch">Batch check-ins</Link></Button>
           <div data-slide-track="" className="flex gap-2">
@@ -484,7 +482,7 @@ export default function GoalsPage() {
           </Button>
           </div>
         </div>
-      </header>
+      </PageHeading>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as GoalTab)}>
           <TabsList variant="line" aria-label="Goal views">
@@ -583,24 +581,24 @@ export default function GoalsPage() {
           </p>
         )}
 
-        <div className="rounded-xl border bg-card">
+        <div data-panel="" className="[--avatar-size:28px]">
           <Table className="md:min-w-[60rem]">
             <TableHeader>
               <TableRow>
-                <TableHead className="md:w-[34%]">Goal</TableHead>
+                <TableHead className="w-full md:w-[34%]">Goal</TableHead>
                 <TableHead className="hidden md:table-cell">Owner</TableHead>
-                <TableHead>Progress</TableHead>
+                <TableHead className="max-md:px-2!">Progress</TableHead>
                 <TableHead className="hidden md:table-cell">Status</TableHead>
                 <TableHead className="hidden md:table-cell">Due date</TableHead>
                 <TableHead className="hidden md:table-cell">Updated</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="text-right max-md:pl-0!"><span className="max-md:sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {pageRows.map((objective) => renderGoalRows(objective, 0, new Set()))}
               {!pageRows.length && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={7} className="h-28 text-center text-sm text-muted-foreground">
                     {!selectedCycle ? "No cycle yet." : cycleObjectives.length || archivedObjectives.length ? "No goals match this view and filters." : "No goals in this cycle yet."}
                   </TableCell>
                 </TableRow>

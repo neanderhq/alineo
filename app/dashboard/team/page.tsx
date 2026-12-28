@@ -3,6 +3,7 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PeopleSection } from "@/components/okr/people-section";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { PageHeading } from "@/components/shell/app-shell";
 
 export default function TeamPage() {
   const { workspace, canManage } = useWorkspace();
@@ -12,10 +13,7 @@ export default function TeamPage() {
   if (!canManage) {
     return (
       <div className="space-y-6">
-        <header>
-          <h1 className="text-2xl">Team</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Manage your workspace’s people and access.</p>
-        </header>
+        <PageHeading title="Team" description="Manage your workspace’s people and access." />
         <Alert variant="destructive">
           <AlertTitle>Access restricted</AlertTitle>
           <AlertDescription>

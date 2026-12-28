@@ -4,11 +4,11 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Target, Users } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CycleBanner } from "@/components/okr/cycle-banner";
 import { DashboardOverview } from "@/components/okr/dashboard-overview";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { PageHeading, PanelHeading } from "@/components/shell/app-shell";
 
 export default function DashboardHomePage() {
   const router = useRouter();
@@ -28,38 +28,28 @@ export default function DashboardHomePage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl">Home</h1>
-          <p className="mt-1 truncate text-sm text-muted-foreground">{workspace.company.name} · Neander Goals & OKRs workspace</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild>
-            <Link href="/dashboard/goals">
-              <Target aria-hidden="true" /> View goals
+      <PageHeading title="Home" description={`${workspace.company.name} · Neander Goals & OKRs workspace`}>
+        <Button asChild>
+          <Link href="/dashboard/goals">
+            <Target aria-hidden="true" /> View goals
+          </Link>
+        </Button>
+        {canManage && (
+          <Button variant="outline" asChild>
+            <Link href="/dashboard/team">
+              <Users aria-hidden="true" /> Manage team
             </Link>
           </Button>
-          {canManage && (
-            <Button variant="outline" asChild>
-              <Link href="/dashboard/team">
-                <Users aria-hidden="true" /> Manage team
-              </Link>
-            </Button>
-          )}
-        </div>
-      </header>
+        )}
+      </PageHeading>
 
       {selectedCycle && !selectedCycle.objectives.length && (
-        <Card className="shadow-none">
-          <CardHeader>
-            <CardTitle>Start with your first goal</CardTitle>
-            <CardDescription>{selectedCycle.name} is selected. Add an objective, a measurable key result and a progress check-in.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
+        <div data-panel="">
+          <PanelHeading title="Start with your first goal" description={`${selectedCycle.name} is selected. Add an objective, a measurable key result and a progress check-in.`}>
             <Button asChild><Link href="/dashboard/goals">Open goals</Link></Button>
             {workspace.company.role === "admin" && <Button variant="outline" asChild><Link href="/dashboard/team?tab=invitations&new=1">Invite a contributor</Link></Button>}
-          </CardContent>
-        </Card>
+          </PanelHeading>
+        </div>
       )}
       <CycleBanner />
 
@@ -73,16 +63,14 @@ export default function DashboardHomePage() {
         />
       </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-6">
-        <div>
-          <h3 className="text-base font-semibold">Ready to update your progress?</h3>
-          <p className="text-sm text-muted-foreground">Check in on key results, align with company priorities, and review reflections.</p>
-        </div>
-        <Button variant="secondary" asChild>
-          <Link href="/dashboard/goals" className="inline-flex items-center gap-1.5">
-            Go to Goals <ArrowRight className="size-4" />
-          </Link>
-        </Button>
+      <div data-panel="">
+        <PanelHeading title="Ready to update your progress?" description="Check in on key results, align with company priorities, and review reflections.">
+          <Button variant="secondary" asChild>
+            <Link href="/dashboard/goals">
+              Go to Goals <ArrowRight aria-hidden="true" />
+            </Link>
+          </Button>
+        </PanelHeading>
       </div>
     </div>
   );

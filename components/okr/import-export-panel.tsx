@@ -59,42 +59,44 @@ export function ImportExportPanel({ cycleId }: { cycleId?: string }) {
 
   const query = cycleId ? `?cycleId=${encodeURIComponent(cycleId)}` : "";
   return (
-    <div className="rounded-xl border bg-card">
-      <button type="button" aria-expanded={open} aria-controls="goal-csv" onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-2 rounded-xl px-4 py-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+    <div data-panel="">
+      <button type="button" aria-expanded={open} aria-controls="goal-csv" onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-2 rounded-xl px-6 py-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
         {isAdmin ? "Import and export CSV" : "Export CSV"}
         <ChevronDown aria-hidden="true" data-disclosure-icon="" className={open ? "size-4 rotate-180" : "size-4"} />
       </button>
       <div id="goal-csv" data-disclosure={open ? "open" : "closed"} inert={!open}><div>
-      <div className="space-y-3 border-t p-4">
+      <div className="space-y-3 border-t p-6">
         {isAdmin && (
-          <>
-            <Field>
-              <FieldLabel htmlFor="goal-import-csv">OKR CSV</FieldLabel>
-              <Textarea id="goal-import-csv" value={csv} disabled={busy} rows={6} onChange={(event) => {
-                setCsv(event.target.value);
-                setPreviewedCsv(null);
-                setMessage("");
-                setErrors([]);
-              }} />
-            </Field>
-            <div className="flex flex-wrap gap-2">
+          <Field>
+            <FieldLabel htmlFor="goal-import-csv">OKR CSV</FieldLabel>
+            <Textarea id="goal-import-csv" value={csv} disabled={busy} rows={6} onChange={(event) => {
+              setCsv(event.target.value);
+              setPreviewedCsv(null);
+              setMessage("");
+              setErrors([]);
+            }} />
+          </Field>
+        )}
+        <div data-action-row="">
+          {isAdmin && (
+            <div>
               <Button variant="outline" disabled={busy || !csv.trim()} onClick={() => void submit(true)}>Preview import</Button>
               <Button disabled={busy || previewedCsv !== csv} onClick={() => void submit(false)}>Import goals</Button>
             </div>
-            <p role="status" className="text-sm empty:hidden">{importing ? "Importing… A large file can take several minutes, so keep this page open." : message}</p>
-            {!!errors?.length && (
-              <ul className="space-y-1 text-sm">
-                {errors.map((error, index) => (
-                  <li key={`${error.row}-${index}`}><strong>Row {error.row}:</strong> {error.reason}</li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline"><a download href={`/api/exports/okrs${query}`}>Export OKRs</a></Button>
-          <Button asChild variant="outline"><a download href={`/api/exports/check-ins${query}`}>Export check-ins</a></Button>
+          )}
+          <div>
+            <Button asChild variant="outline"><a download href={`/api/exports/okrs${query}`}>Export OKRs</a></Button>
+            <Button asChild variant="outline"><a download href={`/api/exports/check-ins${query}`}>Export check-ins</a></Button>
+          </div>
         </div>
+        {isAdmin && <p role="status" className="text-sm empty:hidden">{importing ? "Importing… A large file can take several minutes, so keep this page open." : message}</p>}
+        {!!errors?.length && (
+          <ul className="space-y-1 text-sm">
+            {errors.map((error, index) => (
+              <li key={`${error.row}-${index}`}><strong>Row {error.row}:</strong> {error.reason}</li>
+            ))}
+          </ul>
+        )}
       </div>
       </div></div>
     </div>

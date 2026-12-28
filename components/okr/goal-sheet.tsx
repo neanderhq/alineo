@@ -677,7 +677,7 @@ export function GoalSheet({
 export function PersonCell({ name, detail, email }: { name: string; detail?: string; email?: string }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={avatarColor(name)}>
+      <span data-ui="avatar" aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={avatarColor(name)}>
         {initials(name)}
       </span>
       <span className="min-w-0">

@@ -7,7 +7,7 @@ import { cycleTone } from "@/lib/status";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -16,12 +16,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { KeepWhileClosing } from "@/components/motion/motion";
+import { KeepWhileClosing } from "@/components/motion/closing";
 import { CarryForwardDialog } from "@/components/okr/carry-forward-dialog";
 import { CycleBanner } from "@/components/okr/cycle-banner";
 import { FormDialog } from "@/components/okr/form-dialog";
 import { useMounted } from "@/components/okr/use-mounted";
 import { useWorkspace } from "@/components/okr/workspace-context";
+import { PageHeading, PanelHeading } from "@/components/shell/app-shell";
 import { LONG_LIMIT_MS } from "@/lib/api-request";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
@@ -207,69 +208,57 @@ export default function CyclesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl">Cycles</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Create cycles, open them for goals and check-ins, and close them with a reflection.</p>
-        </div>
+      <PageHeading title="Cycles" description="Create cycles, open them for goals and check-ins, and close them with a reflection.">
         {canManage
           ? <Button disabled={busy} onClick={() => openForm("new")}><Plus aria-hidden="true" /> New cycle</Button>
           : <p className="text-sm text-muted-foreground">Managers and admins can create cycles.</p>}
-      </header>
+      </PageHeading>
 
       <CycleBanner />
 
       <div className="grid gap-6">
-        <Card className="shadow-none">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+        <Card>
+          <PanelHeading
+            title={<span className="flex flex-wrap items-center gap-2">
               {selectedCycle?.name ?? "Selected cycle"}
               {selectedCycle && <Badge variant={cycleTone(selectedCycle.status)} className="capitalize">{selectedCycle.status}</Badge>}
-            </CardTitle>
-            <CardDescription>
-              {selectedCycle?.status === "draft" ? "Open this cycle so people can add goals and check in."
+            </span>}
+            description={selectedCycle?.status === "draft" ? "Open this cycle so people can add goals and check in."
                 : selectedCycle?.status === "open" ? "Write a final reflection, then close the cycle when the period ends."
                 : selectedCycle?.status === "closed" ? "This cycle is closed. Only an admin can reopen it."
                 : "Choose a cycle above to manage it."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {selectedCycle?.status === "draft" && canManage && <Button variant="outline" disabled={busy} onClick={openCycle}>Open cycle</Button>}
+          />
+          <CardContent className="space-y-4 pb-6">
             {selectedCycle?.status === "open" && (
-              <>
-                <div className="space-y-1">
-                  <h3 className="text-sm font-medium">Final reflection</h3>
-                  <p className={cn("max-w-3xl whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", !savedReflection && "text-muted-foreground")}>{savedReflection || "Not written yet."}</p>
-                  {unsavedDrafts.some((cycle) => cycle.id === selectedCycle.id) && form === null && <p className="text-sm text-muted-foreground" role="status">Your draft is kept here but not saved yet.</p>}
-                </div>
-                {canManage && (
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" disabled={busy} onClick={() => openForm("reflection")}>{savedReflection ? "Edit reflection" : "Write reflection"}</Button>
-                    <Button variant="outline" disabled={busy} onClick={() => openForm("close")}>Close cycle</Button>
-                  </div>
-                )}
-              </>
+              <div className="space-y-1">
+                <h3 className="text-sm font-medium">Final reflection</h3>
+                <p className={cn("max-w-3xl whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", !savedReflection && "text-muted-foreground")}>{savedReflection || "Not written yet."}</p>
+                {unsavedDrafts.some((cycle) => cycle.id === selectedCycle.id) && form === null && <p className="text-sm text-muted-foreground" role="status">Your draft is kept here but not saved yet.</p>}
+              </div>
             )}
-            {selectedCycle?.status === "closed" && (isAdmin
-              ? <Button variant="outline" disabled={busy} onClick={() => openForm("reopen")}>Reopen cycle</Button>
-              : <p className="text-sm text-muted-foreground">Ask an admin if this cycle needs to be reopened.</p>)}
-            <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-              <span className="w-full text-sm font-medium">Archive and backup</span>
-              <Button variant="outline" size="sm" disabled={busy || !canManage || !selectedCycle} onClick={archiveCycle}>Archive cycle</Button>
-              {workspace.cycles.some((cycle) => cycle.archivedAt) && (
-                <Button variant="outline" size="sm" disabled={busy || !isAdmin} onClick={() => { setFeedback(null); setRestoreCycleId(selectedCycle?.id ?? null); }}>Restore archived cycle</Button>
-              )}
-              {isAdmin && <Button asChild variant="outline" size="sm"><a href="/api/exports/backup">Download backup</a></Button>}
+            {selectedCycle?.status === "closed" && !isAdmin && <p className="text-sm text-muted-foreground">Ask an admin if this cycle needs to be reopened.</p>}
+            <div data-action-row="">
+              <div>
+                {selectedCycle?.status === "draft" && canManage && <Button variant="outline" disabled={busy} onClick={openCycle}>Open cycle</Button>}
+                {selectedCycle?.status === "open" && canManage && <>
+                  <Button variant="outline" disabled={busy} onClick={() => openForm("reflection")}>{savedReflection ? "Edit reflection" : "Write reflection"}</Button>
+                  <Button variant="outline" disabled={busy} onClick={() => openForm("close")}>Close cycle</Button>
+                </>}
+                {selectedCycle?.status === "closed" && isAdmin && <Button variant="outline" disabled={busy} onClick={() => openForm("reopen")}>Reopen cycle</Button>}
+              </div>
+              <div role="group" aria-label="Archive and backup">
+                <Button variant="outline" disabled={busy || !canManage || !selectedCycle} onClick={archiveCycle}>Archive cycle</Button>
+                {workspace.cycles.some((cycle) => cycle.archivedAt) && (
+                  <Button variant="outline" disabled={busy || !isAdmin} onClick={() => { setFeedback(null); setRestoreCycleId(selectedCycle?.id ?? null); }}>Restore archived cycle</Button>
+                )}
+                {isAdmin && <Button asChild variant="outline"><a href="/api/exports/backup">Download backup</a></Button>}
+              </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="shadow-none">
-          <CardHeader>
-            <CardTitle>Carry forward</CardTitle>
-            <CardDescription>Copy unfinished goals and their key results from one cycle into a draft or open cycle.</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <Card>
+          <PanelHeading title="Carry forward" description="Copy unfinished goals and their key results from one cycle into a draft or open cycle.">
             <Button
               variant="outline"
               disabled={busy || !canManage || workspace.cycles.length < 2}
@@ -278,28 +267,21 @@ export default function CyclesPage() {
             >
               <CopyPlus aria-hidden="true" /> Carry forward goals
             </Button>
-          </CardContent>
+          </PanelHeading>
         </Card>
 
         {isAdmin && (
-          <Card className="shadow-none">
-            <CardHeader>
-              <CardTitle>Reminders</CardTitle>
-              <CardDescription>
-                Reminds owners in open cycles about key results without a recent check-in, goals due within 7 days and overdue work.
-                Each reminder is sent once per period, so running this again never creates duplicates.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-wrap items-center gap-3">
+          <Card>
+            <PanelHeading title="Reminders" description="Reminds owners in open cycles about key results without a recent check-in, goals due within 7 days and overdue work. Each reminder is sent once per period, so running this again never creates duplicates.">
               <Button variant="outline" disabled={busy} onClick={runReminders}>
                 <BellRing aria-hidden="true" /> Run reminders now
               </Button>
-              {lastSweep && (
-                <p className="text-sm text-muted-foreground" role="status">
-                  Last run: {lastSweep.created} created · {lastSweep.resolved} cleared · {lastSweep.evaluated} goals and key results checked
-                </p>
-              )}
-            </CardContent>
+            </PanelHeading>
+            {lastSweep && (
+              <p className="border-t px-6 py-3 text-sm text-muted-foreground" role="status">
+                Last run: {lastSweep.created} created · {lastSweep.resolved} cleared · {lastSweep.evaluated} goals and key results checked
+              </p>
+            )}
           </Card>
         )}
       </div>

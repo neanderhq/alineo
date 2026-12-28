@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ComponentProps } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, CheckCheck, MailWarning, RotateCw } from "lucide-react";
+import { CheckCheck, MailWarning, RotateCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -14,6 +14,8 @@ import type { AppNotification } from "@/app/types";
 import { formatDate } from "@/lib/dates";
 
 const POLL_MS = 60_000;
+/** The sidebar entry that opens the list instead of a page. */
+export const NOTIFICATIONS = "#notifications";
 /** Fired when a notification links to a goal while the Goals page is already open. */
 export const OPEN_GOAL_EVENT = "okr:open-goal";
 
@@ -26,13 +28,8 @@ function timeAgo(value: string) {
   return formatDate(value);
 }
 
-export function NotificationBell({ expanded, itemClass, onNavigate }: {
-  expanded: boolean;
-  itemClass: string;
-  onNavigate?: () => void;
-}) {
-  const pathname = usePathname();
-  const [open, setOpen] = useState(false);
+/** One list for the sidebar and the phone menu, so both show the same count. */
+export function useNotifications() {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unread, setUnread] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -53,10 +50,6 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
     const timer = window.setInterval(() => void load(), POLL_MS);
     return () => window.clearInterval(timer);
   }, [load]);
-
-  useEffect(() => {
-    if (open) void load();
-  }, [open, load]);
 
   async function markRead(id: string) {
     setItems((current) => current.map((item) => (item.id === id && !item.readAt ? { ...item, readAt: new Date().toISOString() } : item)));
@@ -83,10 +76,33 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
     }
   }
 
-  function openLink(event: React.MouseEvent, item: AppNotification) {
+  return { items, unread, loaded, retrying, error, load, markRead, markAllRead, retry };
+}
+
+const NotificationsContext = createContext<ReturnType<typeof useNotifications> | null>(null);
+export const NotificationsProvider = NotificationsContext.Provider;
+
+/** The shell's own row, as a button. `onClick` is what the shell does when a destination is followed. */
+export function NotificationsButton({ onClick, ...props }: ComponentProps<"button">) {
+  const { items, unread, loaded, retrying, error, load, markRead, markAllRead, retry } = useContext(NotificationsContext)!;
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  // The phone menu leaves no room beside itself, so the list opens above the row.
+  const [side, setSide] = useState<"right" | "top">("right");
+
+  function changeOpen(next: boolean) {
+    if (next) setSide(window.matchMedia("(max-width: 900px)").matches ? "top" : "right");
+    setOpen(next);
+  }
+
+  useEffect(() => {
+    if (open) void load();
+  }, [open, load]);
+
+  function openLink(event: React.MouseEvent<HTMLElement>, item: AppNotification) {
     if (!item.readAt) void markRead(item.id);
     setOpen(false);
-    onNavigate?.();
+    onClick?.(event as React.MouseEvent<HTMLButtonElement>);
     const goalId = item.linkPath ? new URL(item.linkPath, window.location.origin).searchParams.get("goal") : null;
     if (goalId && pathname === "/dashboard/goals") {
       event.preventDefault();
@@ -95,19 +111,10 @@ export function NotificationBell({ expanded, itemClass, onNavigate }: {
     }
   }
 
-  const label = unread ? `Notifications, ${unread} unread` : "Notifications";
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button type="button" aria-label={label} title={expanded ? undefined : label} data-ui="destination" className={cn(itemClass, "relative")}>
-          <Bell aria-hidden="true" />
-          {expanded && <span data-nav-label="">Notifications</span>}
-          {unread > 0 && (expanded
-            ? <span data-notice="" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>
-            : <span aria-hidden="true" className="absolute right-1 top-1.5 size-2 rounded-full bg-destructive ring-2 ring-sidebar" />)}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent side="right" align="end" sideOffset={12} className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger {...props} type="button" />
+      <PopoverContent side={side} align={side === "top" ? "start" : "end"} sideOffset={12} collisionPadding={16} className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
         <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
           <div>
             <p className="text-sm font-semibold">Notifications</p>

@@ -170,7 +170,7 @@ export function GoalComments({ objectiveId, cycleClosed: cycleClosedProp, closed
         <ul className="space-y-3">
           {comments.map((comment) => (
             <li key={comment.id} className="flex gap-3">
-              <span className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(comment.authorName)} aria-hidden="true">{initials(comment.authorName)}</span>
+              <span data-ui="avatar" className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(comment.authorName)} aria-hidden="true">{initials(comment.authorName)}</span>
               <div className="min-w-0 flex-1 rounded-lg border bg-muted/20 px-3 py-2">
                 <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">{comment.authorName}</span> · {formatDateTime(comment.createdAt)}</p>
                 <CommentBody body={comment.body} names={names} />

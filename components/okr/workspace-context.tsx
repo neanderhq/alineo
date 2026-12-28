@@ -26,6 +26,7 @@ interface WorkspaceContextType {
   send: (url: string, method: string, body?: unknown, successMessage?: string, slow?: { limit: number; unconfirmed: string }) => Promise<any>;
   exportCycle: () => void;
   logout: () => void;
+  signingOut: boolean;
   canManage: boolean;
   isAdmin: boolean;
 }
@@ -44,6 +45,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pageData] = useState(() => new Map<string, unknown>());
   const [selectedCycleId, setSelectedCycleId] = useState("");
@@ -128,9 +130,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   async function logout() {
     setBusy(true);
+    setSigningOut(true);
     setFeedback(null);
     const { ok } = await requestJson("/api/auth/sign-out", "POST", {});
     setBusy(false);
+    setSigningOut(false);
     if (!ok) {
       setFeedback({ tone: "error", message: "Signing out failed - please try again" });
       return;
@@ -162,6 +166,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         send,
         exportCycle,
         logout: () => askBefore(() => void logout()),
+        signingOut,
         canManage,
         isAdmin,
       }}
