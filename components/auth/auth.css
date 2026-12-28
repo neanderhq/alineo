@@ -98,6 +98,8 @@
   border-radius: 10px; box-shadow: none; outline: none; text-align: start;
 }
 [data-auth-page] [data-auth-card] [data-auth-message="error"] { color: #991b1b; background: #fef2f2; }
+.dark [data-auth-page] [data-auth-card] [data-action="secondary"] { background: #2e2e2e; border-color: #454545; }
+@media (hover: hover) { .dark [data-auth-page] [data-auth-card] [data-action="secondary"]:hover:not(:disabled) { background: #3a3a3a; } }
 .dark [data-auth-page] [data-auth-card] [data-auth-message="error"] { color: #fecaca; background: #2a1212; }
 
 /* Other ways in: one style, stacked below a divider. Omit when there are none. */

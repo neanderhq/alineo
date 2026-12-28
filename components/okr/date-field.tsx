@@ -71,7 +71,7 @@ export function DateField({ id, value, onChange, label, min, max, required, disa
   return (
     <Popover open={open} onOpenChange={(next) => { if (next) setCurrent(within(value || today)); setOpen(next); }}>
       <PopoverTrigger asChild>
-        <Button ref={ref} id={id} type="button" variant="outline" disabled={disabled} aria-label={`${label}: ${display}`} className={cn("w-full justify-between px-3 font-normal tabular-nums", !value && "text-muted-foreground")}>
+        <Button ref={ref} id={id} type="button" variant="outline" data-variant={undefined} data-action={undefined} disabled={disabled} aria-label={`${label}: ${display}`} className={cn("w-full justify-between border bg-card px-3 font-normal tabular-nums hover:bg-secondary active:bg-accent", !value && "text-muted-foreground")}>
           {display}
           <CalendarDays aria-hidden="true" className="text-muted-foreground" />
         </Button>
