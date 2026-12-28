@@ -259,8 +259,11 @@ async function liveResult(actor, cycleId, id) {
 }
 
 async function select(page, label, name) {
-  await page.getByRole('combobox', { name: label, exact: true }).press('Enter');
+  const field = page.getByRole('combobox', { name: label, exact: true });
+  await field.press('Enter');
   await page.getByRole('option', { name, exact: true }).press('Enter');
+  // The closing list hands focus back to its field. A key pressed before that would open it again.
+  await field.and(page.locator(':focus')).waitFor();
 }
 
 async function waitFocused(locator, page, message) {

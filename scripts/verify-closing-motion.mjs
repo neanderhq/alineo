@@ -14,7 +14,7 @@ export async function verifyClosingMotion({ page, origin }) {
   await devtools.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
   const button = name => page.getByRole('button', { name, exact: typeof name === 'string' });
   const overlays = [
-    { name: 'Menu', path: '/goals', open: () => button(/^Account menu for/).click(), shown: '[data-motion="popup"]', leaves: ['ui-pop-out'] },
+    { name: 'Menu', path: '/goals', open: () => button(/^User menu for/).click(), shown: '[data-motion="popup"]', leaves: ['ui-pop-out'] },
     { name: 'Dialog', path: '/cycles', open: () => button('New cycle').click(), shown: '[data-motion="dialog"]', leaves: ['ui-dialog-out', 'ui-fade-out'] },
     { name: 'Drawer', path: '/goals', open: () => button('Create goal').click(), shown: '[data-motion="drawer"]', leaves: ['ui-drawer-out', 'ui-fade-out'] },
     { name: 'Phone menu', path: '/goals', width: 390, open: () => button('Open menu').click(), shown: '[data-side-drawer]', leaves: ['side-out', 'ui-fade-out'] },

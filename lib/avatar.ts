@@ -1,13 +1,13 @@
-/** Soft, readable avatar colours picked from a stable hash of the person's name or id. */
+/** Soft, readable avatar colours for light and dark, picked from a stable hash of the person's name or id. */
 const PALETTE = [
-  { bg: "#e0f2fe", fg: "#075985" },
-  { bg: "#ede9fe", fg: "#5b21b6" },
-  { bg: "#fce7f3", fg: "#9d174d" },
-  { bg: "#dcfce7", fg: "#166534" },
-  { bg: "#fef3c7", fg: "#92400e" },
-  { bg: "#ffe4e6", fg: "#9f1239" },
-  { bg: "#e0e7ff", fg: "#3730a3" },
-  { bg: "#ccfbf1", fg: "#115e59" },
+  { bg: "light-dark(#e0f2fe, #0c3148)", fg: "light-dark(#075985, #bae6fd)" },
+  { bg: "light-dark(#ede9fe, #322659)", fg: "light-dark(#5b21b6, #ddd6fe)" },
+  { bg: "light-dark(#fce7f3, #4a1a33)", fg: "light-dark(#9d174d, #fbcfe8)" },
+  { bg: "light-dark(#dcfce7, #143823)", fg: "light-dark(#166534, #bbf7d0)" },
+  { bg: "light-dark(#fef3c7, #453c1d)", fg: "light-dark(#92400e, #efe3b8)" },
+  { bg: "light-dark(#ffe4e6, #4c1a24)", fg: "light-dark(#9f1239, #fecdd3)" },
+  { bg: "light-dark(#e0e7ff, #272a5c)", fg: "light-dark(#3730a3, #c7d2fe)" },
+  { bg: "light-dark(#ccfbf1, #113b37)", fg: "light-dark(#115e59, #99f6e4)" },
 ];
 
 export function avatarColor(seed: string) {
