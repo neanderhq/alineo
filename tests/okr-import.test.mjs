@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { after, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 
 const origin = 'https://workspace.example.test';
 const maxRequestBytes = 1_000_000;
@@ -43,24 +43,31 @@ export async function recordAudit() { activity.push('audit'); }
 export async function notifyNewOwners() { activity.push('notifications'); return []; }
 export async function deliverNotificationEmails() { activity.push('email'); }
 
-const hooks = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === 'next/server') return nextResolve('next/server.js', context);
-    if (specifier.startsWith('@/server/') || (context.parentURL?.startsWith(serverRoot.href) && specifier.startsWith('./'))) {
-      const name = specifier.split('/').at(-1);
-      if (mocks.has(name)) return { url: import.meta.url, shortCircuit: true };
-      return nextResolve(new URL(`${name}.ts`, serverRoot).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
-const { companyMemberships, objectives, okrCycles, teams } = await import('../server/schema.ts');
-const { OKR_CSV_HEADERS } = await import('../server/okr-import.ts');
-const { POST } = await import('../app/api/imports/okrs/route.ts');
-hooks.deregister();
-
+let companyMemberships, objectives, okrCycles, teams, OKR_CSV_HEADERS, POST;
 const previousOrigin = process.env.ALINEO_APP_URL;
-process.env.ALINEO_APP_URL = origin;
+
+before(async () => {
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === 'next/server') return nextResolve('next/server.js', context);
+      if (specifier.startsWith('@/server/') || (context.parentURL?.startsWith(serverRoot.href) && specifier.startsWith('./'))) {
+        const name = specifier.split('/').at(-1);
+        if (mocks.has(name)) return { url: import.meta.url, shortCircuit: true };
+        return nextResolve(new URL(`${name}.ts`, serverRoot).href, context);
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  try {
+    ({ companyMemberships, objectives, okrCycles, teams } = await import('../server/schema.ts'));
+    ({ OKR_CSV_HEADERS } = await import('../server/okr-import.ts'));
+    ({ POST } = await import('../app/api/imports/okrs/route.ts'));
+  } finally {
+    hooks.deregister();
+  }
+  process.env.ALINEO_APP_URL = origin;
+});
+
 after(() => {
   if (previousOrigin === undefined) delete process.env.ALINEO_APP_URL;
   else process.env.ALINEO_APP_URL = previousOrigin;
