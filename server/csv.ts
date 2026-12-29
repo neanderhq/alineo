@@ -7,6 +7,8 @@ export class CsvParseError extends Error {
   }
 }
 
+export class CsvRecordLimitError extends Error {}
+
 export interface CsvRecord {
   /** 1-based physical line where the record starts (header is line 1). */
   line: number;
@@ -24,7 +26,7 @@ export function csvCell(value: string | number | null) {
  * RFC 4180 parser: comma separated, double-quoted fields may contain commas, CRLF/LF line breaks
  * and escaped quotes (""). Accepts LF or CRLF record separators and an optional trailing newline.
  */
-export function parseCsv(input: string): CsvRecord[] {
+export function parseCsv(input: string, maxRecords = Infinity): CsvRecord[] {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const records: CsvRecord[] = [];
   let fields: string[] = [];
@@ -36,6 +38,7 @@ export function parseCsv(input: string): CsvRecord[] {
   let index = 0;
 
   const endRecord = () => {
+    if (records.length === maxRecords) throw new CsvRecordLimitError("CSV has too many records.");
     fields.push(field);
     records.push({ line: recordLine, fields });
     fields = [];

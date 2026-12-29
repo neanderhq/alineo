@@ -1,12 +1,15 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "./db";
-import { CsvParseError, parseCsv } from "./csv";
+import { CsvParseError, CsvRecordLimitError, isBlankRecord, parseCsv } from "./csv";
 import { companyMemberships, objectives, okrCycles, teams, user } from "./schema";
 
 export const OKR_CSV_HEADERS = [
   "cycle_name", "objective_title", "objective_description", "level", "team_name", "owner_email", "due_date",
   "visibility", "parent_objective_title", "kr_title", "metric_type", "direction", "baseline", "target", "current", "unit",
 ] as const;
+
+const MAX_DATA_RECORDS = 200;
+const MAX_PLANNED_WRITES = 250;
 
 export interface ImportRowError {
   row: number;
@@ -63,11 +66,14 @@ export interface OkrImportResult {
   groups: ObjectiveGroup[];
 }
 
-export async function validateOkrCsv(companyId: string, csv: string): Promise<OkrImportResult> {
+export async function validateOkrCsv(companyId: string, csv: string): Promise<OkrImportResult | { limitError: string }> {
   let records;
   try {
-    records = parseCsv(csv);
+    records = parseCsv(csv, MAX_DATA_RECORDS + 1);
   } catch (error) {
+    if (error instanceof CsvRecordLimitError) {
+      return { limitError: `Import at most ${MAX_DATA_RECORDS} CSV rows at a time, excluding the header.` };
+    }
     const line = error instanceof CsvParseError ? error.line : 1;
     const reason = error instanceof Error ? error.message : "Malformed CSV";
     return { errors: [{ row: line, reason }], plannedObjectives: 0, plannedKeyResults: 0, groups: [] };
@@ -79,6 +85,18 @@ export async function validateOkrCsv(companyId: string, csv: string): Promise<Ok
     if (!header.includes(required)) errors.push({ row: 1, reason: `Missing required column "${required}"` });
   }
   if (errors.length) return { errors, plannedObjectives: 0, plannedKeyResults: 0, groups: [] };
+
+  const rows = records.slice(1).filter((record) => !isBlankRecord(record)).map((record) => ({
+    rowNumber: record.line,
+    values: Object.fromEntries(OKR_CSV_HEADERS.map((name, position) => [name, record.fields[position]?.trim() ?? ""])) as Record<(typeof OKR_CSV_HEADERS)[number], string>,
+  }));
+  // Budget one key result per nonblank row and one objective per cycle and title before any lookups.
+  const plannedGroups = new Set(rows.map(({ values }) => JSON.stringify([
+    values.cycle_name.toLowerCase(), values.objective_title.toLowerCase(),
+  ])));
+  if (rows.length + plannedGroups.size > MAX_PLANNED_WRITES) {
+    return { limitError: `Import at most ${MAX_PLANNED_WRITES} objectives and key results combined at a time.` };
+  }
 
   const database = getDb();
   const [cycleRows, teamRows, memberRows, existingObjectiveRows] = await Promise.all([
@@ -96,11 +114,7 @@ export async function validateOkrCsv(companyId: string, csv: string): Promise<Ok
   const groupsByCycleAndTitle = new Map<string, ObjectiveGroup>();
   const plannedTitles = new Set<string>();
 
-  for (let index = 1; index < records.length; index++) {
-    const record = records[index];
-    const rowNumber = record.line;
-    if (record.fields.every((field) => field.trim() === "")) continue;
-    const values = Object.fromEntries(OKR_CSV_HEADERS.map((name, position) => [name, record.fields[position]?.trim() ?? ""])) as Record<(typeof OKR_CSV_HEADERS)[number], string>;
+  for (const { rowNumber, values } of rows) {
     const rowErrors: string[] = [];
     const cycle = cycleByName.get(values.cycle_name.toLowerCase());
     if (!cycle) rowErrors.push(`Unknown cycle "${values.cycle_name}"`);
