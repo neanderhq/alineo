@@ -5,23 +5,29 @@
 // Styles live in standard.css and the gliding highlight in motion.tsx.
 import { useEffect, useState, useSyncExternalStore, type ComponentType, type ElementType, type MouseEvent, type ReactElement, type ReactNode } from "react"
 import { Avatar, Dialog, DropdownMenu, Tooltip } from "radix-ui"
-import { Building2, ChevronsUpDown, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, X } from "lucide-react"
+import { ChevronsUpDown, CircleUserRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, X } from "lucide-react"
+import { avatarInitials, avatarStyle } from "./initials-avatar"
 import { SlideMark } from "@/components/motion/motion"
 import { themeKey } from "./theme"
 
 type Icon = ComponentType<{ "aria-hidden"?: boolean | "true" }>
 export type Destination = { href: string; label: string; icon: Icon; count?: number }
 export type ShellProps = {
-  /** `mark` is the 28 px logo: the product icon, or an image that already has its circle. */
+  /** The product, at the foot of the panel. `mark` is its icon, or an image that already has its circle.
+   *  An app without workspaces shows it at the top instead. */
   brand: { name: string; href: string; mark: ReactNode }
-  /** `menu` is the app's own DropdownMenuContent, for apps where people switch workspace. */
-  workspace?: { name: string; menu?: ReactNode }
+  /** Whose place this is, at the top of the panel. `logo` is the address of their picture; without one the first letter stands in.
+   *  `menu` is the app's own DropdownMenuContent, for apps where people switch workspace. */
+  workspace?: { name: string; logo?: string | null; menu?: ReactNode }
+  /** Opens the app's own search, for apps that have one over all pages. It answers to Ctrl or Command K as well. */
+  search?: () => void
   groups: { caption: string; items: Destination[] }[]
   /** Settings and other set-up pages. They stay at the bottom under "Manage". */
   manage?: Destination[]
   /** The signed-in person: name and role in the row, email address and theme in its menu, the same in every app.
-   *  Leave `name` out when the app stores only an email address. */
-  account?: { name?: string; role: string; email: string; image?: string; signOut: () => void; signingOut?: boolean }
+   *  Leave `name` out when the app stores only an email address. `id` keeps their avatar's color the same as on the pages.
+   *  `page` is the person's own page: password, emails and everything else that is theirs and not the workspace's. */
+  account?: { page?: { href: string; label: string }; id?: string; name?: string; role: string; email: string; image?: string; signOut: () => void; signingOut?: boolean }
   /** The destination to highlight. Pass the clicked address while a page is loading, so the highlight answers at once. */
   current: string
   crumbs: { label: string; href?: string }[]
@@ -83,7 +89,6 @@ const follow = (href: string, run?: Follow) => (event: MouseEvent) => {
   if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) run?.(event, href)
 }
 const words = (text: string, split: RegExp) => text.split(split).filter(Boolean)
-const initials = (name: string) => { const [a = "", b] = words(name, /\s+/); return (b ? a[0] + b[0] : a.slice(0, 2)).toUpperCase() }
 // Without a stored name, the part before the @ stands in: "nora.reed@example.test" reads "Nora Reed".
 const personName = ({ name, email }: { name?: string; email: string }) =>
   name?.trim() || words(email.split("@")[0], /[._-]+/).map(word => word[0].toUpperCase() + word.slice(1)).join(" ") || email
@@ -92,7 +97,7 @@ function Hint({ label, show = true, children }: { label: string; show?: boolean;
   return (
     <Tooltip.Root>
       <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
-      {show && <Tooltip.Portal><Tooltip.Content data-side-hint="" data-motion="popup" side="right" sideOffset={12}>{label}</Tooltip.Content></Tooltip.Portal>}
+      {show && <Tooltip.Portal><Tooltip.Content data-side-hint="" side="right" sideOffset={12}>{label}</Tooltip.Content></Tooltip.Portal>}
     </Tooltip.Root>
   )
 }
@@ -107,7 +112,7 @@ function Count({ value }: { value: number }) {
 }
 
 function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: ShellProps & { rail?: boolean; drawer?: boolean; toggle?: () => void; close?: () => void }) {
-  const { brand, workspace, groups, manage = [], account, current, onNavigate } = shell
+  const { brand, workspace, search, groups, manage = [], account, current, onNavigate } = shell
   const person = account ? personName(account) : ""
   const Link = shell.link ?? "a"
   const go: Follow = (event, href) => { close?.(); onNavigate?.(event, href) }
@@ -120,31 +125,34 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
     </Hint>
   ))
   const toggleLabel = rail ? "Expand sidebar" : "Collapse sidebar"
-  const card = workspace && <>
-    <span data-tile="" aria-hidden="true"><Building2 /></span><strong>{workspace.name}</strong>
-    {workspace.menu && <ChevronsUpDown aria-hidden="true" />}
-  </>
+  const mark = workspace
+    ? <span data-ui="home-mark" data-tile="" data-letter={workspace.logo ? undefined : (workspace.name.trim()[0] ?? "").toUpperCase()} aria-hidden="true">{workspace.logo && <img src={workspace.logo} alt="" />}</span>
+    : <span data-ui="brand-mark" aria-hidden="true">{brand.mark}</span>
+  const home = workspace
+    ? <>{mark}<span data-ui="home-name" title={workspace.name}>{workspace.name}</span>{workspace.menu && <ChevronsUpDown aria-hidden="true" />}</>
+    : <>{mark}<span data-ui="brand-name" data-app-wordmark="">{brand.name}</span></>
+  const away = { "aria-hidden": rail || undefined, inert: rail, tabIndex: rail ? -1 : undefined }
   return (
     <aside id={drawer ? undefined : "app-sidebar"} aria-label={drawer ? "Workspace menu" : "Workspace sidebar"} data-app-sidebar="" data-ui="sidebar" data-rail={rail} data-slide-track="">
       <SlideMark className="" />
       <div data-side-head="">
-        <Link href={brand.href} data-side-brand="" onClick={follow(brand.href, go)} aria-label={brand.name} aria-hidden={rail || undefined} inert={rail} tabIndex={rail ? -1 : undefined}>
-          <span data-ui="brand-mark">{brand.mark}</span><span data-ui="brand-name" data-app-wordmark="">{brand.name}</span>
-        </Link>
+        {workspace?.menu
+          ? <WithMenu menu={workspace.menu}><button type="button" data-side-home="" aria-label={`Switch workspace, now ${workspace.name}`} {...away}>{home}</button></WithMenu>
+          : <Link href={brand.href} data-side-home="" onClick={follow(brand.href, go)} aria-label={workspace?.name ?? brand.name} {...away}>{home}</Link>}
         {toggle && (
           <Hint label={toggleLabel}>
             <button type="button" data-ui="rail-toggle" aria-label={toggleLabel} aria-expanded={!rail} aria-controls="app-sidebar" onClick={toggle}>
-              <span data-ui="brand-mark" aria-hidden="true">{brand.mark}</span>
+              {mark}
               <PanelLeftOpen data-expand="" aria-hidden="true" /><PanelLeftClose data-collapse="" aria-hidden="true" />
             </button>
           </Hint>
         )}
       </div>
-      {workspace && (
-        <Hint show={rail} label={workspace.name}>
-          {workspace.menu
-            ? <span><WithMenu menu={workspace.menu}><button type="button" data-side-workspace="" aria-label={`Switch workspace, now ${workspace.name}`}>{card}</button></WithMenu></span>
-            : <div data-side-workspace="" role={rail ? "group" : undefined} tabIndex={rail ? 0 : undefined} aria-label={rail ? workspace.name : undefined}>{card}</div>}
+      {search && (
+        <Hint show={rail} label="Search">
+          <button type="button" data-side-search="" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onClick={() => { close?.(); search() }}>
+            <Search aria-hidden="true" /><span data-nav-label="">Search</span><kbd aria-hidden="true">⌘</kbd><kbd aria-hidden="true">K</kbd>
+          </button>
         </Hint>
       )}
       <nav aria-label="Main navigation">
@@ -157,12 +165,13 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
       </nav>
       <div data-side-foot="">
         {manage.length > 0 && <nav aria-label="Manage"><p data-side-caption="" aria-hidden={rail || undefined}>Manage</p><div data-nav-group="">{list(manage)}</div></nav>}
+        <div data-side-base="">
         {account && (
           <div data-side-account="" data-ui="account">
             <DropdownMenu.Root modal={false}>
               <DropdownMenu.Trigger asChild>
                 <button type="button" data-side-person="" data-ui="user-menu" inert={rail}>
-                  <Avatar.Root data-ui="avatar" aria-hidden="true">{account.image && <Avatar.Image src={account.image} alt="" />}<Avatar.Fallback>{initials(person)}</Avatar.Fallback></Avatar.Root>
+                  <Avatar.Root data-ui="avatar" data-avatar="" aria-hidden="true" style={avatarStyle(account.id, person)}>{account.image && <Avatar.Image src={account.image} alt="" />}<Avatar.Fallback>{avatarInitials(person)}</Avatar.Fallback></Avatar.Root>
                   <span data-identity=""><span className="sr-only">User menu for </span><span data-account-name="" title={person}>{person}</span><span data-account-role="">{account.role}</span></span>
                   <ChevronsUpDown aria-hidden="true" />
                 </button>
@@ -171,6 +180,7 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
                 <DropdownMenu.Content data-side-menu="" data-motion="popup" side="top" align="start" sideOffset={8} collisionPadding={8}>
                   <DropdownMenu.Label data-account-email="" title={account.email}>{account.email}</DropdownMenu.Label>
                   <DropdownMenu.Separator />
+                  {account.page && <DropdownMenu.Item asChild><Link href={account.page.href} data-ui="account-page" onClick={follow(account.page.href, go)}><CircleUserRound aria-hidden="true" /><span>{account.page.label}</span></Link></DropdownMenu.Item>}
                   <ThemeItem />
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
@@ -180,6 +190,8 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
             </Hint>
           </div>
         )}
+        {workspace && <div data-side-brand=""><span data-ui="brand-mark" aria-hidden="true">{brand.mark}</span><span data-ui="brand-name" data-app-wordmark="">{brand.name}</span></div>}
+        </div>
       </div>
     </aside>
   )
@@ -200,7 +212,7 @@ export function AppShell(props: ShellProps) {
   }, [])
   const toggle = () => { setReady(true); railStore.write(!rail) }
   return (
-    <Tooltip.Provider delayDuration={150}>
+    <Tooltip.Provider delayDuration={150} disableHoverableContent>
       <div data-app-shell="" data-collapsed={rail} data-ready={ready}>
         <Sidebar {...props} rail={rail} toggle={toggle} />
         <div data-app-main="">

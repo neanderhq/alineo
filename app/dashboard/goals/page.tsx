@@ -581,7 +581,7 @@ export default function GoalsPage() {
           </p>
         )}
 
-        <div data-panel="" className="[--avatar-size:28px]">
+        <div data-panel="" className="[--avatar-size:30px]">
           <Table className="md:min-w-[60rem]">
             <TableHeader>
               <TableRow>

@@ -26,13 +26,13 @@ import { apiRequest } from "@/lib/api-request";
 import { askBefore, releaseGuards } from "@/lib/leave-guard";
 import { returnFocusTo } from "./return-focus";
 
-/** The menu item that opened the dialog is gone, so focus goes to the workspace card in view. */
+/** The menu item that opened the dialog is gone, so focus goes to the workspace on top of the panel in view. */
 function focusCard(event: Event) {
   event.preventDefault();
-  returnFocusTo([...document.querySelectorAll<HTMLElement>("[data-side-workspace]")].findLast((card) => card.offsetWidth) ?? null);
+  returnFocusTo([...document.querySelectorAll<HTMLElement>("[data-side-home]")].findLast((card) => card.offsetWidth) ?? null);
 }
 
-/** The menu for the workspace card, and the dialogs it opens. They stay outside the menu, which closes first. */
+/** The menu of the workspace on top of the panel, and the dialogs it opens. They stay outside the menu, which closes first. */
 export function useWorkspaceSwitcher(workspace: Workspace) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
