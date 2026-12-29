@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, MoreHorizontal, Pencil, Search, SlidersHorizontal, UserX } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { avatarColor, initials } from "@/lib/avatar";
+import { InitialsAvatar } from "@/components/shell/initials-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -87,7 +87,7 @@ export function UserTable<Member extends DirectoryMember>({ members, teams, curr
           {filtered.map((member) => (
             <TableRow key={member.id} data-state={selection.includes(member.id) ? "selected" : undefined}>
               <TableCell><Checkbox aria-label={`Select ${member.email}`} checked={selection.includes(member.id)} onCheckedChange={(checked) => setSelection((current) => checked === true ? [...current, member.id] : current.filter((id) => id !== member.id))} /></TableCell>
-              <TableCell><div className="flex min-w-0 items-center gap-3"><span data-ui="avatar" aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold" style={avatarColor(member.name || member.email)}>{initials(member.name || member.email)}</span><span className="min-w-0"><span className="block truncate font-medium">{member.name || splitName(member.name).firstName || member.email}{member.userId === currentUserId && <span className="font-normal text-muted-foreground"> (you)</span>}</span><span className="block max-w-64 truncate text-xs text-muted-foreground" title={member.userId}>{member.email}</span></span></div></TableCell>
+              <TableCell><div className="flex min-w-0 items-center gap-3"><InitialsAvatar name={member.name || member.email} size="small" /><span className="min-w-0"><span className="block truncate font-medium">{member.name || splitName(member.name).firstName || member.email}{member.userId === currentUserId && <span className="font-normal text-muted-foreground"> (you)</span>}</span><span className="block max-w-64 truncate text-xs text-muted-foreground" title={member.userId}>{member.email}</span></span></div></TableCell>
               <TableCell className="capitalize">{member.role}</TableCell>
               <TableCell><Badge variant={member.isActive ? "success" : "outline"}>{member.isActive ? "Active" : "Inactive"}</Badge></TableCell>
               {isAdmin && <TableCell className="text-right">

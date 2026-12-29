@@ -29,11 +29,6 @@ export const approvalLabels: Record<ApprovalStatus, string> = {
   changes_requested: "Changes requested",
 };
 
-export function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
-}
-
 export function progressTone(progress: number): ProgressTone {
   if (progress >= 70) return "on_track";
   if (progress >= 40) return "at_risk";
