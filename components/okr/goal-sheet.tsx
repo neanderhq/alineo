@@ -2,7 +2,7 @@
 
 import { CountBadge } from "@/components/okr/count-badge";
 import { DateField } from "@/components/okr/date-field";
-import { avatarColor } from "@/lib/avatar";
+import { InitialsAvatar } from "@/components/shell/initials-avatar";
 import { formatDate } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { Cycle, GoalLevel, GoalStatus, GoalVisibility, KeyResult, Objective } from "@/app/types";
 import { apiRequest, errorTitle, savedMessage } from "@/lib/api-request";
-import { approvalLabels, bothChanged, describeSaveError, initials, levelLabels, remainingEdits, selfAndDescendantIds, statusLabels } from "./goal-utils";
+import { approvalLabels, bothChanged, describeSaveError, levelLabels, remainingEdits, selfAndDescendantIds, statusLabels } from "./goal-utils";
 import { GoalComments } from "./goal-comments";
 import { TheirChanges } from "./their-changes";
 import { useWorkspace } from "./workspace-context";
@@ -677,9 +677,7 @@ export function GoalSheet({
 export function PersonCell({ name, detail, email }: { name: string; detail?: string; email?: string }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <span data-ui="avatar" aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={avatarColor(name)}>
-        {initials(name)}
-      </span>
+      <InitialsAvatar name={name} size="small" />
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium">{name}</span>
         {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}
